@@ -7,17 +7,17 @@ namespace Skybreak
     {
         GameObject terrain;
         static readonly Vector3[] Eyes={
-            new Vector3(17.6f,9.18f,-16),new Vector3(-11.3f,6.6f,-15.8f),
-            new Vector3(16,9.2f,-16),new Vector3(8.7f,3.6f,-11.8f),new Vector3(5.5f,5.1f,-7.6f)};
+            new Vector3(17.6f,9.18f,-16),new Vector3(-5.7f,4.25f,-13.55f),
+            new Vector3(-17.4f,11.4f,-19.2f),new Vector3(3.2f,3.1f,-17.45f),new Vector3(6,5.6f,-9.4f)};
         static readonly Vector3[] Centers={
-            new Vector3(-4,3.55f,-1),new Vector3(-5,5.15f,2),
-            new Vector3(-5,4,1),new Vector3(-5.6f,4.5f,-1),new Vector3(-5,4.8f,7.4f)};
-        static readonly float[] Views={52,52,55,58,56};
+            new Vector3(-4,3.55f,-1),new Vector3(-4.82f,6.08f,1.6f),
+            new Vector3(-4.1f,4.95f,1.1f),new Vector3(-5.8f,5.2f,-1),new Vector3(-4.3f,5.15f,7.15f)};
+        static readonly float[] Views={52,62,49,55,58};
 
         partial void LoadStage(int index)
         {
-            var prefab=Resources.Load<GameObject>("Stages/Stage"+index);
             var start=Time.realtimeSinceStartup;
+            var prefab=Resources.Load<GameObject>("Stages/Stage"+index);
             if(terrain){terrain.SetActive(false);Destroy(terrain);}
             if(prefab){
                 terrain=Instantiate(prefab,map,false);

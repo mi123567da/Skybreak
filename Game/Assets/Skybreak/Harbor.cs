@@ -7,6 +7,7 @@ namespace Skybreak
         sealed partial class Station
         {
             // HARBOR 24. The shared builder owns the apron, the sign atlas and TransformPoint.
+            // Menu: (-17.4, 11.4, -19.2) looking at (-4.1, 4.95, 1.1), vertical FOV 49.
             Vector3[] Harbor()
             {
                 HarborGantry();
@@ -21,26 +22,26 @@ namespace Skybreak
                     Finish(s == 1 ? "24 / East transfer" : "24 / West transfer");
 
                     // Two-high stacks back the ramp. Single bays turn the corner into mid.
-                    HarborBox(V(8.5f*s, 0, -13.8f*s), yaw, s == 1 ? Hull : Teal);
-                    HarborBox(V(8.5f*s, 2.6f, -13.8f*s), yaw, White, true);
-                    HarborBox(V(-8.45f*s, 0, -11.85f*s), yaw, White);
-                    HarborBox(V(-8.45f*s, 2.6f, -11.85f*s), yaw, s == 1 ? Teal : Hull, true);
-                    HarborBox(V(-4.55f*s, 0, -7.5f*s), yaw, s == 1 ? Hull : Teal, true);
-                    HarborBox(V(2.45f*s, 0, -14.2f*s), yaw + 90, s == 1 ? Teal : Hull);
-                    HarborBox(V(20.35f*s, 0, -6.7f*s), yaw + 90, s == 1 ? Hull : White, true);
+                    HarborBox(V(8.5f * s, 0, -13.8f * s), yaw, s == 1 ? Hull : Teal);
+                    HarborBox(V(8.5f * s, 2.6f, -13.8f * s), yaw, White, true);
+                    HarborBox(V(-8.45f * s, 0, -11.85f * s), yaw, White);
+                    HarborBox(V(-8.45f * s, 2.6f, -11.85f * s), yaw, s == 1 ? Teal : Hull, true);
+                    HarborBox(V(-4.55f * s, 0, -7.5f * s), yaw, s == 1 ? Hull : Teal, true);
+                    HarborBox(V(2.45f * s, 0, -14.2f * s), yaw + 90, s == 1 ? Teal : Hull);
+                    HarborBox(V(20.35f * s, 0, -6.7f * s), yaw + 90, s == 1 ? Hull : White, true);
                     HarborCooler(s, yaw);
-                    Set(V(2.45f*s, 1.64f, -19.75f*s), yaw + 180);
+                    Set(V(2.45f * s, 1.64f, -19.75f * s), yaw + 180);
                     Solid(0, 1.29f, 0, 18, 2.58f, .42f);
                     Box(Hull, 0, 1.16f, 0, 18, 2.32f, .42f);
                     Box(White, 0, 2.45f, 0, 18.05f, .26f, .46f);
                     for (int j = -1; j <= 1; ++j)
                     {
-                        Box(Teal, 6*j, 1.22f, -.21f, 5.61f, 1.86f, .092f);
-                        Box(Glass, 6*j, 1.45f, -.26f, 5.3f, .98f, .07f);
+                        Box(Teal, 6 * j, 1.22f, -.21f, 5.61f, 1.86f, .092f);
+                        Box(Glass, 6 * j, 1.45f, -.26f, 5.3f, .98f, .07f);
                     }
-                    Cover(V(-7.65f*s, 0, -16.32f*s), yaw + 90, 2.7f, 3.24f, 1.9f);
-                    Cover(V(20.2f*s, 0, 5.4f*s), yaw, 3.25f, 2.02f, 2.05f);
-                    Cover(V(4.05f*s, 0, -4.15f*s), yaw, 2.9f, .92f, 1.65f);
+                    HarborLocker(V(-7.65f * s, 0, -16.32f * s), yaw + 90, 2.7f, 3.24f, 1.9f);
+                    HarborLocker(V(20.2f * s, 0, 5.4f * s), yaw, 3.25f, 2.02f, 2.05f);
+                    HarborLocker(V(4.05f * s, 0, -4.15f * s), yaw, 2.9f, .92f, 1.65f);
                     Finish(s == 1 ? "24 / South stacks" : "24 / North stacks");
                 }
 
@@ -124,6 +125,10 @@ namespace Skybreak
                     Box(Teal, 11.74f, 11.89f, 0, 1.05f, .26f, 2.39f);
                     Box(Ink, 11.74f, 12.14f, 0, .58f, .24f, .58f, .09f);
                     Box(Red, 11.74f, 12.42f, 0, .32f, .32f, .32f, .08f);
+                    // Service rails on the ends of the bridge, clear of the trolley.
+                    for (int i = 0; i < 4; i++)
+                        Box(Hull, 5.62f + 1.74f * i, 12.25f, -2.04f, .12f, .84f, .12f);
+                    Box(Gold, 8.23f, 12.74f, -2.04f, 5.36f, .14f, .15f);
                 }
 
                 // Offset glazed operator pod, docked against the starboard leg.
@@ -148,7 +153,7 @@ namespace Skybreak
             {
                 Box(Gold, 2.78f, 10.94f, -2.235f, 1.94f, 1.15f, .12f);
                 for (int i = -1; i <= 1; ++i)
-                    Box(Ink, 2.38f, 10.94f + .34f*i, -2.319f, .58f, .14f, .064f);
+                    Box(Ink, 2.38f, 10.94f + .34f * i, -2.319f, .58f, .14f, .064f);
                 Box(Ink, 2.6f, 11.11f, -2.319f, .14f, .2f, .064f);
                 Box(Ink, 2.16f, 10.77f, -2.319f, .14f, .2f, .064f);
                 Box(Ink, 3.38f, 10.94f, -2.319f, .14f, .82f, .064f);
@@ -167,6 +172,8 @@ namespace Skybreak
                 Box(White, -.22f, 13.14f, 0, 3.93f, .94f, 2.75f, .22f);
                 Box(Teal, -.72f, 13.14f, 0, 2.18f, .72f, 2.81f);
                 Box(Steel, 1.02f, 13.14f, 0, .81f, .51f, 2.84f);
+                for (int j = -1; j <= 1; ++j)
+                    Box(Hull, -.72f + .5f * j, 13.14f, 0, .23f, .42f, 2.87f);
                 Solid(0, 7.26f, 0, 6.07f, .52f, 2.43f);
                 Box(Hull, 0, 7.09f, 0, 6.05f, .18f, 2.41f);
                 Box(Gold, 0, 7.35f, 0, 6.12f, .34f, 2.45f, .085f);
@@ -182,6 +189,9 @@ namespace Skybreak
                     }
                 }
                 HarborBox(V(x, 4.4f, 0), 0, Orange, true);
+                Set(V(x, 4.4f, 0));
+                for (int i = -1; i <= 1; ++i)
+                    Box(Steel, 1.8f * i, -.016f, 0, .29f, .062f, 2.33f);
             }
 
             // Use one collision volume per freight box. Fold the side sheet itself
@@ -191,7 +201,9 @@ namespace Skybreak
                 Set(pos, yaw);
                 Solid(0, 1.3f, 0, 6.2f, 2.6f, 2.6f);
                 Box(Ink, 0, .095f, 0, 6.2f, .19f, 2.6f, .063f);
-                Box(Steel, 0, 2.505f, 0, 6.2f, .19f, 2.6f, .063f);
+                Box(Steel, 0, 2.505f, 0, 6.2f, .19f, 2.6f, .063f, openTop: true);
+                for (int i = 0; i < 8; ++i) rim[i].y = pos.y + 2.6f;
+                casework.Cap(rim, Skin(0), .063f / 6.2f, .063f / 2.6f);
                 for (int side = 0; side < 2; ++side)
                 {
                     Set(pos, yaw + 180 * side);
@@ -242,7 +254,7 @@ namespace Skybreak
             void HarborPier(int s, int yaw)
             {
                 int paint = s == 1 ? Teal : Hull;
-                Set(V(15.2f*s, 0, 0), yaw);
+                Set(V(15.2f * s, 0, 0), yaw);
                 Solid(0, 1.22f, -8.45f, 4, 2.44f, 3.9f);
                 Solid(0, 1.22f, 1.55f, 4, 2.44f, 2.1f);
                 Box(Hull, 0, 1.22f, -8.45f, 4, 2.44f, 3.9f, .043f);
@@ -268,14 +280,14 @@ namespace Skybreak
                 HarborStripe(-1.6f, 1.6f, Deck);
                 HarborStripe(1.6f, 1.84f, Gold);
                 HarborStripe(1.84f, 2, Hull);
-                Cover(V(13.58f*s, 2.8f, -1.62f*s), yaw + 90, 3.41f, .9f, .75f);
-                Cover(V(16.24f*s, 2.8f, -4.33f*s), yaw + 90, 2.5f, 2.39f, 1.82f);
-                HarborRamp(V(4.6f*s, 0, -8.6f*s), yaw + 90, 3.6f);
-                HarborRamp(V(15.2f*s, 0, 11.2f*s), yaw + 180, 4);
+                HarborLocker(V(13.58f * s, 2.8f, -1.62f * s), yaw + 90, 3.41f, .9f, .75f);
+                HarborLocker(V(16.24f * s, 2.8f, -4.33f * s), yaw + 90, 2.5f, 2.39f, 1.82f);
+                HarborRamp(V(4.6f * s, 0, -8.6f * s), yaw + 90, 3.6f);
+                HarborRamp(V(15.2f * s, 0, 11.2f * s), yaw + 180, 4);
 
                 // Wind fence occupies the existing wall cap. Its top clears a running
                 // jump from the raised firing lip and from the outer freight stack.
-                Set(V(23.75f*s, 1.64f, 0), yaw + 90);
+                Set(V(23.75f * s, 1.64f, 0), yaw + 90);
                 Solid(0, 1.55f, 0, 30, 3.1f, .4f);
                 // Continue the fence past the outer stack so a diagonal sprint jump
                 // cannot cut around its end onto the original parapet.
@@ -287,7 +299,7 @@ namespace Skybreak
                 Box(White, 0, 2.975f, 0, 30, .25f, .46f);
                 for (int i = -2; i <= 2; ++i)
                 {
-                    float x = 6*i;
+                    float x = 6 * i;
                     Box(Glass, x, 1.695f, 0, 6, 2.31f, .21f);
                     Box(Trim, x, 2.5f, -.108f, 5.91f, .16f, .083f);
                     Box(paint, x, .52f, -.21f, 5.81f, .29f, .09f);
@@ -336,9 +348,27 @@ namespace Skybreak
                 Quad(paint, left, top + left, top + right, right);
             }
 
+            void HarborLocker(Vector3 pos, int yaw, float w, float h, float d)
+            {
+                Set(pos, yaw);
+                Solid(0, h * .5f, 0, w, h, d);
+                float shoe = h > 1 ? .27f : .17f;
+                float body = h - .14f - shoe, y = shoe + body * .5f;
+                Box(Hull, 0, shoe * .5f, 0, w, shoe, d, .077f);
+                Box(h > 2.5f ? Pale : White, 0, y, 0, w - .08f, body, d - .08f, .062f);
+                Box(Steel, 0, h - .07f, 0, w, .14f, d, .07f);
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    Box(Teal, k * (w * .5f - .33f), y, 0, .29f, body - .06f, d + .017f);
+                    Box(Hull, 0, y, k * (d * .5f - .02f), w * .43f, .31f, .085f);
+                    Box(Gold, 0, y, k * (d * .5f + .029f), w * .34f, .11f, .044f);
+                    Box(Teal, k * (w * .5f - .032f), y, 0, .095f, body * .71f, d * .59f);
+                }
+            }
+
             void HarborCooler(int s, int yaw)
             {
-                Set(V(15.6f*s, 0, 14.66f*s), yaw);
+                Set(V(15.6f * s, 0, 14.66f * s), yaw);
                 Solid(0, 1.31f, 0, 2.4f, 2.62f, 3.43f);
                 Box(Hull, 0, .16f, 0, 2.4f, .32f, 3.43f, .11f);
                 Box(White, 0, 1.36f, 0, 2.32f, 2.08f, 3.31f, .12f);
@@ -348,7 +378,7 @@ namespace Skybreak
                     Box(Hull, k * 1.16f, 1.33f, 0, .08f, 1.42f, 2.66f);
                     for (int j = -1; j <= 1; j++)
                         Box(Steel, k * 1.199f, 1.33f + j * .36f, 0, .067f, .19f, 2.32f);
-                    Box(Teal, k * .62f, 1.36f, 0, .34f, 2.08f, 3.39f);
+                    Box(Teal, k * .62f, 1.36f, 0, .34f, 2, 3.39f);
                 }
             }
         }

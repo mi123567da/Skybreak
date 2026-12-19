@@ -20,6 +20,8 @@ for i, key in enumerate(palettes):
     filename = out / ("HullFinish" + (str(i) if i else "") + ".png")
     Image.fromarray(hulls.bake()).save(filename, compress_level=7)
     print(filename.name, key, flush=True)
+if "--hulls-only" in sys.argv:
+    sys.exit(0)
 guns.save_png(guns.build(), out / 'GunFinish.png')
 suits.ROOT = out
 suits.bake()

@@ -61,7 +61,34 @@ namespace Skybreak
             InputSystem.onBeforeUpdate+=FeedControls;
             // Start the same practice lobby directly so shader warmup cannot swallow a short key press.
             Begin(false);
+            if(change=="audit" || change=="flat")AuditSurfaces(change=="flat");
             b.delay=Time.realtimeSinceStartup+.40f;
+        }
+        // Same scene and materials. Only the sampled texture size changes in the flat control.
+        // Report mesh structure, not GPU draw calls (shadow passes and culling vary by view).
+        void AuditSurfaces(bool flat)
+        {
+            var materials=new System.Collections.Generic.HashSet<Material>();
+            var maps=new System.Collections.Generic.HashSet<Texture2D>();
+            int filters=0, submeshes=0, vertices=0; long triangles=0, textureBytes=0;
+            foreach(var r in UnityEngine.Object.FindObjectsByType<MeshRenderer>(FindObjectsInactive.Include)){
+                if(!r.TryGetComponent<MeshFilter>(out var filter) || !filter.sharedMesh)continue;
+                var mesh=filter.sharedMesh;
+                filters++;submeshes+=mesh.subMeshCount;vertices+=mesh.vertexCount;
+                for(int n=0;n<mesh.subMeshCount;n++)triangles+=mesh.GetIndexCount(n)/3;
+                foreach(var mat in r.sharedMaterials){
+                    if(!mat || !materials.Add(mat) || !mat.HasProperty("_BaseMap"))continue;
+                    var tex=mat.GetTexture("_BaseMap") as Texture2D;
+                    if(!tex || !tex.name.StartsWith("HullFinish",StringComparison.Ordinal) &&
+                        tex.name!="GunFinish" && !tex.name.StartsWith("Suit",StringComparison.Ordinal))continue;
+                    if(maps.Add(tex)){
+                        textureBytes+=(long)tex.width*tex.height*4/3;
+                        Debug.Log($"[ATLAS] {tex.name} {tex.width} {tex.format} mip={tex.mipmapCount} cpu={tex.isReadable}");
+                    }
+                    if(flat)mat.SetTexture("_BaseMap",Texture2D.grayTexture);
+                }
+            }
+            Debug.Log($"[GEOMETRY] stage={stage} flat={flat} meshes={filters} submeshes={submeshes} vertices={vertices} triangles={triangles} materials={materials.Count} mappedTextures={maps.Count} approxBC7Bytes={textureBytes}");
         }
         partial void StopTrack()
         {

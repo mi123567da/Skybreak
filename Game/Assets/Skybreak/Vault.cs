@@ -38,10 +38,10 @@ namespace Skybreak
 
                 // Feet in arena space. Generate owns the single conversion to world coordinates.
                 return new[] {
-                    V(-18.9f, 0, 15.1f), V(11.5f, 0, 4.2f), V(4.1f, 0, 13.52f),
-                    V(18.9f, 0, 15.1f), V(20.1f, 0, 1.5f), V(18.9f, 0, -15.1f),
+                    V(-18.9f, 0, 15.1f), V(11.5f, 0, 4.2f), V(5.95f, 0, 13.52f),
+                    V(18.9f, 0, 15.1f), V(20f, 0, .52f), V(18.9f, 0, -15.1f),
                     V(0, 0, -14.25f), V(-11.5f, 0, -4.2f), V(-18.9f, 0, -15.1f),
-                    V(-20.1f, 0, -1.5f)
+                    V(-20f, 0, -.52f)
                 };
             }
 

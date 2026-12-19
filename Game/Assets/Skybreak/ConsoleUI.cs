@@ -152,8 +152,8 @@ namespace Skybreak
                 if(prev!=preset)ApplyPreset();
                 if(old!=limit)SetPacing();
                 if(prev!=preset || old!=limit || hud!=monitor){ClearStats();Save();}
-                Txt("同步可减少撕裂。需要降低输入延迟时可选不限帧。",x,y+282,w,29,16,Paper);
-                Txt("性能统计显示帧率、帧时间和最近两秒的波动。",x,y+319,w,29,15,Muted);
+                if(Button(Screen.fullScreen?"切回窗口":"无边框全屏","F11",x,y+270,w,48))SetScreenMode(!Screen.fullScreen);
+                Txt("性能统计显示帧率、帧时间和最近两秒的波动。",x,y+332,w,29,15,Muted);
             }else{
                 Slider("垂直视野",x,y,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
                 Slider("开镜视野缩小",x,y+69,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
@@ -232,7 +232,7 @@ namespace Skybreak
                 if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
                     string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
-                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC","ALT  +  ENTER","F3"};
+                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC","F11   /   ALT + ENTER","F3"};
                     for(int i=0;i<names.Length;i++){
                         Txt(names[i],left,y+45*i,w,45,18,Paper);
                         Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));

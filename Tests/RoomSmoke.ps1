@@ -52,6 +52,7 @@ foreach($name in $players.Keys){
     if($log -match 'Exception:|Assertion failed|Shader error|ArgumentException|IndexOutOfRangeException'){throw "$name logged an error"}
     $sample=@($log -match '^\[CHECK\].*phase=(Match|Podium).*self=\d+')
     if(!$sample -or !($sample -match 'shots=[1-9]') -or !($sample -match 'moved=[1-9]')){throw "$name failed to play"}
+    if(!($sample -match 'ownShots=[1-9]')){throw "$name never fired an authoritative shot"}
     if($log -match '\[STAGE\] invalid' -or ($sample -match " stage=(?!$Stage )")){throw "$name on an invalid or inconsistent stage"}
     if(!($sample -match " stage=$Stage ")){throw "$name never played on requested stage $Stage"}
     if($name -ne 'server' -and !($log -match "Joined stage=$Stage")){throw "$name missed map sync"}
@@ -61,7 +62,8 @@ foreach($name in $players.Keys){
     if($Scenario -eq 'full' -and !($sample -match 'phase=Match round=2')){throw "$name failed to advance to round 2"}
     if($count -eq 7 -and !($sample -match '15:\d+/\d+')){throw "$name never received the seventh joined player"}
     if($sample[-1] -match 'self=(\d+) snaps=(\d+) shots=(\d+) hits=(\d+) kills=(\d+)'){
-        $names+=$Matches[1];"$name $($Matches[0])"
+        $names+=$Matches[1];$summary=$Matches[0]
+        "$name $summary $(($sample[-1] -split ' ' | Where-Object { $_ -match '^(ownShots|moved)=' }) -join ' ')"
     }
 }
 if(($names|Sort-Object -Unique).Count -ne ($count+1)){throw 'Missing or duplicated player slot'}

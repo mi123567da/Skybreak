@@ -112,7 +112,7 @@ class Skin:
         # Correlated worn edge flecks and the adjacent thin film of primer.
         grain = self.field(self.w//3, self.h//3) + .63*self.field(self.w, self.h)
         fracture = self.field(28, 18)*.52 + grain
-        self.wear += bell(d - 2.6, 1.7)*smooth(.8, 2.2, fracture)*.55
+        self.wear += bell(d - 2.6, 1.7)*smooth(.90, 2.25, fracture)*.40
         self.z -= bell(d - 3.6, 1.5)*smooth(1.22, 2.7, grain) * 18
         # Polishing streaks and small edge scuffs, drawn on local patches only.
         for i in range(25):
@@ -142,9 +142,9 @@ class Skin:
         # Milled two-sided gasket. The recessed field casts a wide local shadow.
         g = d / width
         n = self.key(d)
-        self.z += weight * (-31*bell(g, .67) - 8*bell(g, 1.75)
-                            + (6+12*n)*bell(g-1.25, .78)
-                            + (5-10*n)*bell(g+1.24, .7) - 3.3*bell(g, 4))
+        self.z += weight * (-40*bell(g, .71) - 10*bell(g, 1.75)
+                            + (8+15*n)*bell(g-1.30, .81)
+                            + (6-13*n)*bell(g+1.29, .76) - 3.5*bell(g, 4))
         self.z += step*sat(1.5*weight)*smooth(-1, 1, g)
         if not self.smooth:
             self.wear += .20*weight*bell(g-1.24, .8)*smooth(1, 2, self.field(self.w//3, self.h//3))
@@ -163,9 +163,9 @@ class Skin:
         a, b = (self.x[:, sx]-x)/r, (self.y[sy]-y)/r
         d = np.hypot(a, b)
         n = -(.4*a + .92*b) / (d + .01)
-        self.z[sy, sx] += (-11*bell(d-.84, .49) - 32*bell(d-.80, .19)
-                            + (7-20*n)*bell(d-1.15, .145)
-                            + (7+23*n)*bell(d-.54, .16) - 8*smooth(.68, .38, d))
+        self.z[sy, sx] += (-12*bell(d-.84, .54) - 46*bell(d-.80, .19)
+                            + (9-27*n)*bell(d-1.15, .165)
+                            + (8+33*n)*bell(d-.54, .16) - 8*smooth(.68, .38, d))
         self.wear[sy, sx] += .16 * smooth(.67, .44, d)
         theta = self.rng.uniform(-.88, .88)
         bar = np.sin(theta)*a + np.cos(theta)*b
@@ -249,6 +249,20 @@ class Skin:
         return np.rint(srgb(linear(sample).mean(axis=(1, 3)))).astype(np.uint8)
 
 
+def clean(p):
+    # The central gradient also serves as the neutral interior of a perfectly
+    # smooth rolled profile. No procedural wear, grain or fasteners on small trim.
+    axis = np.arange(128, dtype=np.float32)
+    base = tint(p, sat((95-axis)/63))[:, None, :]
+    dist = np.minimum(axis-32, 95-axis)
+    d = np.maximum(dist, 0)
+    n = np.sign(63.5-axis)
+    profile = ((12+14*n)*bell(d-3.1, 2.1) + n*8*bell(d-6, 3.8)
+               - (19-4*n)*bell(d+.2, 1.62))
+    profile *= smooth(-9, -2, dist)*smooth(16, 11, dist)
+    return np.rint(np.clip(base + profile[None, :, None]*(.63 + base/640), 0, 255))
+
+
 def bake(progress=False):
     atlas = np.empty((2048, 2048, 3), np.uint8)
     for p in range(15):
@@ -269,8 +283,7 @@ def bake(progress=False):
             backing = tint(p, 1 - (1-foot)*sat((v-t)/(b-t)))
             atlas[y+j:y+m, x+i:x+k] = np.rint(extruded*(1-mix) + backing*mix)
         x, y = 1536 + p%4*128, 1536 + p//4*128
-        row = sat((95-np.arange(128, dtype=np.float32)) / 63)
-        atlas[y:y+128, x:x+128] = np.rint(tint(p, row))[:, None, :]
+        atlas[y:y+128, x:x+128] = clean(p)
         if progress:
             print(f'  {p:02d}  #{PAINT[p]:06x}', flush=True)
     atlas[1920:, 1920:] = RGB[15]

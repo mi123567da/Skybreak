@@ -287,6 +287,23 @@ namespace Skybreak
                 var h=Host();var c=Attach(h);h.stage=3;h.SendSnapshot();ToClient(h,c);
                 Check(!c.client && c.phase==Phase.Home && c.stage==c.choice,"accepted map change");
             });
+            Case("invalid magazine and reserve sizes cannot survive a snapshot",()=>{
+                for(int field=0;field<4;field++){
+                    var h=Host();var c=Attach(h);var p=h.ByPeer(1);
+                    if(field==0)p.clip[2]=-1;
+                    if(field==1)p.clip[1]=Mag[1]+1;
+                    if(field==2)p.stock[3]=-1;
+                    if(field==3)p.stock[0]=Mag[0]*5+1;
+                    h.SendSnapshot();ToClient(h,c);
+                    Check(!c.client && c.phase==Phase.Home && c.me==null,"invalid ammo "+field);
+                }
+            });
+            Case("client respawn clears previous trigger and movement correction",()=>{
+                var h=Host();var c=Attach(h);
+                c.me.held=c.me.tap=true;c.me.correction=new Vector3(1,0,1);
+                h.Respawn(h.ByPeer(1));h.SendSnapshot();ToClient(h,c);
+                Check(!c.me.held && !c.me.tap && c.me.correction.sqrMagnitude==0,"stale state");
+            });
             Case("all weapon slots round-trip without aliasing",()=>{
                 var h=Host();var c=Attach(h);var p=h.ByPeer(1);
                 for(int w=0;w<Weapons;w++){p.clip[w]=w+1;p.stock[w]=2*w+5;}

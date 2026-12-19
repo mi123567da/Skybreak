@@ -242,8 +242,12 @@ namespace Skybreak
                 p.gun=r.ReadInt32();if(p.gun<0||p.gun>=Weapons)throw new InvalidDataException();
                 p.shield=Read(r);p.respawn=Read(r);p.sprint=r.ReadBoolean();p.focus=r.ReadBoolean();
                 p.reload=Read(r);p.cool=Read(r);
-                for(int n=0;n<Weapons;n++){p.clip[n]=r.ReadInt32();p.stock[n]=r.ReadInt32();}
+                for(int n=0;n<Weapons;n++){
+                    p.clip[n]=r.ReadInt32();p.stock[n]=r.ReadInt32();
+                    if(p.clip[n]<0||p.clip[n]>Mag[n]||p.stock[n]<0||p.stock[n]>5*Mag[n])throw new InvalidDataException();
+                }
                 if(born){
+                    p.held=p.tap=false;p.correction=Vector3.zero;
                     p.grounded=false;p.Place(at);p.yaw=p.targetYaw;p.pitch=p.targetPitch;p.fall=0;p.move=Vector3.zero;
                     if(id==mine)FreshLife(p);else p.motor.enabled=false;
                     effects.Spawn(at);

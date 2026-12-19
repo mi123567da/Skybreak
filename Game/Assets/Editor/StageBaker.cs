@@ -97,6 +97,19 @@ namespace Skybreak.Editor
             {
                 Vector3[] starts = Skybreak.Arena.Build(stage.transform, id);
                 string before = Inspect(stage, pending);
+                // The 2048-square deck and signage sheet ships compressed, including its mips.
+                // Stored PNGs already use their own importer settings. Only generated RGBA is converted.
+                foreach (Object part in pending)
+                    if (part is Texture2D tex && tex.format == TextureFormat.RGBA32)
+                    {
+                        EditorUtility.CompressTexture(tex, TextureFormat.BC7, TextureCompressionQuality.Normal);
+                        if (tex.format != TextureFormat.BC7) throw new IOException("Cannot compress " + tex.name);
+                    }
+                var renderers = stage.GetComponentsInChildren<MeshRenderer>(true);
+                long triangles = 0;
+                foreach(var f in stage.GetComponentsInChildren<MeshFilter>(true))
+                    for(int m=0;m<f.sharedMesh.subMeshCount;m++)triangles+=f.sharedMesh.GetIndexCount(m)/3;
+                Debug.Log($"[LAYOUT] stage={id} renderers={renderers.Length} triangles={triangles}");
                 if (starts == null || starts.Length != SpawnCount)
                     throw new InvalidOperationException(stage.name + " must return ten world-space starts.");
                 for (int i = 0; i < SpawnCount; ++i)

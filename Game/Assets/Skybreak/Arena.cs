@@ -84,18 +84,41 @@ namespace Skybreak
             // the same planar UV transform and the very same rim as the bevel.
             public void Cap(Vector3[] ring, RectInt rect, float cutX, float cutZ)
             {
+                Polygon(ring, Vector3.zero, Vector3.up, cutX, cutZ,
+                    new Vector2(rect.x, rect.y) / Sheet, new Vector2(rect.width, 0) / Sheet,
+                    new Vector2(0, rect.height) / Sheet, false);
+            }
+
+            // Share the eight boundary vertices. A single planar UV projection keeps the
+            // bevel continuous through the six triangles even at grazing angles.
+            public void BoxCaps(int paint, Vector3[] ring, Vector3 rise, Vector3 normal,
+                Vector3 across, Vector3 along, float cutX, float cutZ, bool openTop)
+            {
+                int i = uv.Count;
+                HullFinish.Append(uv, paint, Vector3.zero, along, across + along, across, false);
+                Vector2 o = uv[i], du = uv[i+3] - o, dv = uv[i+1] - o;
+                uv.RemoveRange(i, 4);
+                Polygon(ring, Vector3.zero, -normal, cutX, cutZ, o, du, dv, true);
+                if (!openTop) Polygon(ring, rise, normal, cutX, cutZ, o, du, dv, false);
+            }
+
+            void Polygon(Vector3[] ring, Vector3 rise, Vector3 normal, float cutX, float cutZ,
+                Vector2 origin, Vector2 du, Vector2 dv, bool reverse)
+            {
                 int first = points.Count;
                 for (int i = 0; i < 8; ++i)
                 {
                     float x = i == 0 || i == 5 ? cutX : i == 1 || i == 4 ? 1 - cutX : i < 4 ? 1 : 0;
                     float z = i < 2 ? 0 : i == 2 || i == 7 ? cutZ : i == 3 || i == 6 ? 1 - cutZ : 1;
-                    points.Add(ring[i]);
-                    normals.Add(Vector3.up);
-                    uv.Add(new Vector2(rect.x + rect.width * x, rect.y + rect.height * z) / Sheet);
+                    points.Add(ring[i] + rise);
+                    normals.Add(normal);
+                    uv.Add(origin + x * du + z * dv);
                 }
                 for (int i = 1; i < 7; i++)
                 {
-                    indices.Add(first); indices.Add(first + i + 1); indices.Add(first + i);
+                    indices.Add(first);
+                    indices.Add(first + i + (reverse ? 0 : 1));
+                    indices.Add(first + i + (reverse ? 1 : 0));
                 }
             }
 
@@ -120,9 +143,9 @@ namespace Skybreak
             }
         }
 
-        // 1536-square atlas, with 1440 x 1200 reserved for the apron and a
+        // 2048-square atlas, with 1920 x 1600 reserved for the apron and a
         // 320 px strip for signs and pressings. The 18 x 2 V2 lookup is unchanged.
-        const int Scale = 30, Sheet = 1536, FloorPixels = 48 * Scale, Apron = 40 * Scale;
+        const int Scale = 40, Sheet = 2048, FloorPixels = 48 * Scale, Apron = 40 * Scale;
 
         [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
         sealed partial class Station
@@ -264,13 +287,11 @@ namespace Skybreak
                     Vector3 v = rim[i], t = rim[(i + 1) % count];
                     if (!openFront || i != 0)
                         batch.Face(c, v, v + u, t + u, t, false, foot, 1);
-                    if (count == 8)
-                    {
-                        batch.Face(c, p, v, t, p, true);
-                        if (!openTop) batch.Face(c, p + u, t + u, v + u, p, true);
-                    }
                 }
-                if (count == 4)
+                if (count == 8)
+                    batch.BoxCaps(c, rim, u, q * Up, q * V(w, 0, 0), q * V(0, 0, d),
+                        bevel / w, bevel / d, openTop);
+                else
                 {
                     batch.Face(c, rim[0], rim[1], rim[2], rim[3], false);
                     if (!openTop) batch.Face(c, rim[3] + u, rim[2] + u, rim[1] + u, rim[0] + u, false);
@@ -659,32 +680,32 @@ namespace Skybreak
                         // Drainage channels in long wharf planks or warehouse tracks.
                         for (int k = 1; k < 4; ++k)
                         {
-                            Fill(x + k * 30, y + 3, 2, 114, Swatch(tone, .86f));
-                            Fill(x + k * 30 + 2, y + 3, 2, 114, Swatch(tone));
+                            Fill(x + k * Scale, y + 3, 2, size - 6, Swatch(tone, .86f));
+                            Fill(x + k * Scale + 2, y + 3, 2, size - 6, Swatch(tone));
                         }
                     }
                     else if (variant == 3)
                     {
-                        Chamfer(x + 3, y + 3, 114, 114, 13, Swatch(tone, .9f));
-                        Chamfer(x + 5, y + 5, 110, 110, 11, Swatch(tone, light));
+                        Chamfer(x + 3, y + 3, size - 6, size - 6, 16, Swatch(tone, .9f));
+                        Chamfer(x + 5, y + 5, size - 10, size - 10, 14, Swatch(tone, light));
                     }
                     else if ((seed % 5 == 0) || (variant == 1 && seed % 3 == 0))
                     {
                         // Service access and the two recessed lifting sockets.
-                        Emboss(x + 10, y + 11, 100, 98, tone);
+                        Emboss(x + 12, y + 14, size - 24, size - 28, tone);
                         for (int k = 0; k < 2; k++)
-                            Fill(x + 49, y + 24 + k * 67, 22, 4, Swatch(tone, .68f));
+                            Fill(x + size / 2 - 14, y + 30 + k * (size - 65), 28, 5, Swatch(tone, .68f));
                     }
                     else if (variant == 1 || (seed & 3) == 1)
                     {
                         for (int k = 0; k < 4; k++)
                         for (int row = 0; row < 9; row++)
-                            Fill(x + 14 + k * 23 + row, y + 13 + row, 9, 1, Swatch(tone, .84f));
+                            Fill(x + 17 + k * 32 + row, y + 15 + row, 9, 1, Swatch(tone, .84f));
                     }
                     if ((seed & 2) != 0)
                     {
                         Fill(x + 6, y + 6, 11, 3, Swatch(tone, .74f));
-                        Fill(x + 103, y + 111, 11, 3, Swatch(tone, .74f));
+                        Fill(x + size - 17, y + size - 9, 11, 3, Swatch(tone, .74f));
                     }
                     int sx = x + 12 + seed % 44, sy = y + 23 + seed % 68;
                     int sign = (seed & 1) == 0 ? -1 : 1;

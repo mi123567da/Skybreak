@@ -99,8 +99,27 @@ namespace Skybreak
             sampleAge=0;
             frameText=tailText="";
         }
+        bool wasFullscreen;
+        void SetScreenMode(bool fullscreen)
+        {
+            var screen=Screen.mainWindowDisplayInfo;
+            if(screen.width<=0 || screen.height<=0)return;
+            if(fullscreen)Screen.SetResolution(screen.width,screen.height,FullScreenMode.FullScreenWindow);
+            else{
+                int w=Mathf.Min(1600,Mathf.RoundToInt(screen.width*.84f),Mathf.RoundToInt(screen.height*1.45f));
+                Screen.SetResolution(w,Mathf.RoundToInt(w*9f/16),FullScreenMode.Windowed);
+            }
+        }
         partial void UpdateVideo()
         {
+            // Alt+Enter can carry a 16:10 window resolution into a 16:9 desktop.
+            // Request the native client area once on entering fullscreen, including on startup.
+            if(!testing && !Application.isEditor){
+                bool fullscreen=Screen.fullScreen;
+                if(fullscreen && !wasFullscreen)SetScreenMode(true);
+                wasFullscreen=fullscreen;
+                if(Keyboard.current?.f11Key.wasPressedThisFrame==true)SetScreenMode(!fullscreen);
+            }
             if(!testing && Keyboard.current?.f3Key.wasPressedThisFrame==true){
                 monitor=1-monitor;
                 ClearStats();

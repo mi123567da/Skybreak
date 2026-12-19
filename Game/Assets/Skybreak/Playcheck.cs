@@ -55,13 +55,15 @@ namespace Skybreak
         partial void SettingsPage();
         Intent Drive(Pilot p)
         {
+            // Joined human players need no local nav. The smoke pilot does, on the host's map.
+            if(!navReady){nav.Bake(starts);navReady=true;}
             var cmd=Think(p,Dt);
             var target=p.brain.target;
             if(target!=null&&target.Alive && Visible(p,target)){
                 var rot=Quaternion.LookRotation(target.Eye-p.Eye).eulerAngles;
                 cmd.yaw=Mathf.MoveTowardsAngle(p.yaw,rot.y,310*Dt);
                 cmd.pitch=Mathf.MoveTowardsAngle(p.pitch,Mathf.DeltaAngle(0,rot.x),285*Dt);
-                cmd.attack=Vector3.Angle(target.Eye-p.Eye,p.Aim)<5;
+                cmd.attack=Vector3.Angle(target.Eye-p.Eye,p.Aim)<5 && (cmd.gun!=3 || !p.held && p.cool<=Dt);
             }
             var t=Time.realtimeSinceStartup-boot;
             if(scenario=="solo"){
@@ -84,7 +86,7 @@ namespace Skybreak
             if(t>=nextSample || t>=exitAfter){
                 nextSample=t+1;
                 var rosterText=string.Join(" ",roster.Select(p=>$"{p.id}:{p.kills}/{p.deaths}/{p.hp}/{p.life}/{p.gun}/{p.clip[p.gun]}"));
-                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} stage={stage} gun={me?.gun} reason={notice}");
+                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} stage={stage} gun={me?.gun} ownShots={ownShots} reason={notice}");
                 readouts++;
             }
             var times=CaptureTimes;

@@ -8,7 +8,7 @@ namespace Skybreak
         struct Elim { public string a,b; public bool head,local; public float time; }
         readonly List<Elim> feed=new List<Elim>(6);
         float predictedShot, aimBloom;
-        int shotsSeen, contacts, totalKills, lastDamage;
+        int shotsSeen, ownShots, contacts, totalKills, lastDamage;
         sealed class Brain {
             public Pilot target;
             public Vector3 goal, error;
@@ -219,7 +219,7 @@ namespace Skybreak
         {
             if(main){
                 shotsSeen++;
-                if(p==me) { if(!client||predictedShot<-.05f)Kick(p); }
+                if(p==me) { ownShots++; if(!client||predictedShot<-.05f)Kick(p); }
                 else {p.rig.Fire();sound.Shot(p.Eye,p.gun,false);}
             }
             var muzzle=p==me?gun.Muzzle:p.rig.Muzzle;

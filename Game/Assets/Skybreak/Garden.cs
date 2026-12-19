@@ -7,7 +7,7 @@ namespace Skybreak
         sealed partial class Station
         {
             // EDEN 31. The caller supplies the apron, bakes signs and transforms starts once.
-            // Menu in arena space: eye (8.7, 3.6, -11.8), target (-5.6, 4.5, -1), vertical FOV 58.
+            // Menu in arena space: eye (3.2, 3.1, -17.45), target (-5.8, 5.2, -1), vertical FOV 55.
             Vector3[] Garden()
             {
                 GardenOrchard();
@@ -145,6 +145,21 @@ namespace Skybreak
                     Box(Gold, x - k * w * .33f, h * .48f, face, w * .026f, .17f, .045f);
                 }
                 if (!grow) return;
+                // Vertical slats and a recessed water gauge on each deep trough.
+                if (h > 2.3f)
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        float front = z + k * d * .5f;
+                        for (int j = -1; j <= 1; j += 2)
+                        {
+                            Box(Rust, x + j * (w * .5f - .37f), .5f * h, front, .145f, h - .57f, .063f);
+                            Box(Gold, x + j * (w * .5f - .37f), h - .48f, front + k * .035f,
+                                .105f, .1f, .032f);
+                        }
+                        Box(Hull, x, h - .63f, front, w * .48f, .22f, .066f);
+                        Box(Trim, x, h - .63f, front + k * .038f, w * .4f, .084f, .032f);
+                        Box(Teal, x + k * w * .5f, h * .5f, z, .06f, h - .56f, d * .62f);
+                    }
                 Box(Hull, x, h - .018f, z, w - .25f, .07f, d - .25f, .12f);
                 int count = Mathf.Max(2, Mathf.RoundToInt(w / .75f));
                 for (int i = 0; i < count; ++i)
@@ -159,15 +174,22 @@ namespace Skybreak
             void GardenOrchard()
             {
                 Set(Vector3.zero);
-                GardenBed(0, 0, 4.6f, 4.6f, 1.53f, true);
-                GardenTree(0, 1.54f, 0, 1.98f, .37f, true);
+                GardenBed(0, 0, 4.6f, 4.6f, 2.14f, true);
+                GardenTree(0, 2.15f, 0, 1.79f, .37f, true);
                 for (int n = 0; n < 4; ++n)
                 {
                     Set(Vector3.zero, n * 90);
                     if (n % 2 != 0)
                         for (int j = -1; j <= 1; ++j)
-                            GardenSprig(j * 1.08f, 1.53f, -1.89f, .7f, Gold);
-                    Panel("EDEN", Teal, White, 0, .75f, -2.351f, 2.28f, .63f, .1f);
+                            GardenSprig(j * 1.08f, 2.14f, -1.89f, .7f, Gold);
+                    // The three-leaf specimen seal is readable from any approach.
+                    Box(Teal, 0, 1.03f, -2.328f, 1.82f, 1.34f, .09f, .04f);
+                    Quad(Gold, V(0, .55f, -2.38f), V(-.44f, .77f, -2.38f),
+                        V(-.64f, 1.17f, -2.38f), V(-.24f, 1.01f, -2.38f));
+                    Quad(White, V(0, .55f, -2.38f), V(.24f, 1.01f, -2.38f),
+                        V(.64f, 1.17f, -2.38f), V(.44f, .77f, -2.38f));
+                    Quad(White, V(0, .95f, -2.38f), V(-.14f, 1.25f, -2.38f),
+                        V(0, 1.55f, -2.38f), V(.14f, 1.25f, -2.38f));
 
                     // Four piers leave an open cross and a full inner walking loop.
                     const float r = 5.4f;
@@ -183,7 +205,7 @@ namespace Skybreak
                         Box(Gold, r, 2.25f, r + k * .77f, 1.54f, .11f, .06f);
                         Box(Trim, r + k * .754f, 3.69f, r, .047f, 2.51f, .16f);
                     }
-                    GardenBed(7.64f, r, 2.92f, 1.5f, .92f, false);
+                    GardenBed(7.64f, r, 2.92f, 1.5f, .78f, false);
                 }
             }
 
@@ -207,9 +229,10 @@ namespace Skybreak
                         float r = (radius[j] + radius[j + 1]) * .5f;
                         Vector3 mid = Turn(a) * V(0, y, r);
                         float pitch = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
-                        Box(heavy ? White : Pale, mid.x, mid.y, mid.z, heavy ? .25f : .145f,
+                        Box(heavy ? White : Pale, mid.x, mid.y, mid.z, (heavy ? .25f : .145f) - j * .012f,
                             heavy ? .29f : .2f, Mathf.Sqrt(run * run + rise * rise) + .055f,
                             tilt: Quaternion.Euler(pitch, a, 0));
+                        if (j == 0 && ((i + 1) % 4 < 2)) continue;
                         if (j != 0 && j != 3 && !(j == 1 && heavy)) continue;
                         // Chord, not radius, sets the local plane between two ribs.
                         float azimuth = a + 180f / bays;
@@ -236,6 +259,20 @@ namespace Skybreak
                     Box(Rust, 0, 4.81f, -7.46f, 3.52f, 1.03f, .25f, .055f);
                     Panel("EDEN", Teal, White, 0, 4.8f, -7.621f, 3.22f, .89f, .08f);
                     Box(Lamp, 0, 4.28f, -7.46f, 2.1f, .044f, .105f);
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        Vector3 anchor = V(k * 3.02f, 5.39f, -6.97f);
+                        for (int j = 0; j < 3; ++j)
+                        {
+                            Vector3 p = anchor + V(k * j * .34f, 0, j * .23f);
+                            int length = 5 - j;
+                            Box(Teal, p.x, p.y - .11f * length, p.z, .045f, .22f * length, .045f);
+                            for (int m = 0; m < length; ++m)
+                                GardenLeaf(p - Up * (m * .22f + .09f),
+                                    V(k * (m % 2 == 0 ? 1 : -1), 0, -.51f), .34f, -.34f,
+                                    m == 4 ? Orange : Teal);
+                        }
+                    }
                 }
             }
 
@@ -266,10 +303,12 @@ namespace Skybreak
                         Box(Gold, post, 2.91f, end, .6f, .11f, .82f, .07f);
                     }
                     Box(Rust, k * 2.72f, 5.38f, 0, .46f, .26f, 9.44f);
-                    // Two waist rails with an opening between them at z = 0.
-                    Solid(-2.57f, 2.05f, k * 2.48f, .86f, .9f, 2.18f);
-                    Box(Teal, -2.57f, 1.98f, k * 2.48f, .86f, .76f, 2.18f, .068f);
-                    Box(White, -2.57f, 2.43f, k * 2.48f, .88f, .14f, 2.19f, .065f);
+                    // High enough to prevent vaults from the deck into the crowns.
+                    // A 2.78 m break lets players drop through the middle.
+                    Solid(-2.57f, 2.36f, k * 2.48f, .86f, 1.52f, 2.18f);
+                    Box(Teal, -2.57f, 2.2f, k * 2.48f, .86f, 1.2f, 2.18f, .068f);
+                    Box(Rust, -2.57f, 2.89f, k * 2.48f, .84f, .18f, 2.17f, .064f);
+                    Box(White, -2.57f, 3.05f, k * 2.48f, .88f, .14f, 2.19f, .065f);
                 }
                 // The enclosed growth chamber breaks the long view along the deck.
                 Solid(1.96f, 3.46f, 0, 2.08f, 3.72f, 4.24f);
@@ -297,10 +336,10 @@ namespace Skybreak
                     Vector3 p = (start + stop) * .5f, delta = stop - start;
                     Quaternion rot = Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg);
                     if (i != 3 && i != 4)
-                        GardenPane(i % 3 == 0 ? Trim : Glass, p, V(delta.magnitude, .09f, 9.17f), rot);
+                        GardenPane(i % 3 == 0 ? Trim : Glass, p, V(delta.magnitude, .09f, i % 2 == 0 ? 9.12f : 9.06f), rot);
                     for (int j = -2; j <= 2; ++j)
                         Box(j % 2 == 0 ? White : Pale, p.x, p.y, j * 2.25f,
-                            delta.magnitude + .056f, .205f, .2f, tilt: rot);
+                            delta.magnitude + .056f, .205f, i % 2 == 0 ? .21f : .185f, tilt: rot);
                     Box(White, start.x, start.y, 0, .144f, .154f, 9.28f);
                 }
 
@@ -313,7 +352,16 @@ namespace Skybreak
                     Box(Pale, 6.35f, 2.43f, 3.2f * i, .46f, 1.59f, .15f);
                 Box(Trim, 6.15f, 2.96f, 0, .036f, .11f, 25.94f);
                 Set(V(17.4f * side, 0, 0), side * 90);
-                Panel(side > 0 ? "FERN" : "SEED", accent, White, 0, 3.7f, .827f, 3.78f, 1.09f, .147f);
+                Panel(side > 0 ? "FERN" : "SEED", accent, side > 0 ? White : Ink,
+                    0, 3.7f, .827f, 3.78f, 1.09f, .147f);
+                for (int k = -1; k <= 1; k += 2)
+                {
+                    Set(V(side * 19.36f, 0, 0), k * 90 + 90);
+                    Panel(side > 0 ? "A" : "B", Teal, White, 0, 3.88f, -2.16f, 1.26f, 1.42f, .09f);
+                    Box(Trim, 0, 2.91f, -2.114f, 1.74f, .12f, .07f);
+                    for (int j = -1; j <= 1; ++j)
+                        Box(Steel, 0, 2.08f + j * .19f, -2.122f, 1.27f, .085f, .06f);
+                }
             }
 
             void GardenSlope(int end)
@@ -327,13 +375,22 @@ namespace Skybreak
                 Contact(center.x, center.z, 6, run);
                 // Split the walking plane into flush edging strips. The triangular
                 // end faces close the exposed sides down to the apron.
-                for (int i = -1; i <= 1; ++i)
+                for (int k = -1; k <= 1; k += 2)
                 {
-                    float left = i < 0 ? -3 : i == 0 ? -2.77f : 2.77f;
-                    float right = i < 0 ? -2.77f : i == 0 ? 2.77f : 3;
-                    if (end < 0) (left, right) = (right, left);
-                    Quad(i == 0 ? Rust : Pale, V(left, rise, end * 4.4f), V(left, 0, end * 11.6f),
-                         V(right, 0, end * 11.6f), V(right, rise, end * 4.4f));
+                    float a = k == end ? 2.7f : 3, b = 5.7f - a;
+                    Quad(Pale, V(k * a, rise, end * 4.4f), V(k * a, 0, end * 11.6f),
+                        V(k * b, 0, end * 11.6f), V(k * b, rise, end * 4.4f));
+                }
+                // Recessed joints between boards share edges with the timber.
+                for (int i = 0; i < 10; ++i)
+                {
+                    float near = i * .1f, far = (i + 1) * .1f, seam = far - .008f;
+                    Vector3 p = V(0, rise * (1 - near), end * (4.4f + run * near));
+                    Vector3 q = V(0, rise * (1 - seam), end * (4.4f + run * seam));
+                    Vector3 r = V(0, rise * (1 - far), end * (4.4f + run * far));
+                    Vector3 right = V(end * 2.7f, 0, 0);
+                    Quad(Rust, p - right, q - right, q + right, p + right);
+                    Quad(i == 9 ? Gold : Hull, q - right, r - right, r + right, q + right);
                 }
                 for (int s = -1; s <= 1; s += 2)
                 {
@@ -349,15 +406,15 @@ namespace Skybreak
             {
                 int yaw = side > 0 ? 0 : 180;
                 Set(Vector3.zero, yaw);
-                GardenBed(2.93f, 9.68f, 3.33f, 1.52f, .92f, false);
-                GardenBed(10.25f, 10.18f, 4.66f, 1.63f, 2.09f, true);
-                GardenBed(-10.44f, 9.52f, 4.72f, 1.72f, 1.94f, true);
-                GardenBed(10.75f, -4.06f, 3.07f, 1.48f, 1.94f, true);
+                GardenBed(2.93f, 9.68f, 3.33f, 1.52f, .78f, false);
+                GardenBed(10.25f, 10.18f, 4.66f, 1.63f, 2.92f, true);
+                GardenBed(-10.44f, 9.52f, 4.72f, 1.72f, 2.92f, true);
+                GardenBed(10.75f, -4.06f, 3.07f, 1.48f, 3.08f, true);
 
                 // A high grove between the inner orbit and the lab's walk-up.
                 Set(V(side * 11.22f, 0, side * 1.82f), yaw + 90);
-                GardenBed(0, 0, 4.14f, 2.04f, 2.55f, true);
-                GardenTree(0, 2.56f, 0, 1.22f, .85f, false);
+                GardenBed(0, 0, 4.14f, 2.04f, 3.08f, true);
+                GardenTree(0, 3.09f, 0, 1.22f, .85f, false);
 
                 // Alternate open planting and sheltered specimen cabinets. These
                 // partitions break lateral sightlines across the five spawn bays.
@@ -400,15 +457,16 @@ namespace Skybreak
                         }
                     }
                     Quaternion tilt = Quaternion.Euler(0, 0, 10 * k);
-                    GardenPane(Teal, V(k * 1.94f, 4.53f, 0), V(3.94f, .16f, 5.91f), tilt);
+                    GardenPane(Teal, V(k * 1.94f, 4.53f, 0), V(3.8f, .16f, 5.91f), tilt);
                     Box(White, k * 3.85f, 4.87f, 0, .15f, .29f, 6.09f);
                     for (int j = -1; j <= 1; ++j)
                     {
-                        Box(White, k * 1.94f, 4.53f, j * 2.918f, 3.96f, .27f, .19f, tilt: tilt);
+                        Box(White, k * 1.94f, 4.53f, j * 2.918f, 3.81f, .27f, .19f, tilt: tilt);
                         Beam(Rust, V(k * .73f, 3.88f, j * 2.09f), V(k * 2.61f, 4.63f, j * 2.09f), .16f, .15f);
                     }
                     Box(Lamp, k * 2.53f, 4.55f, 0, .13f, .07f, 2.23f);
                 }
+                Box(White, 0, 4.19f, 0, .22f, .31f, 6.08f);
                 Panel(side > 0 ? "LAB A" : "LAB B", Teal, White, 0, 2.73f, -2.293f,
                     1.45f, .53f, .093f, 4);
             }
