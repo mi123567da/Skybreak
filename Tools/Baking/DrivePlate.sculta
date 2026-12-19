@@ -1,0 +1,4 @@
+sky022_slots = cyl(0.175,0.4,segs=10) | radial(9,r=0.635,axis=z)
+sky022_cast = revolve([(0,-0.045),(0.95,-0.045),(1,0),(0.952,0.057),(0,0.057)],segs=36)
+sky022_bore = cyl(0.225,0.5,segs=18)
+sky022_drive = sky022_cast | cut(sky022_slots) | cut(sky022_bore) | mat("Brass",color=(0.83,0.52,0.2),metallic=0.6,roughness=0.35)

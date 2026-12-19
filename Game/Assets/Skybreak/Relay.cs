@@ -124,8 +124,8 @@ namespace Skybreak
                 if(!int.TryParse(Option("-stage"),out choice))choice=0;
                 choice=Mathf.Clamp(choice,0,StageCount-1);
             }
-            SelectStage(choice);
             Skyline.Build(map,view);
+            SelectStage(choice);
             Physics.SyncTransforms();
             nav=new ArenaNav();
             gunCam=new GameObject("View model").AddComponent<Camera>();

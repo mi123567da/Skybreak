@@ -173,6 +173,28 @@ namespace Skybreak
                     Beam(Hull, V(0, 7.42f, -3.13f), V(0, 9.39f, -1.54f), .26f, .22f);
                 }
 
+                // Cast collar, an insulated feed and expansion joints around the hood.
+                Set(Vector3.zero);
+                Ring(Rust,7.72f,3.20f,.29f,.18f,32);
+                Ring(Ink,7.88f,3.08f,.38f,.21f,32);
+                Ring(Gold,8.06f,3.02f,.32f,.086f,32);
+                for (int j=0;j<8;j++)
+                {
+                    Set(Vector3.zero,j*45);
+                    for (int s=-1;s<=1;s+=2)
+                    {
+                        float x=s*.85f;
+                        Strut(Hull,V(x,.44f,-3.174f),V(x,.97f,-3.174f),.105f,.095f);
+                        Strut(Gold,V(x,.78f,-3.176f),V(x,.88f,-3.176f),.123f,.123f);
+                        Strut(Edge,V(x,2.84f,-3.338f),V(x,3.40f,-3.338f),.096f,.13f);
+                        Strut(Rust,V(x,3.25f,-3.338f),V(x,3.36f,-3.338f),.16f,.16f);
+                    }
+                    Box(Ink,0,2.057f,-3.175f,2.01f,.119f,.23f,.034f,lip:.024f);
+                    Box(Gold,0,1.052f,-3.206f,1.94f,.08f,.175f,.022f,lip:.018f);
+                    for (int n=-1;n<=1;n+=2)
+                        Box(Steel,n*.928f,1.545f,-3.186f,.13f,1.03f,.194f,.045f,lip:.033f);
+                }
+
                 // Three carbon electrodes through the tapered extraction hood.
                 Set(Vector3.zero);
                 for (int i = 0; i < 3; ++i)
@@ -432,12 +454,23 @@ namespace Skybreak
                 frame *= Quaternion.Euler(-90, 0, 0);
                 Ring(Rust, 0, 1.23f, .18f, .13f, 20);
                 Ring(Edge, .01f, 1.07f, .07f, .15f, 20);
-                for (int j = 0; j < 9; j++)
+                // Each twisted vane is a rigid surface. The stator and its hub stay fixed.
+                var fan = new Batch();
+                for (int j=0;j<9;j++)
                 {
                     float a = j * (2 * Mathf.PI / 9);
-                    Vector3 u = Up * .041f;
-                    Quad(Steel, u + Rad(a) * .21f, u + Rad(a + .58f) * .21f,
-                                u + Rad(a + .85f) * .95f, u + Rad(a + .49f) * .95f);
+                    Vector3 a0=Rad(a)*.209f+Up*.028f, a1=Rad(a+.58f)*.209f+Up*.083f;
+                    Vector3 b0=Rad(a+.27f)*.61f+Up*.023f, b1=Rad(a+.79f)*.61f+Up*.095f;
+                    Vector3 c0=Rad(a+.46f)*.966f+Up*.036f, c1=Rad(a+.85f)*.956f+Up*.107f;
+                    fan.Face(Edge,a0,a1,b1,b0,false);
+                    fan.Face(Steel,b0,b1,c1,c0,false);
+                    fan.Face(Gold,c0,c1,c1*1.035f,c0*1.035f,false);
+                }
+                Rotor(fan,"Blast fan",origin,frame,x>0?15:-14,0);
+                for (int j=0;j<8;j++)
+                {
+                    var socket=Rad(j*Mathf.PI/4)*1.151f;
+                    Strut(Pale,socket+Up*.115f,socket+Up*.168f,.045f,.04f,6);
                 }
                 FoundryDrum(Gold, Up * .01f, .134f, .29f, .23f, 12, true);
                 origin = save;
@@ -503,21 +536,35 @@ namespace Skybreak
                 int layers = tall ? 5 : 2;
                 float height = .26f + layers * .36f;
                 Solid(0, height * .5f, 0, width, height, 1.56f);
-                Box(Hull, 0, .13f, 0, width, .26f, 1.56f, .09f);
+                Box(Hull, 0, .13f, 0, width, .26f, 1.56f, .09f, lip:.036f);
+                // Recessed fork pockets and steel shoes.
+                for (int s=-1;s<=1;s+=2)
+                {
+                    Box(Ink,s*width*.214f,.12f,0,.62f,.16f,1.576f,.032f);
+                    Box(Steel,s*width*.214f,.042f,0,.68f,.052f,1.603f,.019f);
+                }
                 for (int j = 0; j < layers; j++)
                 {
                     float y = .26f + j * .36f;
                     Box(Ink, 0, y + .032f, 0, width - .28f, .064f, 1.38f);
-                    Box((j & 1) == 0 ? Steel : Edge, 0, y + .212f, 0, width - .03f, .296f, 1.49f, .043f);
+                    Box((j & 1) == 0 ? Steel : Edge, 0, y + .212f, 0, width - .03f, .296f, 1.49f, .059f,lip:.037f,underside:true);
                     for (int k = -1; k <= 1; k += 2)
                         Box(j == layers - 1 ? Gold : Rust, k * (width * .5f - .015f),
-                            y + .212f, 0, .068f, .23f, 1.31f);
+                            y + .212f, 0, .068f, .23f, 1.31f,.026f,lip:.018f,underside:true);
                 }
                 for (int k = -1; k <= 1; k += 2)
                 {
                     float x = k * (width * .5f - .54f);
                     Box(Orange, x, (height + .23f) * .5f, 0, .22f, height - .19f, 1.555f);
-                    Box(Ink, x, height - .174f, 0, .274f, .211f, 1.583f);
+                    Box(Ink, x, height - .174f, 0, .304f, .244f, 1.608f,.043f,lip:.032f);
+                    for (int s=-1;s<=1;s+=2)
+                    {
+                        Strut(Edge,V(x,height-.174f,s*.798f),V(x,height-.174f,s*.842f),.093f,.084f,8);
+                        Strut(Ink,V(x,height-.174f,s*.84f),V(x,height-.174f,s*.851f),.045f,.041f,6);
+                        Box(Pale,x,.451f,s*.778f,.23f,.071f,.036f);
+                    }
+                    for(int s=-1;s<=1;s+=2)
+                        Box(Gold,s*width*.5f,height-.136f,.468f*k,.063f,.123f,.109f,.022f);
                 }
             }
         }

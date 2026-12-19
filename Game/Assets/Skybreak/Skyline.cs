@@ -45,6 +45,66 @@ namespace Skybreak
             assets.paint = SceneryMaterial(shader, "Relay | Distant scenery", "RELAY_SCENERY");
             assets.motion = SceneryMaterial(shader, "Relay | Air traffic", "RELAY_MOTION");
             new Landscape(assets).Generate();
+        }
+
+        // Keep the sky, baked distant silhouettes and the directional shadow in agreement.
+        // Switch materials in place so previewing the five maps does not rebuild the canyon.
+        public static void SetDaylight(Transform parent, int index)
+        {
+            var rig = parent.Find(RootName);
+            if (!rig || !rig.TryGetComponent<SkylineAssets>(out var assets) || !assets.sky) return;
+            Vector3 sun = Sun;
+            int horizon, mid, high, rock, sky, fill, ground;
+            float kelvin, power;
+            switch (index)
+            {
+                case 1: // Last casting shift. Copper sky above long violet shadows.
+                    sun = V(-.68f,.46f,-.61f).normalized;
+                    horizon=0xffc493; mid=0xd38571; high=0x634d77; rock=0x945548;
+                    sky=0xc7b8bf; fill=0x96868c; ground=0xba724b; kelvin=4050; power=1.19f;
+                    break;
+                case 2: // Salt haze. Rim light across the loading stacks.
+                    sun = V(.34f,.76f,-.56f).normalized;
+                    horizon=0xc2ece6; mid=0x419fbe; high=0x214780; rock=0x486577;
+                    sky=0xaccfea; fill=0x92abb6; ground=0x6e888f; kelvin=6150; power=1.08f;
+                    break;
+                case 3: // Early light on the greenhouse and a cool green canopy.
+                    sun = V(-.26f,.61f,.75f).normalized;
+                    horizon=0xffe5bc; mid=0x8ecad6; high=0x4d80b6; rock=0x639787;
+                    sky=0xc2d4d6; fill=0x95ada4; ground=0x929165; kelvin=4950; power=1.14f;
+                    break;
+                case 4: // Cool skylights balance the honey-coloured lock indicators.
+                    horizon=0x9dacc8; mid=0x64789d; high=0x364972; rock=0x576789;
+                    sky=0xacbede; fill=0x909cba; ground=0x786975; kelvin=7000; power=1.07f;
+                    break;
+                default:
+                    horizon=0xc2dcec; mid=0x4d9dd5; high=0x234d92; rock=0xb8745b;
+                    sky=0xb1cde5; fill=0x91a7bd; ground=0x8f7e70; kelvin=5450; power=1.08f;
+                    break;
+            }
+            void SetSky(Material m)
+            {
+                if (!m) return;
+                m.SetVector("_SunDir",sun);
+                m.SetColor("_Horizon", Paint((uint)horizon));
+                m.SetColor("_MidSky", Paint((uint)mid));
+                m.SetColor("_Zenith", Paint((uint)high));
+                m.SetColor("_Escarpment", Paint((uint)rock));
+            }
+            SetSky(assets.sky);
+            SetSky(assets.paint);
+            SetSky(assets.motion);
+            RenderSettings.ambientSkyColor=Paint((uint)sky);
+            RenderSettings.ambientEquatorColor=Paint((uint)fill);
+            RenderSettings.ambientGroundColor=Paint((uint)ground);
+            RenderSettings.fogColor=Paint((uint)horizon);
+            var key = RenderSettings.sun;
+            if (key)
+            {
+                key.transform.rotation=Quaternion.LookRotation(-sun, Up);
+                key.colorTemperature=kelvin;
+                key.intensity=power;
+            }
             DynamicGI.UpdateEnvironment();
         }
 

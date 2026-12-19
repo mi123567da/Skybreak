@@ -20,7 +20,7 @@ namespace Skybreak.Editor
         {
             PlayerSettings.companyName = "Skybreak";
             PlayerSettings.productName = "Skybreak";
-            PlayerSettings.bundleVersion = "0.2.1";
+            PlayerSettings.bundleVersion = "0.2.2";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "games.skybreak.relay09");
             PlayerSettings.runInBackground = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;

@@ -194,6 +194,27 @@ namespace Skybreak
                         Box(Orange, k * 2.82f, 7.08f, side * 1.21f, .33f, .55f, .24f);
                     }
                 }
+                // Paired sheaves and recessed hubs on the lifting beam. Each cable
+                // meets its groove and continues upward into a matching trolley fairlead.
+                for (int s=-1;s<=1;s+=2)
+                {
+                    Set(V(x,0,0),s>0?0:180);
+                    for (int k=-1;k<=1;k+=2)
+                    {
+                        float xx=k*2.37f;
+                        Strut(Ink,V(xx,7.70f,-.73f),V(xx,7.70f,-1.115f),.418f,.418f,16);
+                        Strut(Gold,V(xx,7.70f,-1.10f),V(xx,7.70f,-1.19f),.373f,.358f,16);
+                        Strut(Hull,V(xx,7.70f,-1.18f),V(xx,7.70f,-1.215f),.292f,.278f,16);
+                        Strut(Pale,V(xx,7.70f,-1.21f),V(xx,7.70f,-1.257f),.104f,.097f,8);
+                        Strut(Steel,V(xx+k*.325f,7.74f,-.91f),V(k*1.815f,12.04f,-.91f),.041f,.041f,6,false);
+                        Box(Gold,k*1.654f,12.02f,-.91f,.66f,.29f,.58f,.061f,lip:.05f);
+                        for (int n=0;n<4;n++)
+                            Box(Ink,k*(.96f+.32f*n),7.355f,-1.228f,.16f,.281f,.023f,
+                                tilt:Quaternion.Euler(0,0,-24*k));
+                    }
+                    Box(Ink,0,7.33f,-1.221f,1.52f,.246f,.058f,.021f);
+                    Box(Lamp,0,7.336f,-1.257f,1.24f,.091f,.043f);
+                }
                 HarborBox(V(x, 4.4f, 0), 0, Orange, true);
                 Set(V(x, 4.4f, 0));
                 for (int i = -1; i <= 1; ++i)
@@ -223,13 +244,20 @@ namespace Skybreak
                         HarborFold(ref prev, paint, l + .64f, -1.209f);
                     }
                     Box(paint, 2.928f, 1.3f, 0, .177f, 2.22f, 2.072f);
-                    Box(Ink, 3.025f, 1.3f, 0, .031f, 2.178f, .046f);
+                    LockBars(3.017f,2.6f,White);
+                    for (int s=-1;s<=1;s+=2)
+                    {
+                        float y=1.30f+s*1.205f;
+                        for (int k=-1;k<=1;k+=2)
+                        {
+                            Box(Edge,k*2.94f,y,-1.24f,.308f,.182f,.147f,.038f);
+                            Box(Ink,k*2.94f,y,-1.311f,.157f,.082f,.021f,.009f);
+                        }
+                    }
                     for (int k = -1; k <= 1; k += 2)
                     {
                         Box(Hull, k * 2.977f, 1.3f, -1.168f, .246f, 2.22f, .264f, .035f);
                         Box(Gold, k * 2.977f, 2.195f, -1.294f, .197f, .215f, .042f);
-                        Box(Edge, 3.035f, 1.3f, .316f * k, .074f, 2.15f, .097f);
-                        Box(Ink, 3.07f, 1.02f, .482f * k, .065f, .142f, .57f);
                     }
                     if (marked)
                     {

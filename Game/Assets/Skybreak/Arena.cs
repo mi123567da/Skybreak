@@ -726,6 +726,7 @@ namespace Skybreak
                 else
                 {
                     Halo();
+                    Collector();
                     Finish("Sun gate");
                     starts = new Vector3[10];
                     for (int end = 0; end < 2; ++end)
@@ -752,6 +753,22 @@ namespace Skybreak
                     }
                 }
 
+                if (variant==1)
+                {
+                    // The kiln's eight apertures cast a warm pool on the inside lane.
+                    for (int iz=Z(-6);iz<Z(6);iz++)
+                    for (int ix=X(-6);ix<X(6);ix++)
+                    {
+                        float x=(ix-X(0))/(float)Scale, z=(iz-Z(0))/(float)Scale;
+                        float a=Mathf.Atan2(z,x);
+                        float t=Mathf.Clamp01(1-Mathf.Abs(Mathf.Sqrt(x*x+z*z)-3.58f)/2.32f);
+                        float light=t*t*(.72f+.28f*Mathf.Cos(8*a));
+                        int slot=iz*Sheet+ix;
+                        Color32 p=pixels[slot];
+                        pixels[slot]=new Color32((byte)Mathf.Min(255,p.r+light*60),
+                            (byte)Mathf.Min(255,p.g+light*12),(byte)(p.b*(1-.14f*light)),255);
+                    }
+                }
                 // A map partial may leave a final group in the shared buffers.
                 Finish("Station");
 #if UNITY_EDITOR
@@ -1040,10 +1057,6 @@ namespace Skybreak
                     Box(Glass, 0, 6.79f, 0, .94f, 2.1f, 1.26f, .12f);
                     for (int k = -1; k <= 1; k += 2)
                     {
-                        Box(Hull, 0, 2.2f, k * 1.32f, .86f, 3.45f, .12f);
-                        Box(Mint, -.22f, 2.36f, k * 1.398f, .09f, 2.48f, .062f);
-                        for (int j = 0; j < 4; ++j)
-                            Box(Edge, .13f, .94f + j * .25f, k * 1.41f, .34f, .11f, .105f);
                         Box(White, k * .91f, 2.6f, 0, .1f, 3.8f, 1.03f);
                         Box(Teal, k * .97f, 2.6f, 0, .03f, 3.46f, .19f);
                     }
@@ -1375,9 +1388,8 @@ namespace Skybreak
                     {
                         Box(Steel, k * 2.84f, 1.33f, -1.315f, .19f, 2.22f, .12f, .035f);
                         Box(Gold, k * 2.84f, 2.27f, -1.39f, .185f, .19f, .084f);
-                        Box(Edge, 3.089f, 1.34f, k * .35f, .116f, 2.21f, .1f);
-                        Box(Ink, 3.146f, 1.2f, k * .5f, .096f, .135f, .49f);
                     }
+                    LockBars(3.062f,2.68f,Pale);
                 }
             }
 

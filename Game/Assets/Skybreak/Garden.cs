@@ -104,9 +104,22 @@ namespace Skybreak
             {
                 float trunk = scale * .51f, rise = scale * 2.72f;
                 Solid(x, y + rise * .5f, z, trunk, rise, trunk);
-                Box(Rust, x, y + rise * .5f, z, trunk, rise, trunk, trunk * .18f);
-                Box(Gold, x, y + .48f * scale, z, trunk * 1.08f, .085f * scale, trunk * 1.08f, trunk * .2f);
                 Vector3 p = V(x, y, z);
+                // Triangular buttress roots merge into a tapered bole. Layer the bark
+                // inside the base of the canopy so the old fork remains the solid core.
+                var bend = Rad(phase) * .043f;
+                var knee = p + (Up * .57f + bend) * scale;
+                var fork = p + (Up * 1.68f - bend) * scale;
+                Strut(Rust,p,knee,.354f*scale,.264f*scale,10,false);
+                Strut(Rust,knee-Up*.07f*scale,fork,.269f*scale,.245f*scale,10,false);
+                Strut(Rust,fork-Up*.08f*scale,p+Up*rise,.257f*scale,.195f*scale,9);
+                for (int n=0;n<7;n++)
+                {
+                    var dir=Rad(phase+n*2*Mathf.PI/7);
+                    var foot=p+dir*((.58f+.07f*(n%3))*scale)-Up*.02f*scale;
+                    Strut(Rust,foot,knee+dir*.15f*scale,.095f*scale,.115f*scale,6);
+                }
+                Strut(Gold,knee-Up*.05f*scale,knee+Up*.03f*scale,.289f*scale,.281f*scale,12);
                 int count = specimen ? 9 : 5;
                 for (int j = 0; j < count; ++j)
                 {
@@ -116,8 +129,17 @@ namespace Skybreak
                     float radius = (j % 2 == 0 ? 1.41f : 1.08f) * (specimen ? 1.12f : .94f);
                     Vector3 elbow = p + (dir * (radius * .54f) + Up * (height - .62f)) * scale;
                     Vector3 tip = p + (dir * radius + Up * height) * scale;
-                    Beam(Rust, p + Up * (scale * (height - 1.04f)), elbow, scale * .21f, scale * .21f);
-                    Beam(Rust, elbow - dir * (.06f * scale), tip, scale * .13f, scale * .13f);
+                    var crotch=p+Up*(scale*(height-1.11f));
+                    Strut(Rust,crotch,elbow+dir*.044f*scale,.162f*scale,.097f*scale,7);
+                    Strut(Rust,elbow-dir*.09f*scale,tip,.10f*scale,.055f*scale,6);
+                    if ((j&1)==0)
+                        Strut(Rust,elbow,tip+Rad(a+1.32f)*.50f*scale,.072f*scale,.027f*scale,5);
+                    if (specimen || (j&1)==0)
+                    {
+                        var crownTip=tip+dir*.72f*scale;
+                        GardenTassel(crownTip,scale*(specimen?1.07f:.84f),a,j);
+                        if(specimen)GardenTassel(tip+Rad(a+.68f)*.79f*scale,scale*.73f,a+.68f,j+2);
+                    }
                     GardenCrown(tip, scale * 1.05f, scale * .65f, a, Teal);
                     // New growth and flowering tips break up the outer contour.
                     GardenCrown(tip + (dir * .52f + Up * .32f) * scale,
@@ -127,6 +149,24 @@ namespace Skybreak
                             scale * .24f, scale * .19f, a, Gold);
                 }
                 GardenCrown(p + Up * (scale * 3.22f), scale * 1.35f, scale * .84f, phase, Teal);
+            }
+
+            // Cascading flower racemes. Lobed groups are solid geometry, so they cast
+            // the same shadows as the tree without any alpha sorting or cutout pass.
+            void GardenTassel(Vector3 start, float scale, float a, int seed)
+            {
+                Vector3 dir=Rad(a), side=Rad(a+Mathf.PI*.5f);
+                Vector3 tip=start+(dir*.23f-Up*(.81f+.11f*(seed%3)))*scale;
+                Strut(Hull,start,tip,.024f*scale,.012f*scale,4,false);
+                for (int j=0;j<5;j++)
+                {
+                    var p=Vector3.Lerp(start,tip,.32f+j*.17f);
+                    var spread=dir*.76f+side*((j&1)==0?.86f:-.86f);
+                    GardenLeaf(p,spread,(.48f-.053f*j)*scale,(-.18f-.018f*j)*scale,j<3?Orange:Teal);
+                    if(j>=2)
+                        GardenCrown(p+spread*.082f*scale,(.21f-.034f*j)*scale,
+                            (.21f-.021f*j)*scale,a+j,j==3?Lamp:Gold);
+                }
             }
 
             // Porcelain hydroponic beds have a timber waist, a recessed soil
@@ -144,7 +184,18 @@ namespace Skybreak
                     Box(Teal, x, h * .48f, face, w * .61f, .17f, .04f);
                     Box(Gold, x - k * w * .33f, h * .48f, face, w * .026f, .17f, .045f);
                 }
-                if (!grow) return;
+                if (!grow)
+                {
+                    // Slatted timber seating catches highlights at the edges of each plank.
+                    for(int i=-2;i<=2;i++)
+                    {
+                        float pitch=(d-.17f)/5;
+                        Box(Rust,x,h-.008f,z+pitch*i,w-.16f,.066f,pitch-.015f,.055f,lip:.021f);
+                    }
+                    for (int s=-1;s<=1;s+=2)
+                        Box(Gold,x+s*(w*.5f-.32f),h-.203f,z,.075f,.11f,d+.014f,.026f);
+                    return;
+                }
                 // Vertical slats and a recessed water gauge on each deep trough.
                 if (h > 2.3f)
                     for (int k = -1; k <= 1; k += 2)
@@ -183,7 +234,15 @@ namespace Skybreak
                         for (int j = -1; j <= 1; ++j)
                             GardenSprig(j * 1.08f, 2.14f, -1.89f, .7f, Gold);
                     // The three-leaf specimen seal is readable from any approach.
-                    Box(Teal, 0, 1.03f, -2.328f, 1.82f, 1.34f, .09f, .04f);
+                    Box(Rust,0,1.03f,-2.308f,2.04f,1.55f,.084f,.036f,lip:.031f);
+                    Box(Gold,0,1.03f,-2.33f,1.91f,1.416f,.066f,.025f);
+                    Box(Teal, 0, 1.03f, -2.34f, 1.82f, 1.34f, .069f, .031f);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        for(int j=0;j<4;j++)
+                            Box(Rust,s*(1.28f+j*.211f),1.025f,-2.311f,.118f,1.47f,.097f,.039f,lip:.025f,underside:true);
+                        Box(Gold,s*1.59f,.368f,-2.353f,.86f,.066f,.043f,.02f);
+                    }
                     Quad(Gold, V(0, .55f, -2.38f), V(-.44f, .77f, -2.38f),
                         V(-.64f, 1.17f, -2.38f), V(-.24f, 1.01f, -2.38f));
                     Quad(White, V(0, .55f, -2.38f), V(.24f, 1.01f, -2.38f),
@@ -267,6 +326,7 @@ namespace Skybreak
                             Vector3 p = anchor + V(k * j * .34f, 0, j * .23f);
                             int length = 5 - j;
                             Box(Teal, p.x, p.y - .11f * length, p.z, .045f, .22f * length, .045f);
+                            if(j!=1)GardenTassel(p-Up*.46f,.98f-j*.115f,-1.56f+k*.47f,j+1);
                             for (int m = 0; m < length; ++m)
                                 GardenLeaf(p - Up * (m * .22f + .09f),
                                     V(k * (m % 2 == 0 ? 1 : -1), 0, -.51f), .34f, -.34f,

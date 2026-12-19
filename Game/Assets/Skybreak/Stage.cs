@@ -28,6 +28,7 @@ namespace Skybreak
                 terrain.transform.SetParent(map,false);
                 starts=Arena.Build(terrain.transform,index);
             }
+            Skyline.SetDaylight(map, index);
             Physics.SyncTransforms();
             for(int i=0;i<starts.Length;i++){
                 var s=starts[i];

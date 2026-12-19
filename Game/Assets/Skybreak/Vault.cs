@@ -246,9 +246,29 @@ namespace Skybreak
                         i % 3 == 0 ? .32f : .19f, .07f, .105f);
                 }
                 frame = face;
-                Box(Trim, 0, 1.88f, 0, 1.16f, .39f, 1.16f);
-                Box(Ink, 0, 2.105f, -.45f, .51f, .13f, 1.41f);
-                Box(Ink, 0, 2.108f, .45f, 1.34f, .15f, 1.34f, .39f);
+                // An annular brass escapement turns behind the stationary keyway.
+                Ring(Ink,2.099f,1.49f,1.09f,.028f,48);
+                Ring(Mint,2.125f,1.04f,.255f,.011f,48);
+                var escapement=new Batch();
+                Drive(escapement,Gold,1.427f,.49f);
+                Rotor(escapement,"Vault / time lock",P(0,2.166f,0),frame,-.89f,0);
+                Ring(Ink,2.20f,.864f,.63f,.038f,32);
+                Ring(Edge,2.23f,.823f,.54f,.026f,32);
+                Ring(Pale,2.25f,.779f,.043f,.017f,32);
+                Box(Trim, 0, 2.19f, 0, 1.16f, .149f, 1.16f);
+                Box(Ink,0,2.297f,-.45f,.445f,.079f,1.41f,.094f,lip:.034f);
+                Box(Ink,0,2.304f,.22f,1.073f,.079f,1.073f,.314f,lip:.027f);
+                for(int i=0;i<12;i++)
+                {
+                    frame=face*Turn(-30*i);
+                    Strut(Gold,V(3.46f,1.922f,0),V(3.46f,1.992f,0),.109f,.093f,6);
+                    for(int s=-1;s<=1;s+=2)
+                        Strut(Edge,V(3.59f,1.595f,.232f*s),V(5.14f,1.595f,.232f*s),.095f,.095f,8);
+                    frame=face;
+                    Ring(Ink,1.355f,4.66f,.79f,.041f,3,i*30+6,18);
+                    Ring(Trim,1.388f,4.58f,.637f,.061f,3,i*30+7,16);
+                    Ring(Lamp,1.445f,4.46f,.095f,.022f,2,i*30+9,12);
+                }
                 Set(Vector3.zero);
             }
 
@@ -352,13 +372,22 @@ namespace Skybreak
                         Set(hinge, yaw);
                         Quaternion wheel = frame * Quaternion.Euler(k * 90, 0, 0);
                         frame = wheel;
-                        Ring(Gold, 0, .55f, .115f, .082f, 16);
+                        Ring(Ink,-.021f,.625f,.193f,.059f,24);
+                        Ring(Gold,.016f,.56f,.115f,.078f,24);
+                        Ring(White,.094f,.54f,.038f,.012f,24);
+                        for (int j=0;j<12;j++)
+                        {
+                            frame=wheel*Turn(j*30);
+                            Box(j%3==0?Lamp:Edge,.604f,.044f,0,.093f,.037f,.042f);
+                        }
+                        frame=wheel;
                         for (int i = 0; i < 3; ++i)
                         {
                             frame = wheel * Turn(i * 120);
                             Box(Pale, .25f, .042f, 0, .49f, .05f, .102f);
                         }
-                        Box(Ink, 0, .049f, 0, .34f, .112f, .34f, .095f);
+                        FoundryDrum(Ink,Up*.035f,.083f,.172f,.156f,12,true);
+                        FoundryDrum(Gold,Up*.118f,.046f,.101f,.076f,6,true);
                         Set(p, yaw);
                         continue;
                     }
@@ -370,6 +399,14 @@ namespace Skybreak
                         Box(Ink, 0, y, k * (.5f * d - .048f), .37f * w, .215f, .084f);
                         Box(j == rows - 1 ? Gold : Trim, 0, y, k * (.5f * d - .018f),
                             .23f * w, .109f, .073f);
+                        float front=k*(.5f*d+.02f);
+                        Box(Steel,0,y-.019f,front,.204f*w,.085f,.066f,.025f,lip:.017f);
+                        for(int n=-1;n<=1;n+=2)
+                        {
+                            float x=(w*.5f-.562f)*n;
+                            Box(Hull,x,y,front-.065f*k,.17f,step*.66f,.113f,.048f,lip:.033f);
+                            Box(Gold,x,y+.06f,front,.111f,.076f,.041f,.017f);
+                        }
                     }
                 }
             }

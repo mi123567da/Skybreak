@@ -3,6 +3,10 @@ Shader "Skybreak/SkyDome"
     Properties
     {
         [HideInInspector] _SunDir ("Sun", Vector) = (-0.62, 0.68, -0.39, 0)
+        [HideInInspector] _Horizon ("Horizon", Color) = (0.76,0.85,0.88,1)
+        [HideInInspector] _MidSky ("Middle sky", Color) = (0.37,0.66,0.81,1)
+        [HideInInspector] _Zenith ("Zenith", Color) = (0.2,0.42,0.63,1)
+        [HideInInspector] _Escarpment ("Cliffs", Color) = (0.7,0.49,0.38,1)
         [HideInInspector] _WindDir ("Wind", Vector) = (0.5, 0, -0.866, 0)
         [HideInInspector] _WriteDepth ("Write depth", Float) = 0
         [HideInInspector] _Faces ("Cull", Float) = 0
@@ -24,6 +28,7 @@ Shader "Skybreak/SkyDome"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _SunDir;
+                float4 _Horizon, _MidSky, _Zenith, _Escarpment;
                 float4 _WindDir;
                 float _WriteDepth;
                 float _Faces;
@@ -33,12 +38,12 @@ Shader "Skybreak/SkyDome"
             // Both sides of the horizon meet at the same colour, even at grazing angles.
             half3 Air(float elevation)
             {
-                half3 horizon = half3(0.545,0.696,0.754);
-                half3 blue = half3(0.112,0.394,0.611);
-                half3 top = half3(0.034,0.152,0.358);
+                half3 horizon = _Horizon.rgb;
+                half3 blue = _MidSky.rgb;
+                half3 top = _Zenith.rgb;
                 half3 sky = lerp(horizon,blue,smoothstep(-0.05,0.52,elevation));
                 sky = lerp(sky,top,smoothstep(0.32,1.0,elevation));
-                return lerp(sky,half3(0.450,0.625,0.724),smoothstep(0,0.74,-elevation));
+                return lerp(sky,0.91*horizon,smoothstep(0,0.74,-elevation));
             }
 
             half3 ScatteredSky(float elevation, float radius2)
@@ -77,8 +82,8 @@ Shader "Skybreak/SkyDome"
             half3 CloudColor(half profile, half light, half normalY, float altitude, float viewY)
             {
                 half level = saturate(0.12 + 0.72*profile + 0.13*light + 0.11*normalY);
-                half3 cloud = lerp(half3(0.354,0.548,0.666),half3(0.840,0.865,0.844),level);
-                if (altitude < 0) return lerp(half3(0.485,0.657,0.740),cloud,0.84);
+                half3 cloud = lerp(0.61*_Horizon.rgb+0.08*_Zenith.rgb,0.50*_Horizon.rgb+0.46,level);
+                if (altitude < 0) return lerp(0.9*_Horizon.rgb,cloud,0.84);
                 return lerp(Air(viewY),cloud,0.76);
             }
 
@@ -129,7 +134,7 @@ Shader "Skybreak/SkyDome"
                     else if (v.paint.a < 0.9)
                     {
                         half value = dot(pigment,half3(0.25,0.63,0.12));
-                        half3 stone = lerp(pigment,value.xxx,0.092);
+                        half3 stone = lerp(pigment,_Escarpment.rgb * (0.52 + 1.7 * value),0.72);
                         color = stone*(half3(0.47,0.432,0.530) + half3(0.575,0.466,0.363)*lit);
                         color += half3(0.028,0.031,0.062)*(1-lit);
                     }
@@ -140,7 +145,7 @@ Shader "Skybreak/SkyDome"
                 float path = max(0.0,dist-24.0);
                 half transmittance = exp2(-path*(0.003 + 0.000021*path));
                 half valley = 1-smoothstep(-37.0,9.0,ws.y);
-                half3 mist = lerp(half3(0.422,0.592,0.706),half3(0.642,0.751,0.801),valley);
+                half3 mist = lerp(0.78*_Horizon.rgb + 0.1*_MidSky.rgb,0.92*_Horizon.rgb+0.06,valley);
                 #if defined(RELAY_SCENERY)
                     if (ws.y < -22.0)
                     {
