@@ -135,9 +135,9 @@ namespace Skybreak
             {
                 Solid(x, .5f * h, z, w, h, d);
                 Box(Hull, x, .09f, z, w - .06f, .18f, d - .06f, .1f);
-                Box(White, x, h * .5f - .04f, z, w, h - .44f, d, .105f);
+                Box(White, x, h * .5f - .04f, z, w, h - .44f, d, bevel: .14f);
                 Box(Rust, x, h - .2f, z, w - .03f, .12f, d - .03f, .1f);
-                Box(grow ? Pale : Rust, x, h - .07f, z, w, .14f, d, .1f);
+                Box(grow ? Pale : Rust, x, h - .07f, z, w, .14f, d, bevel: .14f, lip: .045f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     float face = z + k * d * .5f;
@@ -194,10 +194,10 @@ namespace Skybreak
                     // Four piers leave an open cross and a full inner walking loop.
                     const float r = 5.4f;
                     Solid(r, 2.72f, r, 1.56f, 5.44f, 1.56f);
-                    Box(Hull, r, .14f, r, 1.56f, .28f, 1.56f, .11f);
-                    Box(Teal, r, 1.27f, r, 1.54f, 1.98f, 1.54f, .1f);
+                    Box(Hull, r, .14f, r, 1.56f, .28f, 1.56f, bevel: .13f, lip: .04f);
+                    Box(Teal, r, 1.27f, r, 1.54f, 1.98f, 1.54f, bevel: .12f, lip: .045f);
                     Box(Glass, r, 3.67f, r, 1.52f, 2.82f, 1.52f, .09f);
-                    Box(Rust, r, 5.24f, r, 1.72f, .32f, 1.72f, .11f);
+                    Box(Rust, r, 5.24f, r, 1.72f, .32f, 1.72f, bevel: .16f, lip: .06f, underside: true);
                     for (int k = -1; k <= 1; k += 2)
                     {
                         Box(White, r + k * .59f, 2.7f, r, .18f, 4.97f, 1.61f, .043f);
@@ -298,23 +298,23 @@ namespace Skybreak
                     {
                         float post = k * 2.72f, end = s * 3.96f;
                         Solid(post, 3.47f, end, .56f, 3.74f, .78f);
-                        Box(White, post, 3.47f, end, .56f, 3.74f, .78f, .07f);
-                        Box(accent, post, 2.23f, end, .596f, 1.19f, .81f, .075f);
+                        Box(White, post, 3.47f, end, .56f, 3.74f, .78f, bevel: .10f, lip: .045f);
+                        Box(accent, post, 2.23f, end, .596f, 1.19f, .81f, bevel: .11f, lip: .04f);
                         Box(Gold, post, 2.91f, end, .6f, .11f, .82f, .07f);
                     }
-                    Box(Rust, k * 2.72f, 5.38f, 0, .46f, .26f, 9.44f);
+                    Box(Rust, k * 2.72f, 5.38f, 0, .46f, .26f, 9.44f, bevel: .12f, lip: .055f, underside: true);
                     // High enough to prevent vaults from the deck into the crowns.
                     // A 2.78 m break lets players drop through the middle.
                     Solid(-2.57f, 2.36f, k * 2.48f, .86f, 1.52f, 2.18f);
-                    Box(Teal, -2.57f, 2.2f, k * 2.48f, .86f, 1.2f, 2.18f, .068f);
+                    Box(Teal, -2.57f, 2.2f, k * 2.48f, .86f, 1.2f, 2.18f, bevel: .105f);
                     Box(Rust, -2.57f, 2.89f, k * 2.48f, .84f, .18f, 2.17f, .064f);
-                    Box(White, -2.57f, 3.05f, k * 2.48f, .88f, .14f, 2.19f, .065f);
+                    Box(White, -2.57f, 3.05f, k * 2.48f, .88f, .14f, 2.19f, bevel: .11f, lip: .04f);
                 }
                 // The enclosed growth chamber breaks the long view along the deck.
                 Solid(1.96f, 3.46f, 0, 2.08f, 3.72f, 4.24f);
-                Box(White, 1.96f, 2.09f, 0, 2.08f, .98f, 4.24f, .085f);
+                Box(White, 1.96f, 2.09f, 0, 2.08f, .98f, 4.24f, bevel: .135f, lip: .045f);
                 Box(Glass, 1.96f, 3.79f, 0, 2.07f, 2.42f, 4.23f, .08f);
-                Box(accent, 1.96f, 5.16f, 0, 2.08f, .32f, 4.24f, .08f);
+                Box(accent, 1.96f, 5.16f, 0, 2.08f, .32f, 4.24f, bevel: .15f, lip: .065f);
                 for (int j = -2; j <= 2; ++j)
                 {
                     Box(Pale, .927f, 3.79f, j, .077f, 2.45f, .09f);
@@ -322,8 +322,8 @@ namespace Skybreak
                 }
                 // Outer planter screens opposing spawns without closing the bypass.
                 Solid(3.63f, 1.52f, 0, 1.26f, 3.04f, 3.08f);
-                Box(Teal, 3.63f, 1.42f, 0, 1.26f, 2.84f, 3.08f, .1f);
-                Box(Pale, 3.63f, 2.94f, 0, 1.26f, .2f, 3.08f, .1f);
+                Box(Teal, 3.63f, 1.42f, 0, 1.26f, 2.84f, 3.08f, bevel: .14f);
+                Box(Pale, 3.63f, 2.94f, 0, 1.26f, .2f, 3.08f, bevel: .14f, lip: .06f);
                 for (int i = -1; i <= 1; ++i)
                     GardenSprig(3.62f, 3.04f, .89f * i, .72f, Orange);
 
@@ -347,7 +347,7 @@ namespace Skybreak
                 // The top is 1.72 m above the deck. Its ends run past both toes.
                 Solid(6.35f, 2.48f, 0, .4f, 1.68f, 26);
                 Box(Glass, 6.35f, 2.42f, 0, .39f, 1.56f, 26);
-                Box(White, 6.35f, 3.26f, 0, .44f, .12f, 26.06f);
+                Box(White, 6.35f, 3.26f, 0, .44f, .12f, 26.06f, bevel: .10f, lip: .035f);
                 for (int i = -4; i <= 4; ++i)
                     Box(Pale, 6.35f, 2.43f, 3.2f * i, .46f, 1.59f, .15f);
                 Box(Trim, 6.15f, 2.96f, 0, .036f, .11f, 25.94f);
@@ -439,10 +439,10 @@ namespace Skybreak
             {
                 // A butterfly roof drains toward the spine of the seed library.
                 Solid(0, 2.12f, 0, 1.62f, 4.24f, 4.51f);
-                Box(Hull, 0, .15f, 0, 1.62f, .3f, 4.51f, .09f);
-                Box(White, 0, 1.08f, 0, 1.6f, 1.56f, 4.5f, .085f);
+                Box(Hull, 0, .15f, 0, 1.62f, .3f, 4.51f, bevel: .13f, lip: .045f);
+                Box(White, 0, 1.08f, 0, 1.6f, 1.56f, 4.5f, bevel: .115f, lip: .04f);
                 Box(Glass, 0, 2.83f, 0, 1.61f, 1.94f, 4.49f, .075f);
-                Box(Rust, 0, 4.02f, 0, 1.63f, .44f, 4.52f, .08f);
+                Box(Rust, 0, 4.02f, 0, 1.63f, .44f, 4.52f, bevel: .15f, lip: .07f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     Box(Teal, 0, 1.02f, k * 2.246f, 1.32f, .96f, .06f);
@@ -461,7 +461,7 @@ namespace Skybreak
                     Box(White, k * 3.85f, 4.87f, 0, .15f, .29f, 6.09f);
                     for (int j = -1; j <= 1; ++j)
                     {
-                        Box(White, k * 1.94f, 4.53f, j * 2.918f, 3.81f, .27f, .19f, tilt: tilt);
+                        Box(White, k * 1.94f, 4.53f, j * 2.918f, 3.81f, .27f, .19f, bevel: .08f, tilt: tilt, lip: .035f, underside: true);
                         Beam(Rust, V(k * .73f, 3.88f, j * 2.09f), V(k * 2.61f, 4.63f, j * 2.09f), .16f, .15f);
                     }
                     Box(Lamp, k * 2.53f, 4.55f, 0, .13f, .07f, 2.23f);

@@ -32,8 +32,8 @@ namespace Skybreak
                     HarborCooler(s, yaw);
                     Set(V(2.45f * s, 1.64f, -19.75f * s), yaw + 180);
                     Solid(0, 1.29f, 0, 18, 2.58f, .42f);
-                    Box(Hull, 0, 1.16f, 0, 18, 2.32f, .42f);
-                    Box(White, 0, 2.45f, 0, 18.05f, .26f, .46f);
+                    Box(Hull, 0, 1.16f, 0, 18, 2.32f, .42f, bevel: .12f);
+                    Box(White, 0, 2.45f, 0, 18.05f, .26f, .46f, bevel: .12f, lip: .05f);
                     for (int j = -1; j <= 1; ++j)
                     {
                         Box(Teal, 6 * j, 1.22f, -.21f, 5.61f, 1.86f, .092f);
@@ -56,8 +56,14 @@ namespace Skybreak
             // Dimension both the render beam and the ray hull in the same inclined frame.
             void HarborStrut(int paint, Vector3 a, Vector3 b, float width, float depth)
             {
-                Beam(paint, a, b, width, depth);
                 var pitch = Quaternion.FromToRotation(Up, b - a);
+                // Only the main gantry legs need a chamfer. Keep the ropes and stays square.
+                if (width >= 1f)
+                {
+                    Vector3 mid = (a + b) * .5f;
+                    Box(paint, mid.x, mid.y, mid.z, width, (b - a).magnitude, depth, bevel: .16f, tilt: pitch);
+                }
+                else Beam(paint, a, b, width, depth);
                 HullBox(origin + frame * ((a + b) * .5f), V(width, (b - a).magnitude, depth),
                         frame * pitch);
             }
@@ -72,9 +78,9 @@ namespace Skybreak
                     {
                         float z = 3.25f * k;
                         Solid(0, 1.54f, z, 2.04f, 3.08f, 2.4f);
-                        Box(Ink, 0, .29f, z, 2.04f, .58f, 2.4f, .13f);
-                        Box(Teal, 0, 1.65f, z, 1.96f, 2.14f, 2.32f, .13f);
-                        Box(White, 0, 2.9f, z, 2.06f, .36f, 2.42f, .12f);
+                        Box(Ink, 0, .29f, z, 2.04f, .58f, 2.4f, bevel: .14f, lip: .035f);
+                        Box(Teal, 0, 1.65f, z, 1.96f, 2.14f, 2.32f, bevel: .16f);
+                        Box(White, 0, 2.9f, z, 2.06f, .36f, 2.42f, bevel: .17f, lip: .07f);
                         for (int side = -1; side <= 1; side += 2)
                         {
                             Box(Hull, side * .987f, 1.65f, z, .09f, 1.71f, 1.34f);
@@ -96,18 +102,18 @@ namespace Skybreak
                                     V(-s * 2.97f, 10.04f, 1.46f * k), .63f, .78f);
                     }
                     Solid(0, 9.77f, 0, 2.2f, .64f, 4.95f);
-                    Box(Hull, 0, 9.77f, 0, 2.2f, .64f, 4.95f, .15f);
+                    Box(Hull, 0, 9.77f, 0, 2.2f, .64f, 4.95f, bevel: .19f, lip: .07f, underside: true);
                     Box(White, 0, 9.78f, 0, 2.26f, .23f, 4.98f, .11f);
                     Solid(0, 7.1f, 0, 1.2f, .65f, 4.12f);
-                    Box(Teal, 0, 7.1f, 0, 1.2f, .65f, 4.12f);
+                    Box(Teal, 0, 7.1f, 0, 1.2f, .65f, 4.12f, bevel: .13f, lip: .055f, underside: true);
                     Box(Lamp, 0, 6.75f, 0, .42f, .068f, 2.4f);
 
                     Set(Vector3.zero, s == 1 ? 0 : 180);
                     // Twin bridge girders with a clear slot for the hoist ropes.
                     Solid(0, 10.96f, -1.73f, 24.6f, 1.74f, 1.04f);
-                    Box(Teal, 0, 10.94f, -1.73f, 24.6f, 1.38f, .92f, .085f);
-                    Box(Hull, 0, 10.17f, -1.73f, 24.64f, .16f, 1.05f);
-                    Box(White, 0, 11.73f, -1.73f, 24.64f, .2f, 1.05f);
+                    Box(Teal, 0, 10.94f, -1.73f, 24.6f, 1.38f, .92f, bevel: .14f);
+                    Box(Hull, 0, 10.17f, -1.73f, 24.64f, .16f, 1.05f, bevel: .11f, lip: .04f, underside: true);
+                    Box(White, 0, 11.73f, -1.73f, 24.64f, .2f, 1.05f, bevel: .13f, lip: .055f);
                     Box(Steel, 0, 11.91f, -1.73f, 24.03f, .16f, .3f);
                     for (int end = -1; end <= 1; end += 2)
                     {
@@ -122,7 +128,7 @@ namespace Skybreak
 
                     Solid(11.74f, 10.96f, 0, 1.04f, 1.6f, 2.54f);
                     Box(Hull, 11.74f, 10.96f, 0, 1.04f, 1.6f, 2.54f);
-                    Box(Teal, 11.74f, 11.89f, 0, 1.05f, .26f, 2.39f);
+                    Box(Teal, 11.74f, 11.89f, 0, 1.05f, .26f, 2.39f, bevel: .11f, lip: .045f);
                     Box(Ink, 11.74f, 12.14f, 0, .58f, .24f, .58f, .09f);
                     Box(Red, 11.74f, 12.42f, 0, .32f, .32f, .32f, .08f);
                     // Service rails on the ends of the bridge, clear of the trolley.
@@ -135,11 +141,11 @@ namespace Skybreak
                 Set(V(6.38f, 0, -2.94f));
                 Solid(0, 8.68f, 0, 2.39f, 2.82f, 2.3f);
                 Box(Hull, 0, 9.83f, .3f, 2.13f, .52f, 2.61f, .13f);
-                Box(White, 0, 9.405f, 0, 2.55f, .33f, 2.44f, .19f);
+                Box(White, 0, 9.405f, 0, 2.55f, .33f, 2.44f, bevel: .21f, lip: .075f, underside: true);
                 Box(Ink, 0, 8.52f, 0, 2.32f, 1.44f, 2.18f, .2f);
                 Box(Glass, 0, 8.55f, 0, 2.37f, 1.24f, 2.23f, .23f);
                 Box(Trim, 0, 8.94f, 0, 2.39f, .13f, 2.25f, .23f);
-                Box(White, 0, 7.535f, 0, 2.34f, .53f, 2.18f, .2f);
+                Box(White, 0, 7.535f, 0, 2.34f, .53f, 2.18f, bevel: .2f, lip: .055f, underside: true);
                 Box(Gold, 0, 7.62f, -1.096f, 1.78f, .17f, .07f);
                 for (int k = -1; k <= 1; k += 2)
                 {
@@ -166,17 +172,17 @@ namespace Skybreak
                 const float x = 1.15f;
                 Set(V(x, 0, 0));
                 Solid(0, 12.33f, 0, 5.2f, .68f, 4.32f);
-                Box(Ink, 0, 12.18f, 0, 5.18f, .38f, 4.29f, .14f);
-                Box(Teal, 0, 12.52f, 0, 5.27f, .3f, 4.38f, .12f);
+                Box(Ink, 0, 12.18f, 0, 5.18f, .38f, 4.29f, bevel: .17f, lip: .055f, underside: true);
+                Box(Teal, 0, 12.52f, 0, 5.27f, .3f, 4.38f, bevel: .16f, lip: .065f);
                 Solid(-.22f, 13.14f, 0, 3.93f, .94f, 2.75f);
-                Box(White, -.22f, 13.14f, 0, 3.93f, .94f, 2.75f, .22f);
+                Box(White, -.22f, 13.14f, 0, 3.93f, .94f, 2.75f, bevel: .22f, lip: .08f);
                 Box(Teal, -.72f, 13.14f, 0, 2.18f, .72f, 2.81f);
                 Box(Steel, 1.02f, 13.14f, 0, .81f, .51f, 2.84f);
                 for (int j = -1; j <= 1; ++j)
                     Box(Hull, -.72f + .5f * j, 13.14f, 0, .23f, .42f, 2.87f);
                 Solid(0, 7.26f, 0, 6.07f, .52f, 2.43f);
                 Box(Hull, 0, 7.09f, 0, 6.05f, .18f, 2.41f);
-                Box(Gold, 0, 7.35f, 0, 6.12f, .34f, 2.45f, .085f);
+                Box(Gold, 0, 7.35f, 0, 6.12f, .34f, 2.45f, bevel: .14f, lip: .06f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     Box(Ink, k * 2.37f, 7.65f, 0, .62f, .26f, 2.24f, .07f);
@@ -257,8 +263,8 @@ namespace Skybreak
                 Set(V(15.2f * s, 0, 0), yaw);
                 Solid(0, 1.22f, -8.45f, 4, 2.44f, 3.9f);
                 Solid(0, 1.22f, 1.55f, 4, 2.44f, 2.1f);
-                Box(Hull, 0, 1.22f, -8.45f, 4, 2.44f, 3.9f, .043f);
-                Box(Hull, 0, 1.22f, 1.55f, 4, 2.44f, 2.1f, .043f);
+                Box(Hull, 0, 1.22f, -8.45f, 4, 2.44f, 3.9f, bevel: .1f);
+                Box(Hull, 0, 1.22f, 1.55f, 4, 2.44f, 2.1f, bevel: .105f);
                 Solid(0, 2.62f, -3.9f, 4, .36f, 13);
                 Box(Steel, 0, 2.54f, -3.9f, 4, .2f, 13);
                 Box(Pale, 0, 2.72f, -3.9f, 4, .16f, 13, openTop: true);
@@ -292,11 +298,11 @@ namespace Skybreak
                 // Continue the fence past the outer stack so a diagonal sprint jump
                 // cannot cut around its end onto the original parapet.
                 Solid(16.93f, 1.2f, 0, 3.86f, 2.4f, .4f);
-                Box(Hull, 16.93f, 1.1f, 0, 3.86f, 2.2f, .4f);
-                Box(White, 16.93f, 2.3f, 0, 3.86f, .2f, .46f);
+                Box(Hull, 16.93f, 1.1f, 0, 3.86f, 2.2f, .4f, bevel: .09f);
+                Box(White, 16.93f, 2.3f, 0, 3.86f, .2f, .46f, bevel: .095f, lip: .04f);
                 Box(paint, 17, 1.18f, -.2f, 3.44f, 1.67f, .073f);
                 Box(Hull, 0, .27f, 0, 30, .54f, .4f);
-                Box(White, 0, 2.975f, 0, 30, .25f, .46f);
+                Box(White, 0, 2.975f, 0, 30, .25f, .46f, bevel: .11f, lip: .05f);
                 for (int i = -2; i <= 2; ++i)
                 {
                     float x = 6 * i;
@@ -354,9 +360,9 @@ namespace Skybreak
                 Solid(0, h * .5f, 0, w, h, d);
                 float shoe = h > 1 ? .27f : .17f;
                 float body = h - .14f - shoe, y = shoe + body * .5f;
-                Box(Hull, 0, shoe * .5f, 0, w, shoe, d, .077f);
-                Box(h > 2.5f ? Pale : White, 0, y, 0, w - .08f, body, d - .08f, .062f);
-                Box(Steel, 0, h - .07f, 0, w, .14f, d, .07f);
+                Box(Hull, 0, shoe * .5f, 0, w, shoe, d, bevel: .1f);
+                Box(h > 2.5f ? Pale : White, 0, y, 0, w - .08f, body, d - .08f, bevel: .11f);
+                Box(Steel, 0, h - .07f, 0, w, .14f, d, bevel: .11f, lip: .035f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     Box(Teal, k * (w * .5f - .33f), y, 0, .29f, body - .06f, d + .017f);
@@ -370,9 +376,9 @@ namespace Skybreak
             {
                 Set(V(15.6f * s, 0, 14.66f * s), yaw);
                 Solid(0, 1.31f, 0, 2.4f, 2.62f, 3.43f);
-                Box(Hull, 0, .16f, 0, 2.4f, .32f, 3.43f, .11f);
-                Box(White, 0, 1.36f, 0, 2.32f, 2.08f, 3.31f, .12f);
-                Box(Teal, 0, 2.51f, 0, 2.4f, .22f, 3.43f, .11f);
+                Box(Hull, 0, .16f, 0, 2.4f, .32f, 3.43f, bevel: .13f, lip: .035f);
+                Box(White, 0, 1.36f, 0, 2.32f, 2.08f, 3.31f, bevel: .16f);
+                Box(Teal, 0, 2.51f, 0, 2.4f, .22f, 3.43f, bevel: .15f, lip: .06f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     Box(Hull, k * 1.16f, 1.33f, 0, .08f, 1.42f, 2.66f);

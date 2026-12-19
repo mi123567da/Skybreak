@@ -26,6 +26,7 @@ foreach($item in Get-ChildItem -LiteralPath $Source){
     Copy-Item -LiteralPath $item.FullName -Destination $destination -Recurse
 }
 Copy-Item -LiteralPath "$PSScriptRoot\Play.txt" -Destination $destination
+Copy-Item -LiteralPath "$PSScriptRoot\Skybreak-DX11.cmd" -Destination $destination
 [IO.Compression.ZipFile]::CreateFromDirectory($destination,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)
 $sum=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$archive.sha256",$sum+"  "+$name+".zip"+[Environment]::NewLine)

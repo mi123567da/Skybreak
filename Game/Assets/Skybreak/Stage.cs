@@ -38,8 +38,27 @@ namespace Skybreak
             }
             Debug.Log($"[STAGE] id={index} baked={prefab!=null} spawns={starts.Length} setup={(Time.realtimeSinceStartup-start)*1000:F1}ms");
         }
+        // Player-only visual regression pass. ScreenCapture samples the facade from eye
+        // height, above the parapet and from an oblique close-up. No HUD or extra cameras.
+        static readonly Vector3[] DetailTarget={
+            new Vector3(12.6f,3.98f,14.44f),new Vector3(14.1f,3.1f,11.1f),
+            new Vector3(9.55f,2.63f,-4.02f),new Vector3(5.12f,3.81f,14.36f),
+            new Vector3(10.65f,4.78f,5.1f)};
+        static readonly Vector3[] DetailEye={
+            new Vector3(16.3f,1.6f,10.12f),new Vector3(10,1.6f,6.55f),
+            new Vector3(13.36f,1.6f,-8.37f),new Vector3(9.38f,1.6f,10.15f),
+            new Vector3(5.25f,1.6f,2.35f)};
         partial void StageCamera()
         {
+            if(scenario=="detail"){
+                float t=Time.realtimeSinceStartup-boot;
+                Vector3 aim=DetailTarget[stage],eye=DetailEye[stage];
+                if(t>=1.6f && t<4)eye+=Vector3.up*(stage==4?5.5f:6.3f);
+                if(t>=4)eye=Vector3.Lerp(aim,eye,.54f)+Vector3.up*2.45f;
+                view.transform.position=eye;view.transform.LookAt(aim);
+                view.fieldOfView=t<4 ? 55 : 46;
+                return;
+            }
             view.transform.position=Eyes[stage];
             view.transform.LookAt(Centers[stage]);
             view.fieldOfView=Views[stage];

@@ -48,6 +48,43 @@ namespace Skybreak
         static Quaternion Turn(float y) => Quaternion.Euler(0, y, 0);
         static Vector3 Rad(float a) => V(Mathf.Cos(a), 0, Mathf.Sin(a));
 
+#if UNITY_EDITOR
+        // Closed, opaque architectural volumes, only used while baking. A triangle can be
+        // removed if a single convex volume covers it AND the side it would be seen from.
+        readonly struct Occluder
+        {
+            readonly Vector3 center,half,span;
+            readonly Quaternion inverse;
+            readonly float bevel,lip,under;
+            public Occluder(Vector3 p, Quaternion q, Vector3 extent, float cut, float top, bool bottom)
+            {
+                center=p;inverse=Quaternion.Inverse(q);half=extent;
+                bevel=cut;lip=top;under=bottom?top:0;
+                var x=q*Vector3.right*extent.x;
+                var y=q*Vector3.up*extent.y;
+                var z=q*Vector3.forward*extent.z;
+                span=Abs(x)+Abs(y)+Abs(z)+Vector3.one*.0001f;
+            }
+            static Vector3 Abs(Vector3 v)=>V(Mathf.Abs(v.x),Mathf.Abs(v.y),Mathf.Abs(v.z));
+            bool Inside(Vector3 world)
+            {
+                const float eps=.00004f;
+                var v=inverse*(world-center);
+                float inset=Mathf.Max(0,Mathf.Max(v.y+lip,-v.y+under)-half.y);
+                float x=half.x-Mathf.Abs(v.x),z=half.z-Mathf.Abs(v.z);
+                return Mathf.Abs(v.y)<=half.y+eps && x+eps>=inset && z+eps>=inset &&
+                       x+z+eps>=bevel+1.41421356f*inset;
+            }
+            public bool Hides(Vector3 a,Vector3 b,Vector3 c, Vector3 probe)
+            {
+                Vector3 delta=Abs(a-center);
+                if(delta.x>span.x || delta.y>span.y || delta.z>span.z)return false;
+                return Inside(a+probe) && Inside(b+probe) && Inside(c+probe)
+                    && Inside(a) && Inside(b) && Inside(c);
+            }
+        }
+#endif
+
         sealed class Batch
         {
             readonly List<Vector3> points = new List<Vector3>();
@@ -68,6 +105,29 @@ namespace Skybreak
                 }
                 for (; i < points.Count; i++) normals.Add(n);
                 HullFinish.Append(uv, paint, a, b, c, d, triangle, foot, crown);
+            }
+
+            // A single chamfer strip catches a soft highlight without inserting extra
+            // radial segments. Keep the broad wall and roof normals completely flat.
+            public void Lip(int paint, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 up, bool bottom)
+            {
+                int first=points.Count;
+                Face(paint,a,b,c,d,false);
+                Vector3 side=Vector3.Cross(up,d-a).normalized;
+                Vector3 cap=bottom ? -up : up;
+                Vector3 near=(side+.23f*cap).normalized, far=(cap+.23f*side).normalized;
+                normals[first]=normals[first+3]=bottom ? far : near;
+                normals[first+1]=normals[first+2]=bottom ? near : far;
+            }
+
+            public void Corner(int paint, Vector3 a, Vector3 b, Vector3 c, Vector3 d, float foot)
+            {
+                int first=points.Count;
+                Face(paint,a,b,c,d,false,foot,1);
+                var n=normals[first];
+                var tangent=(d-a).normalized*.64f;
+                normals[first]=normals[first+1]=(n-tangent).normalized;
+                normals[first+2]=normals[first+3]=(n+tangent).normalized;
             }
 
             public void Printed(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int x, int y, int w, int h)
@@ -92,14 +152,17 @@ namespace Skybreak
             // Share the eight boundary vertices. A single planar UV projection keeps the
             // bevel continuous through the six triangles even at grazing angles.
             public void BoxCaps(int paint, Vector3[] ring, Vector3 rise, Vector3 normal,
-                Vector3 across, Vector3 along, float cutX, float cutZ, bool openTop)
+                Vector3 across, Vector3 along, float cutX, float cutZ, bool openTop,
+                Vector3[] inset, Vector2 innerCut, bool underside, bool onFloor)
             {
                 int i = uv.Count;
                 HullFinish.Append(uv, paint, Vector3.zero, along, across + along, across, false);
                 Vector2 o = uv[i], du = uv[i+3] - o, dv = uv[i+1] - o;
                 uv.RemoveRange(i, 4);
-                Polygon(ring, Vector3.zero, -normal, cutX, cutZ, o, du, dv, true);
-                if (!openTop) Polygon(ring, rise, normal, cutX, cutZ, o, du, dv, false);
+                if (!onFloor)
+                    Polygon(underside ? inset : ring, Vector3.zero, -normal,
+                        underside ? innerCut.x : cutX, underside ? innerCut.y : cutZ, o, du, dv, true);
+                if (!openTop) Polygon(inset, rise, normal, innerCut.x, innerCut.y, o, du, dv, false);
             }
 
             void Polygon(Vector3[] ring, Vector3 rise, Vector3 normal, float cutX, float cutZ,
@@ -122,6 +185,40 @@ namespace Skybreak
                 }
             }
 
+#if UNITY_EDITOR
+            public int TrimBuried(List<Occluder> solids)
+            {
+                if(solids.Count==0 || indices.Count==0)return 0;
+                int kept=0;
+                for(int i=0;i<indices.Count;i+=3){
+                    var a=points[indices[i]];var b=points[indices[i+1]];var c=points[indices[i+2]];
+                    var probe=Vector3.Cross(b-a,c-a).normalized*.001f;
+                    if(probe.sqrMagnitude<.0000005f)continue;
+                    bool hidden=false;
+                    foreach(var volume in solids){
+                        if(!volume.Hides(a,b,c,probe))continue;
+                        hidden=true;break;
+                    }
+                    if(hidden)continue;
+                    indices[kept++]=indices[i];indices[kept++]=indices[i+1];indices[kept++]=indices[i+2];
+                }
+                int removed=(indices.Count-kept)/3;
+                if(removed==0)return 0;
+                indices.RemoveRange(kept,indices.Count-kept);
+                var remap=new int[points.Count];
+                foreach(var i in indices)remap[i]=1;
+                int n=0;
+                for(int i=0;i<points.Count;i++){
+                    if(remap[i]==0)continue;
+                    points[n]=points[i];normals[n]=normals[i];uv[n]=uv[i];remap[i]=n++;
+                }
+                for(int i=0;i<indices.Count;++i)indices[i]=remap[indices[i]];
+                points.RemoveRange(n,points.Count-n);
+                normals.RemoveRange(n,normals.Count-n);
+                uv.RemoveRange(n,uv.Count-n);
+                return removed;
+            }
+#endif
             public void Flush(Transform root, Material mat, string label, bool skipCasting)
             {
                 if (points.Count == 0) return;
@@ -164,7 +261,7 @@ namespace Skybreak
             readonly Vector3[] lower = new Vector3[8], upper = new Vector3[8];
             const int FootRadius = 16;
             readonly float[] footShade = new float[FootRadius * FootRadius];
-            readonly Vector3[] rim = new Vector3[8];
+            readonly Vector3[] rim = new Vector3[8], insetRim = new Vector3[8];
             Vector3 origin;
             Quaternion frame = Quaternion.identity;
             static readonly Vector3 Up = Vector3.up;
@@ -212,8 +309,16 @@ namespace Skybreak
                 }
             }
 
+#if UNITY_EDITOR
+            readonly List<Occluder> closed=new List<Occluder>();
+            int buried,beveled;
+#endif
             void Finish(string name)
             {
+#if UNITY_EDITOR
+                for(int i=0;i<2;i++)buried+=batches[i].TrimBuried(closed);
+                closed.Clear();
+#endif
                 // Keep the large opaque masses independently frustum-cullable.
                 // The sparse light guides share a single non-shadow-casting mesh.
                 for (int i = 0; i < 2; ++i)
@@ -258,7 +363,8 @@ namespace Skybreak
             }
 
             void Box(int c, float x, float y, float z, float w, float h, float d,
-                     float bevel = 0, Quaternion? tilt = null, bool openFront = false, bool openTop = false)
+                     float bevel = 0, Quaternion? tilt = null, bool openFront = false, bool openTop = false,
+                     float lip = 0, bool underside = false)
             {
                 Vector3 p = P(x, y, z);
                 Quaternion q = tilt.HasValue ? frame * tilt.Value : frame;
@@ -266,6 +372,18 @@ namespace Skybreak
                 Vector3 u = q * Up * h;
                 p -= u * .5f;
                 bevel = Mathf.Min(bevel, .92f * Mathf.Min(a, b));
+                // Open caps have their own matching printed surface. Inset only closed boxes.
+                var up=q*Up;
+                bool onFloor=Mathf.Abs(p.y)<.0001f && up.y>.99999f;
+                underside &= !onFloor;
+                lip = openTop || openFront ? 0 : Mathf.Clamp(lip,0,
+                    Mathf.Min(bevel*.92f,h*(underside?.42f:.8f)));
+                underside &= lip>0;
+#if UNITY_EDITOR
+                if(lip>0)beveled++;
+                if(!openTop && !openFront && c<Mint && Mathf.Min(w,d)>.07f)
+                    closed.Add(new Occluder(p+u*.5f,q,V(a,h*.5f,b),bevel,lip,underside));
+#endif
                 int count = bevel > 0 ? 8 : 4;
                 if (count == 4)
                 {
@@ -274,28 +392,49 @@ namespace Skybreak
                 }
                 else
                 {
-                    float ax = a - bevel, bz = b - bevel;
-                    rim[0] = p + q * V(-ax, 0, -b); rim[1] = p + q * V(ax, 0, -b);
-                    rim[2] = p + q * V(a, 0, -bz); rim[3] = p + q * V(a, 0, bz);
-                    rim[4] = p + q * V(ax, 0, b); rim[5] = p + q * V(-ax, 0, b);
-                    rim[6] = p + q * V(-a, 0, bz); rim[7] = p + q * V(-a, 0, -bz);
+                    Profile(rim,p,q,a,b,bevel);
                 }
                 Batch batch = Surface(c);
                 float foot = h < .3f || tilt.HasValue ? 1 : p.y <= .03f ? .12f : .55f;
+                var inner=rim;
+                var innerCut=new Vector2(bevel/w,bevel/d);
+                Vector3 hi=u-up*lip,lo=underside ? up*lip : Vector3.zero;
+                if(lip>0){
+                    // Offset all eight planes by the same distance, including the 45 degree corners.
+                    float cut=bevel-(2-Mathf.Sqrt(2))*lip;
+                    inner=insetRim;
+                    Profile(inner,p,q,a-lip,b-lip,cut);
+                    innerCut=new Vector2(cut/(w-2*lip),cut/(d-2*lip));
+                }
                 for (int i = 0; i < count; ++i)
                 {
-                    Vector3 v = rim[i], t = rim[(i + 1) % count];
-                    if (!openFront || i != 0)
-                        batch.Face(c, v, v + u, t + u, t, false, foot, 1);
+                    if (openFront && i==0)continue;
+                    int j=(i+1)%count;
+                    Vector3 v=rim[i],t=rim[j];
+                    if(lip>0 && (i&1)==1)
+                        batch.Corner(c,v+lo,v+hi,t+hi,t+lo,foot);
+                    else batch.Face(c,v+lo,v+hi,t+hi,t+lo,false,foot,1);
+                    if(lip<=0)continue;
+                    batch.Lip(c,v+hi,inner[i]+u,inner[j]+u,t+hi,up,false);
+                    if(underside)batch.Lip(c,inner[i],v+lo,t+lo,inner[j],up,true);
                 }
                 if (count == 8)
                     batch.BoxCaps(c, rim, u, q * Up, q * V(w, 0, 0), q * V(0, 0, d),
-                        bevel / w, bevel / d, openTop);
+                        bevel / w, bevel / d, openTop, inner, innerCut, underside, onFloor);
                 else
                 {
-                    batch.Face(c, rim[0], rim[1], rim[2], rim[3], false);
+                    if (!onFloor) batch.Face(c, rim[0], rim[1], rim[2], rim[3], false);
                     if (!openTop) batch.Face(c, rim[3] + u, rim[2] + u, rim[1] + u, rim[0] + u, false);
                 }
+            }
+
+            static void Profile(Vector3[] ring,Vector3 p,Quaternion q,float a,float b,float cut)
+            {
+                float ax=a-cut, bz=b-cut;
+                ring[0]=p+q*V(-ax,0,-b); ring[1]=p+q*V(ax,0,-b);
+                ring[2]=p+q*V(a,0,-bz); ring[3]=p+q*V(a,0,bz);
+                ring[4]=p+q*V(ax,0,b); ring[5]=p+q*V(-ax,0,b);
+                ring[6]=p+q*V(-a,0,bz); ring[7]=p+q*V(-a,0,-bz);
             }
 
             void Beam(int c, Vector3 a, Vector3 b, float w, float depth)
@@ -609,6 +748,9 @@ namespace Skybreak
 
                 // A map partial may leave a final group in the shared buffers.
                 Finish("Station");
+#if UNITY_EDITOR
+                Debug.Log($"[BEVEL] stage={variant} profiled={beveled} buriedTriangles={buried}");
+#endif
                 batches[2].Flush(root, surfaces[2], "Station", true);
                 for (int row = 0; row < Apron; ++row)
                     Fill(FloorPixels, row, 16, 1, pixels[row * Sheet + FloorPixels - 1]);
@@ -860,7 +1002,7 @@ namespace Skybreak
                     Solid(0, .82f, edge - .25f, count * 4, 1.64f, .5f);
                     float span = count * 4 - (side ? 1.14f : 0);
                     Box(Hull, 0, .75f, edge - .25f, span, 1.5f, .46f);
-                    Box(Steel, 0, 1.57f, edge - .25f, span, .14f, .56f);
+                    Box(Steel, 0, 1.57f, edge - .25f, span, .14f, .56f, .10f, lip: .043f);
                     for (int j = -count / 2; j < count / 2; ++j)
                     {
                         float x = j * 4 + 2;
@@ -883,10 +1025,10 @@ namespace Skybreak
                 {
                     Set(V(s * 4.1f, 0, 0), s == 1 ? 0 : 180);
                     Solid(0, 2.46f, 0, 1.8f, 4.92f, 2.65f);
-                    Box(Ink, 0, .29f, 0, 1.88f, .58f, 2.73f, .26f);
-                    Box(Orange, 0, 2.65f, 0, 1.8f, 4.55f, 2.65f, .23f);
-                    Box(Hull, 0, 4.87f, 0, 1.86f, .39f, 2.7f, .24f);
-                    Box(White, 0, 5.46f, 0, 1.34f, .84f, 1.95f, .15f);
+                    Box(Ink, 0, .29f, 0, 1.88f, .58f, 2.73f, .26f, lip: .08f);
+                    Box(Orange, 0, 2.65f, 0, 1.8f, 4.55f, 2.65f, .23f, lip: .07f);
+                    Box(Hull, 0, 4.87f, 0, 1.86f, .39f, 2.7f, .24f, lip: .09f, underside: true);
+                    Box(White, 0, 5.46f, 0, 1.34f, .84f, 1.95f, .15f, lip: .09f);
                     Box(Glass, 0, 6.79f, 0, .94f, 2.1f, 1.26f, .12f);
                     for (int k = -1; k <= 1; k += 2)
                     {
@@ -973,7 +1115,7 @@ namespace Skybreak
                 Set(V(19.5f * side, 0, 0), side == 1 ? 0 : 180);
                 int accent = side == 1 ? Orange : Teal;
                 Solid(0, 1.125f, 0, 8.1f, 2.25f, 12);
-                Box(Hull, 0, 1.03f, 0, 8.1f, 2.06f, 12, .1f);
+                Box(Hull, 0, 1.03f, 0, 8.1f, 2.06f, 12, .16f, lip: .055f);
                 Box(Pale, 0, 2.155f, 0, 8.12f, .19f, 12, openTop: true);
                 // Face bands shade into the parapet. Central insert frames the cover.
                 void Slab(int c, float l, float r, float n, float f)
@@ -1014,12 +1156,12 @@ namespace Skybreak
                     // Low firing lip with an open drop in the middle.
                     Solid(-3.55f, 2.7f, k * 3.65f, .82f, .9f, 3.45f);
                     Box(Hull, -3.55f, 2.62f, k * 3.65f, .82f, .74f, 3.45f, .11f);
-                    Box(White, -3.55f, 3.07f, k * 3.65f, .84f, .16f, 3.47f, .11f);
+                    Box(White, -3.55f, 3.07f, k * 3.65f, .84f, .16f, 3.47f, .11f, lip: .052f);
                 }
                 // Raised windscreen behind the centre of the gallery blocks a vault off the crate.
                 Solid(3.94f, 4.91f, 0, .33f, 1.9f, 10.6f);
                 Box(Glass, 3.94f, 4.845f, 0, .26f, 1.77f, 10.6f);
-                Box(White, 3.94f, 5.8f, 0, .37f, .14f, 10.7f);
+                Box(White, 3.94f, 5.8f, 0, .37f, .14f, 10.7f, .09f, lip: .04f);
                 Box(Trim, 3.79f, 4.24f, 0, .085f, .11f, 10.6f);
                 for (int j = -2; j <= 2; ++j)
                     Box(accent, 3.94f, 4.91f, j * 2.61f, .42f, 1.94f, .14f);
@@ -1032,8 +1174,8 @@ namespace Skybreak
                 int yaw = side == 1 ? 0 : 180;
                 Set(V(side * 8, 0, side * 18.2f), yaw);
                 Solid(0, 3.12f, 0, 11.4f, 6.24f, 3.6f);
-                Box(Hull, 0, 2.98f, 0, 11.4f, 5.96f, 3.6f, .16f);
-                Box(Pale, 0, 5.98f, -.18f, 11.68f, .52f, 3.98f, .16f);
+                Box(Hull, 0, 2.98f, 0, 11.4f, 5.96f, 3.6f, .27f, lip: .075f);
+                Box(Pale, 0, 5.98f, -.18f, 11.68f, .52f, 3.98f, .32f, lip: .115f, underside: true);
                 Box(Ink, 0, 4.97f, -1.82f, 10.91f, 1.77f, .22f);
                 for (int i = -4; i <= 4; ++i)
                 {
@@ -1042,8 +1184,8 @@ namespace Skybreak
                 }
                 // Deep sun visor above the loading bay.
                 Solid(0, 3.94f, -2.82f, 11.9f, .52f, 2.6f);
-                Box(Ink, 0, 3.79f, -2.82f, 11.9f, .22f, 2.6f, .23f);
-                Box(White, 0, 4.05f, -2.82f, 11.91f, .3f, 2.61f, .23f);
+                Box(Ink, 0, 3.79f, -2.82f, 11.9f, .22f, 2.6f, .27f, lip: .042f, underside: true);
+                Box(White, 0, 4.05f, -2.82f, 11.91f, .3f, 2.61f, .28f, lip: .082f);
                 Box(accent, 0, 4.01f, -4.145f, 11.39f, .125f, .08f);
                 for (int j = -2; j <= 2; ++j)
                     Box(Lamp, j * 2.3f, 3.67f, -3.53f, 1.65f, .058f, .1f);
@@ -1052,10 +1194,10 @@ namespace Skybreak
                     Box(White, k * 4.8f, 1.84f, -1.91f, 1.45f, 3.68f, .47f, .11f);
                     Solid(k * 4.8f, 1.82f, -1.91f, 1.45f, 3.64f, .47f);
                     Box(accent, k * 4.8f, .52f, -2.15f, 1.22f, .85f, .078f);
-                    Box(accent, k * 5.56f, 4.97f, -1.94f, .41f, 1.62f, .41f);
+                    Box(accent, k * 5.56f, 4.97f, -1.94f, .41f, 1.62f, .41f, .085f, lip: .045f);
                     for (int j = 0; j < 3; ++j)
                         Box(Steel, k * 4.8f, 2.35f + j * .26f, -2.16f, .93f, .105f, .085f);
-                    Box(Steel, k * 3.68f, 1.76f, -1.96f, .33f, 3.52f, .36f);
+                    Box(Steel, k * 3.68f, 1.76f, -1.96f, .33f, 3.52f, .36f, .085f, lip: .045f);
                     Box(Mint, k * 3.68f, 2.24f, -2.15f, .084f, 1.85f, .074f);
                 }
                 Box(Ink, 0, 1.78f, -1.84f, 6.98f, 3.56f, .12f);
@@ -1064,7 +1206,7 @@ namespace Skybreak
                 Panel(side == 1 ? "RELAY 09" : "POWER 02", accent, White,
                       0, 1.47f, -2.025f, 6.68f, 1.01f, .115f, 5);
                 Box(Lamp, 0, 3.18f, -1.92f, 2.35f, .12f, .094f);
-                Box(Hull, -2.58f, 6.62f, -.1f, 4.1f, .76f, 2.81f, .13f);
+                Box(Hull, -2.58f, 6.62f, -.1f, 4.1f, .76f, 2.81f, .18f, lip: .09f);
                 Solar(-2.58f, 7.41f, -.1f, 4.63f, 2.9f);
                 if (side == 1)
                 {
@@ -1074,7 +1216,7 @@ namespace Skybreak
                 else
                 {
                     Solar(2.58f, 7.41f, -.1f, 4.63f, 2.9f);
-                    Box(Hull, 2.58f, 6.62f, -.1f, 4.1f, .76f, 2.81f, .13f);
+                    Box(Hull, 2.58f, 6.62f, -.1f, 4.1f, .76f, 2.81f, .18f, lip: .09f);
                     for (int i = 0; i < 3; ++i)
                     {
                         float h = 3.1f + i * 1.34f;
@@ -1084,8 +1226,8 @@ namespace Skybreak
                 }
                 Set(V(-side * 10.8f, 0, side * 18.4f), yaw);
                 Solid(0, 1.95f, 0, 7.2f, 3.9f, 3.2f);
-                Box(Steel, 0, 1.83f, 0, 7.2f, 3.66f, 3.2f, .17f);
-                Box(White, 0, 3.76f, -.14f, 7.48f, .28f, 3.52f, .14f);
+                Box(Steel, 0, 1.83f, 0, 7.2f, 3.66f, 3.2f, .215f, lip: .06f);
+                Box(White, 0, 3.76f, -.14f, 7.48f, .28f, 3.52f, .24f, lip: .076f, underside: true);
                 Panel(side == 1 ? "B" : "A", accent, White, -1.77f, 1.85f, -1.695f,
                       3.18f, 3.48f, .14f, 5);
                 Box(Ink, 1.66f, 1.92f, -1.62f, 2.89f, 2.92f, .12f);
@@ -1093,7 +1235,7 @@ namespace Skybreak
                     Box(Edge, 1.66f, .72f + i * .39f, -1.69f, 2.69f, .155f, .24f, 0, Quaternion.Euler(-24, 0, 0));
                 Box(Mint, 1.66f, 3.47f, -1.634f, 2.74f, .087f, .108f);
                 for (int k = -1; k <= 1; k += 2)
-                    Box(Hull, k * 2.16f, 4.29f, 0, .35f, .78f, 1.52f);
+                    Box(Hull, k * 2.16f, 4.29f, 0, .35f, .78f, 1.52f, .09f, lip: .05f);
                 Solar(0, 4.81f, 0, 7.27f, 3.35f);
             }
 
@@ -1116,7 +1258,7 @@ namespace Skybreak
 
             void Tower()
             {
-                Box(Hull, 0, 4.05f, 0, 3.39f, 8.1f, 3.14f, .36f);
+                Box(Hull, 0, 4.05f, 0, 3.39f, 8.1f, 3.14f, .36f, lip: .12f);
                 Box(Orange, 0, 3.79f, -1.53f, 2.55f, 7.42f, .29f, .11f);
                 Panel("09", Hull, White, 0, 5.11f, -1.757f, 2.4f, 1.56f, .12f);
                 Panel("RELAY", White, Ink, 0, 6.45f, -1.745f, 2.35f, .72f, .11f, 5);
@@ -1130,9 +1272,9 @@ namespace Skybreak
                 }
                 for (int j = 0; j < 5; ++j)
                     Box(Rust, 0, .92f + .24f * j, -1.7f, 2.38f, .115f, .14f);
-                Box(White, 0, 7.8f, 0, 4.25f, .67f, 3.94f, .47f);
-                Box(Ink, 0, 8.21f, 0, 3.62f, .21f, 3.62f, .41f);
-                Box(Steel, 0, 9.45f, 0, 1.04f, 2.64f, 1.04f, .18f);
+                Box(White, 0, 7.8f, 0, 4.25f, .67f, 3.94f, .47f, lip: .145f, underside: true);
+                Box(Ink, 0, 8.21f, 0, 3.62f, .21f, 3.62f, .41f, lip: .062f);
+                Box(Steel, 0, 9.45f, 0, 1.04f, 2.64f, 1.04f, .18f, lip: .07f);
                 Ring(Orange, 8.31f, 1.58f, 1.25f, .48f, 16);
                 // Faceted parabolic reflector with independent shell, lip and feed struts.
                 origin = P(0, 10.24f, -.12f);

@@ -22,7 +22,7 @@ namespace Skybreak
         void StartupOptions()
         {
             scenario=Option("-skyProbe");
-            string[] cases={"menu","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","maps","full","squad"};
+            string[] cases={"menu","detail","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","maps","full","squad"};
             if(!Array.Exists(cases,k=>k==scenario))return;
             testing=true;
             practiceBots=3;difficulty=1;baseFov=68;address="127.0.0.1";

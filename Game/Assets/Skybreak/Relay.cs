@@ -224,7 +224,7 @@ namespace Skybreak
             view.transform.position=eye;
             view.transform.LookAt(new Vector3(-4,3.55f,-1));
             view.fieldOfView=52;
-            if(stage!=0)StageCamera();
+            if(stage!=0 || scenario=="detail")StageCamera();
         }
         void Begin(bool host)
         {

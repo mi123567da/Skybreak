@@ -254,7 +254,7 @@ namespace Skybreak
         }
         void OnGUI()
         {
-            if(view==null || actions==null || track!=null && track.noUI)return;
+            if(view==null || actions==null || scenario=="detail" || track!=null && track.noUI)return;
             if(playing && !pause)return;
             EnsureUI();
             scale=Mathf.Min(Screen.width/1440f,Screen.height/900f);

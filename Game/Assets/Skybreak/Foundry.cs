@@ -156,13 +156,13 @@ namespace Skybreak
                     }
                     if ((i & 1) == 0)
                     {
-                        Box(Ink, 0, 4.98f, -3.4f, 2.3f, 2.64f, .21f, .066f);
+                        Box(Ink, 0, 4.98f, -3.4f, 2.3f, 2.64f, .21f, bevel: .08f, lip: .035f);
                         Panel("FOUNDRY", Gold, Ink, 0, 5.92f, -3.548f, 2.14f, .52f, .08f, 5);
                         FoundryNumber();
                     }
                     else
                     {
-                        Box(Hull, 0, 4.91f, -3.365f, 2.1f, 2.37f, .22f);
+                        Box(Hull, 0, 4.91f, -3.365f, 2.1f, 2.37f, .22f, bevel: .08f, lip: .035f);
                         for (int j = -2; j <= 2; j++)
                         {
                             Box(Ink, j * .37f, 4.91f, -3.49f, .235f, 2.09f, .087f);
@@ -219,8 +219,8 @@ namespace Skybreak
                     Box(Orange, 2.84f, 2.48f, -1.804f, 3.6f, .21f, .075f);
                     Box(Orange, -2.84f, 2.48f, -1.804f, 3.6f, .21f, .075f);
                     Solid(1.96f, 3.17f, -1.47f, 3.37f, .84f, .66f);
-                    Box(Hull, 1.96f, 3.10f, -1.47f, 3.37f, .70f, .66f, .055f);
-                    Box(Gold, 1.96f, 3.52f, -1.47f, 3.37f, .14f, .66f, .055f);
+                    Box(Hull, 1.96f, 3.10f, -1.47f, 3.37f, .70f, .66f, bevel: .105f);
+                    Box(Gold, 1.96f, 3.52f, -1.47f, 3.37f, .14f, .66f, bevel: .105f, lip: .04f);
                     Box(Steel, 1.96f, 3.1f, -1.817f, 2.64f, .33f, .07f);
                     Box(Lamp, 1.96f, 3.1f, -1.863f, 1.6f, .065f, .036f);
 
@@ -306,8 +306,8 @@ namespace Skybreak
                 }
                 // A parked lifting magnet above the north cooling yard.
                 Set(V(-7.65f, 0, 12.6f));
-                Box(Ink, 0, 8.04f, 0, 3.45f, .75f, 1.52f, .15f);
-                Box(Orange, 0, 7.32f, 0, 2.87f, .73f, 1.49f, .1f);
+                Box(Ink, 0, 8.04f, 0, 3.45f, .75f, 1.52f, bevel: .18f, lip: .065f, underside: true);
+                Box(Orange, 0, 7.32f, 0, 2.87f, .73f, 1.49f, bevel: .14f, lip: .055f, underside: true);
                 Panel("LIFT", Gold, Ink, 0, 7.32f, -.832f, 1.81f, .47f, .105f);
                 for (int k = -1; k <= 1; k += 2)
                 {
@@ -331,7 +331,7 @@ namespace Skybreak
                 // Raise the sill around all four runs, including the ends of the flank lanes.
                 Solid(0, 2.69f, edge - .25f, side ? 39 : 48, 2.10f, .5f);
                 Box(Glass, 0, 2.485f, edge - .23f, span, 1.69f, .42f);
-                Box(Hull, 0, 3.535f, edge - .25f, span, .41f, .53f);
+                Box(Hull, 0, 3.535f, edge - .25f, span, .41f, .53f, bevel: .12f, lip: .06f);
                 Box(Rust, 0, 2.03f, edge - .46f, span - .14f, .12f, .11f);
                 for (int j = 1; j < bays; j++)
                 {
@@ -345,7 +345,7 @@ namespace Skybreak
                     {
                         Set(V(sign * 23.41f, 0, k * 19.41f));
                         Solid(0, 1.96f, 0, .92f, 3.92f, .92f);
-                        Box(Steel, 0, 1.96f, 0, .92f, 3.92f, .92f, .075f);
+                        Box(Steel, 0, 1.96f, 0, .92f, 3.92f, .92f, bevel: .14f, lip: .06f);
                         Box(Gold, 0, 3.23f, 0, .99f, .27f, .99f, .08f);
                         FoundryReturn(V(sign * 21.62f, 0, k * 7.72f), yaw);
                     }
@@ -361,8 +361,8 @@ namespace Skybreak
                 float depth = Mathf.Abs(pos.x) > 20 ? 3.76f : 3.5f;
                 float front = -.5f * depth;
                 Solid(0, 1.92f, 0, 1.86f, 3.84f, depth);
-                Box(Hull, 0, 1.83f, 0, 1.86f, 3.66f, depth, .08f);
-                Box(Edge, 0, 3.75f, 0, 1.88f, .18f, depth, .08f);
+                Box(Hull, 0, 1.83f, 0, 1.86f, 3.66f, depth, bevel: .145f, lip: .045f);
+                Box(Edge, 0, 3.75f, 0, 1.88f, .18f, depth, bevel: .145f, lip: .055f);
                 Box(Rust, 0, 1.74f, front - .016f, 1.48f, 3.26f, .086f);
                 Box(Ink, 0, 2.1f, front - .07f, 1.18f, 1.61f, .067f);
                 for (int j = 0; j < 5; ++j)
@@ -381,9 +381,9 @@ namespace Skybreak
                 int yaw = 90 * sign;
                 Set(pos, yaw);
                 Solid(0, 1.95f, 0, 6.8f, 3.9f, 4.4f);
-                Box(Ink, 0, .23f, 0, 6.8f, .46f, 4.4f, .14f);
-                Box(Steel, 0, 2.04f, .065f, 6.73f, 3.16f, 4.22f, .11f);
-                Box(Hull, 0, 3.76f, 0, 6.8f, .28f, 4.4f, .11f);
+                Box(Ink, 0, .23f, 0, 6.8f, .46f, 4.4f, bevel: .19f, lip: .065f);
+                Box(Steel, 0, 2.04f, .065f, 6.73f, 3.16f, 4.22f, bevel: .14f, lip: .05f);
+                Box(Hull, 0, 3.76f, 0, 6.8f, .28f, 4.4f, bevel: .18f, lip: .065f, underside: true);
                 Box(Ink, 0, 1.95f, -2.069f, 6.23f, 2.74f, .11f);
                 Panel("BLOWER", Gold, Ink, 0, 3.44f, -2.17f, 2.35f, .38f, .15f, 6);
                 for (int k = -1; k <= 1; k += 2)
@@ -448,9 +448,9 @@ namespace Skybreak
             {
                 Set(pos, yaw);
                 Solid(0, 1.74f, 0, 3.9f, 3.48f, 3.6f);
-                Box(Ink, 0, .29f, 0, 3.9f, .58f, 3.6f, .13f);
-                Box(Steel, 0, 1.74f, 0, 3.69f, 2.32f, 3.40f, .085f);
-                Box(Rust, 0, 3.19f, 0, 3.9f, .58f, 3.6f, .12f);
+                Box(Ink, 0, .29f, 0, 3.9f, .58f, 3.6f, bevel: .185f, lip: .06f);
+                Box(Steel, 0, 1.74f, 0, 3.69f, 2.32f, 3.40f, bevel: .13f, lip: .045f);
+                Box(Rust, 0, 3.19f, 0, 3.9f, .58f, 3.6f, bevel: .18f, lip: .055f, underside: true);
                 for (int i = 0; i < 2; ++i)
                 {
                     Set(pos, yaw + 180 * i);
@@ -472,7 +472,7 @@ namespace Skybreak
                 Set(pos);
                 if (!bearing)
                 {
-                    Box(Hull, 0, 3.66f, 0, 2.74f, .36f, 3.03f, .09f);
+                    Box(Hull, 0, 3.66f, 0, 2.74f, .36f, 3.03f, bevel: .16f, lip: .065f);
                     Solid(0, 3.66f, 0, 2.74f, .36f, 3.03f);
                     for (int k = -1; k <= 1; k += 2)
                     {
@@ -483,9 +483,9 @@ namespace Skybreak
                 }
 
                 Solid(0, 6.84f, 0, 1.12f, 6.72f, 1.12f);
-                Box(Hull, 0, 6.96f, 0, 1.12f, 6.48f, 1.12f, .09f);
-                Box(Edge, 0, 3.69f, 0, 1.79f, .42f, 1.79f, .15f);
-                Box(Rust, 0, 10.36f, 0, 1.48f, .32f, 1.48f, .14f);
+                Box(Hull, 0, 6.96f, 0, 1.12f, 6.48f, 1.12f, bevel: .15f, lip: .05f);
+                Box(Edge, 0, 3.69f, 0, 1.79f, .42f, 1.79f, bevel: .19f, lip: .075f);
+                Box(Rust, 0, 10.36f, 0, 1.48f, .32f, 1.48f, bevel: .165f, lip: .06f, underside: true);
                 Box(Gold, 0, 10.6f, 0, .74f, .16f, .74f);
                 for (int k = -1; k <= 1; k += 2)
                 {

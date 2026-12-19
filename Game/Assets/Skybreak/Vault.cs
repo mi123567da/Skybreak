@@ -123,7 +123,7 @@ namespace Skybreak
                     {
                         float x = 8.45f * k;
                         Solid(x, 4.68f, 16.62f, 2.08f, 9.36f, 2.2f);
-                        Box(Ink, x, 4.68f, 16.65f, 2.08f, 9.36f, 2.14f, .12f);
+                        Box(Ink, x, 4.68f, 16.65f, 2.08f, 9.36f, 2.14f, bevel: .14f, lip: .07f);
                         Box(Pale, x, 4.87f, 15.57f, 1.78f, 8.46f, .18f, .055f);
                         Box(Hull, x, 4.98f, 15.465f, 1.04f, 6.89f, .08f);
                         for (int i = 0; i < 5; ++i)
@@ -148,16 +148,16 @@ namespace Skybreak
 
                 // The south lift has a dark observation gallery and a large inlaid "05".
                 Solid(0, 5.6f, 16.92f, 15, 11.2f, 1.6f);
-                Box(Hull, 0, 5.6f, 16.95f, 15, 11.2f, 1.54f, .09f);
+                Box(Hull, 0, 5.6f, 16.95f, 15, 11.2f, 1.54f, bevel: .18f, lip: .085f);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     Box(Steel, 2.44f * k, 2.21f, 16.142f, 4.78f, 4.42f, .14f);
-                    Box(White, 5.98f * k, 2.33f, 16.16f, 2.04f, 4.66f, .21f);
+                    Box(White, 5.98f * k, 2.33f, 16.16f, 2.04f, 4.66f, .21f, bevel: .085f, lip: .04f);
                     Box(Gold, .35f * k, 2.22f, 16.052f, .27f, 4.21f, .057f);
                     for (int j = 0; j < 3; ++j)
                         Box(Edge, 2.76f * k, .93f + j * .59f, 16.053f, 3.44f, .16f, .058f);
                 }
-                Box(Ink, 0, 4.82f, 16, 14.66f, .75f, .7f);
+                Box(Ink, 0, 4.82f, 16, 14.66f, .75f, .7f, bevel: .14f, lip: .04f, underside: true);
                 Panel("LIFT", Gold, Ink, 0, 4.83f, 15.597f, 3.71f, .62f, .094f);
                 for (int j = -4; j <= 4; ++j)
                 {
@@ -166,7 +166,7 @@ namespace Skybreak
                     Box(Trim, x, 6.82f, 16.018f, 1.4f, .19f, .049f);
                     Box(Lamp, x, 5.57f, 16.007f, 1.15f, .084f, .077f);
                 }
-                Box(White, 0, 7.42f, 16, 14.74f, .38f, .61f);
+                Box(White, 0, 7.42f, 16, 14.74f, .38f, .61f, bevel: .16f, lip: .075f, underside: true);
                 for (int i = 0; i < 2; ++i)
                 {
                     float x = (i - .5f) * 2.52f;
@@ -195,8 +195,8 @@ namespace Skybreak
             {
                 // The full-width plinth keeps the bottom of the lock behind a solid toe.
                 Solid(0, .74f, 16.54f, 14.84f, 1.48f, 2.36f);
-                Box(Hull, 0, .63f, 16.57f, 14.84f, 1.26f, 2.3f);
-                Box(White, 0, 1.37f, 16.54f, 14.88f, .22f, 2.36f);
+                Box(Hull, 0, .63f, 16.57f, 14.84f, 1.26f, 2.3f, bevel: .16f, lip: .045f);
+                Box(White, 0, 1.37f, 16.54f, 14.88f, .22f, 2.36f, bevel: .16f, lip: .05f, underside: true);
                 Panel("SEALED", Gold, Ink, 0, .72f, 15.32f, 4.1f, .76f, .13f);
                 for (int k = -1; k <= 1; k += 2)
                     for (int i = 0; i < 6; ++i)
@@ -262,7 +262,7 @@ namespace Skybreak
                 Solid(16.8f, 5.56f, 0, 11.31f, .44f, 35.48f);
                 Box(Steel, 16.8f, 5.56f, 0, 11.31f, .44f, 35.48f);
                 Solid(11.04f, 4.82f, 0, .94f, 1.44f, 35.48f);
-                Box(Hull, 11.04f, 4.82f, 0, .94f, 1.44f, 35.48f);
+                Box(Hull, 11.04f, 4.82f, 0, .94f, 1.44f, 35.48f, bevel: .12f, lip: .05f, underside: true);
                 Box(White, 10.54f, 4.39f, 0, .16f, .45f, 35.42f);
                 for (int i = -2; i <= 2; ++i)
                 {
@@ -270,14 +270,14 @@ namespace Skybreak
                     float z = i * (end ? 7.55f : 8.2f);
                     float d = end ? 5.26f : i == 0 ? 4.08f : 2.72f;
                     Solid(10.78f, 2.69f, z, 2.68f, 5.38f, d);
-                    Box(Ink, 10.78f, .33f, z, 2.68f, .66f, d, .11f);
-                    Box(Pale, 10.78f, 2.66f, z, 2.62f, 4, d - .06f, .13f);
-                    Box(White, 10.78f, 5.02f, z, 2.68f, .72f, d, .12f);
+                    Box(Ink, 10.78f, .33f, z, 2.68f, .66f, d, bevel: .15f, lip: .045f);
+                    Box(Pale, 10.78f, 2.66f, z, 2.62f, 4, d - .06f, bevel: .18f, lip: .06f);
+                    Box(White, 10.78f, 5.02f, z, 2.68f, .72f, d, bevel: .18f, lip: .06f, underside: true);
                     Box(Cell, 9.49f, 2.57f, z, .15f, 3.8f, d * .68f);
                     Box(Gold, 9.401f, 1.12f, z, .07f, .63f, d * .63f);
                     Box(Trim, 9.4f, 3.49f, z, .092f, 1.84f, .34f);
                     Box(Mint, 9.35f, 3.49f, z, .05f, 1.63f, .13f);
-                    Box(Hull, 17.14f, 5.16f, z, 10.56f, .34f, .74f);
+                    Box(Hull, 17.14f, 5.16f, z, 10.56f, .34f, .74f, bevel: .12f, lip: .05f, underside: true);
                     Solid(17.14f, 5.16f, z, 10.56f, .34f, .74f);
                     Box(Lamp, 17.12f, 4.98f, z, 4.42f, .07f, .24f);
                 }
@@ -299,13 +299,13 @@ namespace Skybreak
                     {
                         float x = 16.98f + j * 3.51f;
                         Solid(x, 2.69f, z, 3.22f, 5.38f, 1.02f);
-                        Box(White, x, 2.69f, z, 3.22f, 5.38f, 1.02f);
-                        Box(Cell, x, 2.01f, z, 2.85f, 3.45f, 1.1f);
+                        Box(White, x, 2.69f, z, 3.22f, 5.38f, 1.02f, bevel: .13f, lip: .035f);
+                        Box(Cell, x, 2.01f, z, 2.85f, 3.45f, 1.1f, bevel: .12f, lip: .055f);
                         Box(j < 0 ? Gold : Trim, x, 1.34f, z, 2.86f, .45f, 1.15f);
                         Box(Ink, x - j * 1.41f, 1.67f, z, .25f, 3.34f, 1.18f);
                     }
                     Solid(16.98f, 4.37f, z, 3.8f, 2f, 1.02f);
-                    Box(Hull, 16.98f, 4.37f, z, 3.8f, 2f, 1.02f);
+                    Box(Hull, 16.98f, 4.37f, z, 3.8f, 2f, 1.02f, bevel: .13f, lip: .05f, underside: true);
                     Box(Lamp, 16.98f, 3.4f, z, 3.46f, .11f, 1.11f);
                 }
                 for (int k = -1; k <= 1; k += 2)
@@ -332,7 +332,7 @@ namespace Skybreak
                 float body = h - .35f;
                 Box(Ink, 0, .1f, 0, w, .2f, d, .08f);
                 Box(Hull, 0, .2f + .5f * body, 0, w - .04f, body, d - .17f, .075f);
-                Box(h > 1 ? Pale : Gold, 0, h - .075f, 0, w, .15f, d, .08f);
+                Box(h > 1 ? Pale : Gold, 0, h - .075f, 0, w, .15f, d, bevel: .10f, lip: .035f);
                 int rows = h > 1 ? 3 : 1;
                 float step = body / rows;
                 for (int k = -1; k <= 1; k += 2)
