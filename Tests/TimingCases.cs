@@ -123,8 +123,8 @@ namespace Skybreak
             Case("weapon switch cooldown",()=>CheckShotTiming(ms,m=>m.swap,.28f));
             Case("60 Hz continuous input at all tested render rates",()=>
                 Check(ms.All(m=>Math.Abs(m.inputs-120)<=1),"unstable update count in two seconds"));
-            Case("25 Hz match snapshots at all tested render rates",()=>
-                Check(ms.All(m=>m.snapshots==50),"snapshot drift over two seconds"));
+            Case(MatchSnapshotHz+" Hz match snapshots at all tested render rates",()=>
+                Check(ms.All(m=>m.snapshots==MatchSnapshotHz*2),"snapshot drift over two seconds"));
             Case("first snapshot after restart within one network tick",()=>{
                 var h=Host();Attach(h);h.Finish();h.Restart();h.wire.sent.Clear();
                 for(int i=0;i<6;i++)Frame(h,1f/120);
