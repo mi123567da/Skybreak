@@ -36,6 +36,10 @@ namespace Skybreak
         {
             var h=Create("HOST"); h.botCount=bots; h.Begin(true); return h;
         }
+        static Relay Practice(int bots=1)
+        {
+            var r=Create("PRACTICE"); r.practiceBots=bots; r.Begin(false); return r;
+        }
         static void ToClient(Relay h,Relay c,int peer=1)
         {
             foreach(var frame in h.wire.sent)if(frame.peer==peer)c.wire.incoming.Enqueue((0,frame.data));
@@ -142,6 +146,13 @@ namespace Skybreak
                 h.Restart();
                 Check(b.kills==0 && b.deaths==0 && b.hp==100 && b.life==life+1
                     && b.brain.target==null && !b.brain.sees && b.shield>2,"bot restart retained match state");
+            });
+            Case("practice bot reacts to a hit with threat and evade",()=>{
+                var h=Practice();var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.Shoot(h.me);
+                Check(b.hp<100 && b.brain.target==h.me && b.brain.sees
+                    && b.brain.evadeUntil>Time.time && b.brain.react>=Time.time,"bot ignored incoming hit");
             });
             Case("leaving practice clears bot bodies and network state",()=>{
                 var h=Host(2);var bodies=h.roster.Select(p=>p.body.gameObject).ToArray();
