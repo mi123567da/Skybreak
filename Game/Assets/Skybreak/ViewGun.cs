@@ -18,38 +18,64 @@ namespace Skybreak
         {
             public Transform root, bolt, magazine, foreEnd, muzzle, flash, dot;
             public Vector3 magSocket, support;
+            public bool cycling, lit;
+            public float lastAim;
         }
 
-        readonly List<Object> owned = new List<Object>();
+        readonly List<Object> owned = new List<Object>(20);
         readonly Rig[] rigs = new Rig[2];
         Rig active;
-        Transform supportHand, leftArm, rightArm;
-        Material metal, fabric, lightInk, glass;
-        float gait, run, movement, swayX, swayY, shotTime, impulse, swap;
-        int shotNumber, shotFrame;
+        Transform mount, supportHand, leftArm, rightArm;
+        Material metal, fabric, dotInk, flameInk;
+        float gait, run, movement, swayX, swayY, blend, reloadPhase, swapTime = 1f;
+        float shotTime = 1f, recoil, velocity, currentAim;
+        float motion = .65f, flash = .55f;
+        float carriedWork;
+        int shotFrame = -1;
+        bool isFlashing, movingHand, settledAim;
+
+        // Motion controls cosmetic movement only. Functional controls and ADS remain live at zero.
+        public float Motion
+        {
+            get => motion;
+            set => motion = Mathf.Clamp01(value);
+        }
+
+        public float Flash
+        {
+            get => flash;
+            set
+            {
+                float level = Mathf.Clamp01(value);
+                if (flash == level) return;
+                flash = level;
+                if (flameInk != null) ApplyFlashColor();
+                if (active != null && isFlashing) UpdateFlash();
+            }
+        }
 
         public Vector3 Muzzle => active != null ? active.muzzle.position : transform.position;
 
         public void Init(Camera view)
         {
             if (active != null) return;
-            if (transform.parent == null && view != null && view.transform != transform)
-                transform.SetParent(view.transform, false);
+            mount = transform;
+            if (mount.parent == null && view != null && view.transform != mount)
+                mount.SetParent(view.transform, false);
             gameObject.layer = GunLayer;
-            transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
-            transform.localScale = Vector3.one;
+            mount.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+            mount.localScale = Vector3.one;
 
             BuildMaterials();
             rigs[0] = BuildGun(false);
             rigs[1] = BuildGun(true);
             active = rigs[0];
             rigs[1].root.gameObject.SetActive(false);
-            supportHand = BuildHand(true);
-            BuildHand(false);
-            leftArm = BuildSleeve(true);
-            rightArm = BuildSleeve(false);
-            shotTime = 10f;
-            shotFrame = -1;
+            var hand = new Part(2200);
+            AddGlove(hand, true);
+            supportHand = Bake(hand,mount,"Left / cradle",fabric);
+            BuildSleeves();
+            movingHand = true;
             Pose(0, 0f, 0f, -1f, 0f, 0f, false);
         }
 
@@ -58,11 +84,24 @@ namespace Skybreak
             if (active == null) return;
             shotTime = 0f;
             shotFrame = Time.frameCount;
-            impulse = Mathf.Min(1.24f, 1f + impulse * .26f);
-            ++shotNumber;
-            active.flash.localRotation = Quaternion.Euler(0f, 0f, (shotNumber * 137) % 360);
-            active.flash.localScale = Vector3.one;
-            active.flash.gameObject.SetActive(true);
+            velocity = Mathf.Min(82f, velocity + 74f);
+            if (flash > 0f) UpdateFlash();
+        }
+
+        void UpdateFlash()
+        {
+            float age = shotTime / (active == rigs[1] ? .064f : .048f);
+            bool show = flash > 0f && age < 1f;
+            if (show)
+            {
+                float pulse = (.90f + .10f * Ease(0, .18f, age)) * (1 - Ease(.30f, 1f, age));
+                float scale = Mathf.Sqrt(flash) * pulse * (1f - currentAim * .43f);
+                show = scale > .025f;
+                if (show) active.flash.localScale = Vector3.one * scale;
+            }
+            if (show == isFlashing) return;
+            active.flash.gameObject.SetActive(show);
+            isFlashing = show;
         }
 
         static float Ease(float a, float b, float t)
@@ -71,131 +110,170 @@ namespace Skybreak
             return u * u * (3f - 2f * u);
         }
 
+        void Select(Rig gun)
+        {
+            if (isFlashing) active.flash.gameObject.SetActive(false);
+            isFlashing = false;
+            active.root.gameObject.SetActive(false);
+            active = gun;
+            gun.root.gameObject.SetActive(true);
+            gun.bolt.localPosition = Vector3.zero;
+            if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
+            shotTime = 1f;
+            swapTime = 0f;
+            settledAim = false;
+            carriedWork = ReloadWeight(reloadPhase);
+            reloadPhase = 0f;
+            movingHand = true;
+        }
+
+        static float ReloadWeight(float t) => Ease(0f,.235f,t) * (1f - Ease(.72f,1f,t));
+
         public void Pose(int weapon, float ads, float speed, float reload,
                          float deltaYaw, float deltaPitch, bool sprint)
         {
             if (active == null) return;
             bool scatter = weapon == 1;
             Rig gun = rigs[scatter ? 1 : 0];
-            if (gun != active)
-            {
-                active.flash.gameObject.SetActive(false);
-                active.root.gameObject.SetActive(false);
-                active = gun;
-                active.root.gameObject.SetActive(true);
-                shotTime = 10f;
-                impulse = 0f;
-                swap = 1f;
-            }
+            if (gun != active) Select(gun);
 
-            float dt = Mathf.Min(.1f, Time.deltaTime);
-            float follow = 1f - Mathf.Exp(-13f * dt);
+            float dt = Mathf.Clamp(Time.deltaTime, 0, .065f);
+            float follow = 1f - Mathf.Exp(-10f * dt);
             speed = Mathf.Clamp01(speed);
             movement += (speed - movement) * follow;
             run += ((sprint ? speed : 0f) - run) * follow;
-            float turn = 1f / Mathf.Max(.003f, dt * 60f);
-            swayX += (Mathf.Clamp(deltaYaw * turn, -4f, 4f) - swayX) * follow;
-            swayY += (Mathf.Clamp(deltaPitch * turn, -4f, 4f) - swayY) * follow;
-            gait = (gait + dt * (6.7f + 3.6f * movement + 2.4f * run)) % (2f * Mathf.PI);
-            float step = Mathf.Sin(gait), bounce = Mathf.Cos(gait * 2f);
-            float breath = Mathf.Sin(Time.time * 1.77f);
-            float t = Mathf.Clamp01(reload);
-            float work = Ease(0f, .19f, t) * (1f - Ease(.76f, 1f, t));
-            float aim = Mathf.Clamp01(ads) * (1f - work);
+            float target = scatter ? 1f : 0f;
+            blend += (target - blend) * follow;
+            if (Mathf.Abs(target - blend) < .0001f) blend = target;
+            float turn = 1f / Mathf.Max(.125f, dt * 60f);
+            swayX += (Mathf.Clamp(deltaYaw * turn, -3f, 3f) - swayX) * follow;
+            swayY += (Mathf.Clamp(deltaPitch * turn, -3f, 3f) - swayY) * follow;
+            gait = (gait + dt * (5f + 3.3f * movement + 1.5f * run)) % (2f * Mathf.PI);
+
+            // Follow the external reload timeline. Unwind from the nearer end on cancellation.
+            if (reload >= 0)
+                reloadPhase = Mathf.MoveTowards(reloadPhase, Mathf.Clamp01(reload), 3f * dt);
+            else if (reloadPhase > 0)
+            {
+                reloadPhase = Mathf.MoveTowards(reloadPhase, reloadPhase < .5f ? 0f : 1f, 3.5f * dt);
+                if (reloadPhase >= 1f) reloadPhase = 0f;
+            }
+            float t = reloadPhase;
+            float work = Mathf.Max(ReloadWeight(t), carriedWork * (1f - Ease(0, .16f, swapTime)));
+            float aim = currentAim = Mathf.Clamp01(ads) * (1f - work);
             float free = 1f - aim;
             float dash = run * (1f - work);
-            swap = Mathf.MoveTowards(swap, 0f, dt * 5.7f);
-            float raise = swap * swap;
+            swapTime = Mathf.Min(1f, swapTime + dt);
+            float dip = Ease(0f, .075f, swapTime) * (1f - Ease(.075f, .23f, swapTime));
 
-            if (shotFrame != Time.frameCount) shotTime += dt;
-            float age = shotTime / (scatter ? .075f : .049f);
-            if (gun.flash.gameObject.activeSelf)
+            if (shotTime < 1f && shotFrame != Time.frameCount) shotTime += dt;
+            if (isFlashing) UpdateFlash();
+            // Closed-form critically damped return. A shot adds velocity, never a pose step.
+            if (velocity != 0 || recoil != 0)
             {
-                if (age >= 1f) gun.flash.gameObject.SetActive(false);
-                else gun.flash.localScale = V(1f - age * age, 1f - age * age, 1f - .55f * age);
+                float rate = scatter ? 24f : 32f;
+                float b = velocity + rate * recoil;
+                float decay = Mathf.Exp(-rate * dt);
+                recoil = (recoil + b * dt) * decay;
+                velocity = (velocity - rate * b * dt) * decay;
+                if (recoil < .0001f && Mathf.Abs(velocity) < .01f) velocity = recoil = 0;
+            }
+            float kick = Mathf.Min(1.35f, recoil) * motion * (scatter ? 1.2f : 1f);
+            float pump = scatter ? Ease(.09f, .225f, shotTime) * (1f - Ease(.24f, .405f, shotTime)) : 0f;
+            float seat = Ease(.64f, .705f, t) * (1f - Ease(.705f, .79f, t));
+            float rack = Ease(.74f, .82f, t) * (1f - Ease(.82f, .91f, t));
+            float cycle = Mathf.Max(rack, scatter ? pump : Mathf.Min(1f, recoil));
+            Vector3 slide = M(0, 0, -39f * (scatter ? cycle : 0f));
+            if (cycle > 0f || gun.cycling)
+            {
+                gun.bolt.localPosition = M(0, 0, -26f * cycle);
+                if (scatter) gun.foreEnd.localPosition = slide;
+                gun.cycling = cycle > 0f;
             }
 
-            impulse *= Mathf.Exp(-(scatter ? 10.5f : 17f) * dt);
-            float kick = impulse * (scatter ? 1.85f : 1f);
-            float side = (shotNumber & 1) == 0 ? 1f : -1f;
-            float pump = scatter ? Ease(.075f, .21f, shotTime) * (1f - Ease(.23f, .38f, shotTime)) : 0f;
-            float seat = Ease(.665f, .707f, t) * (1f - Ease(.707f, .78f, t));
-            float rack = Ease(.76f, .825f, t) * (1f - Ease(.825f, .88f, t));
-            float cycle = Mathf.Max(rack, scatter ? pump : impulse);
-            gun.bolt.localPosition = M(0, 0, -36f * cycle);
-            Vector3 slide = M(0, 0, -57f * Mathf.Max(pump, scatter ? rack : 0f));
-            if (scatter) gun.foreEnd.localPosition = slide;
+            // A settled ADS pose is camera-local and survives camera movement unchanged.
+            bool fixedAim = aim == 1f && blend == target && kick == 0f && t == 0f &&
+                            !movingHand && !gun.cycling && shotTime > .41f;
+            if (fixedAim && settledAim) return;
+            settledAim = fixedAim;
 
-            Vector3 hip = M(scatter ? 163 : 154, scatter ? -101 : -96, scatter ? 368 : 349);
-            hip += M(step * movement * (6f + 10f * dash) - 1.95f * swayX + 1.45f * breath,
-                     bounce * movement * (3.7f + 5.5f * dash) + 1.55f * swayY + 1.9f * breath,
-                     step * movement * 3.5f);
-            hip += M(7, -37, 20) * dash + M(13, -121, 4) * raise;
-            hip += M(-50, 108, 49) * work + M(0, 6, 0) * seat;
-            Vector3 angles = V(-3.4f + .4f * movement * bounce + .39f * swayY,
-                               -10.6f - .54f * swayX + .6f * movement * step,
-                               -5.5f + .47f * swayX - 1.3f * movement * step);
-            angles += V(8, -21, 28) * dash + V(14, -7, -12) * raise;
-            angles += V(5, -13, -37) * work + V(-2, 0, 2) * seat;
-
-            // No lateral displacement at full ADS. Even recoil rotates around the dot.
-            Vector3 pivot = Vector3.Lerp(hip, M(0, 0, scatter ? 355 : 331), aim);
-            pivot += M(1.5f * side * free, 4f * free, -21f) * kick;
-            angles = angles * free + V(-3.8f + 2.74f * aim, .53f * side, 1.05f * side) * kick;
+            float step = Mathf.Sin(gait), bounce = Mathf.Cos(gait * 2f);
+            float breath = Mathf.Sin(Time.time * 1.45f);
+            Vector3 hip = M(154 + 9 * blend, -96 - 5 * blend, 349 + 19 * blend);
+            Vector3 drift = M(step * movement * (2.6f + 1.9f * dash) - .86f * swayX + .55f * breath,
+                              bounce * movement * (1.45f + 1.2f * dash) + .72f * swayY + .8f * breath,
+                              step * movement * 1.3f);
+            drift += M(2, -13, 6) * dash + M(2, -18, 2) * dip + M(-28, 70, 28) * work + M(0, 2, 0) * seat;
+            Vector3 tilt = V(.16f * movement * bounce + .15f * swayY,
+                             -.19f * swayX + .25f * movement * step,
+                             .12f * swayX - .35f * movement * step);
+            tilt += V(3, -8, 7) * dash + V(2, -1, -2) * dip + V(2, -8, -20) * work + V(-.55f, 0, .6f) * seat;
+            Vector3 angles = (V(-3.4f,-10.6f,-5.5f) + tilt * motion) * free;
+            angles += V(-1.22f + .93f * aim, .09f, .12f) * kick;
+            Vector3 pivot = (hip + drift * motion) * free + M(0, 0, 331 + 24 * blend) * aim;
+            pivot += M(0, 1.25f * free, -7.8f + 4f * aim) * kick;
             Quaternion rotation = Quaternion.Euler(angles);
-            transform.SetLocalPositionAndRotation(pivot, rotation);
-            AimDot(gun.dot, pivot, rotation, aim);
+            Quaternion inverse = Quaternion.Inverse(rotation);
+            mount.SetLocalPositionAndRotation(pivot, rotation);
+            AimDot(gun, pivot, inverse, aim);
 
-            ReloadHand(gun, t, slide, seat, scatter);
-            // Sleeves meet the animated wrists and disappear below the camera, even in ADS.
-            Vector3 cuff = supportHand.localPosition + supportHand.localRotation * M(-75, -50, -63);
-            FitSleeve(leftArm, cuff, M(-245, -374, 135));
-            FitSleeve(rightArm, M(54, -171, -104), M(287, -356, 65));
+            if (t > 0 || (scatter && cycle > 0) || movingHand)
+            {
+                ReloadHand(gun, t, slide, seat, scatter);
+                movingHand = t > 0 || (scatter && cycle > 0);
+            }
+            FitSleeve(leftArm, leftWrist, inverse * (M(-245,-374,135) - pivot));
+            FitSleeve(rightArm, M(54,-171,-104), inverse * (M(287,-356,65) - pivot));
         }
 
-        // Intersect the camera's forward ray with the lens plane, even during the raise.
-        // Fade at the eye box boundary before the projected dot can escape the bezel.
-        static void AimDot(Transform dot, Vector3 pivot, Quaternion rotation, float aim)
+        // The dot is the lens-plane intersection of the central ray, even during the raise.
+        static void AimDot(Rig gun, Vector3 pivot, Quaternion inverse, float aim)
         {
-            float visible = Ease(.77f, .94f, aim);
+            if (aim < .78f && !gun.lit) return;
+            float visible = Ease(.78f, .94f, aim);
             Vector3 hit = Vector3.zero;
             if (visible > 0 && aim < 1f)
             {
-                Quaternion inverse = Quaternion.Inverse(rotation);
                 Vector3 ray = inverse * Vector3.forward;
                 Vector3 offset = inverse * V(pivot.x, pivot.y, 0);
                 hit = ray * (offset.z / ray.z) - offset;
                 float edge = Mathf.Max(Mathf.Abs(hit.x), 1.25f * Mathf.Abs(hit.y));
                 visible *= 1f - Ease(.014f, .020f, edge);
             }
-            if (dot.gameObject.activeSelf != (visible > 0f))
-                dot.gameObject.SetActive(visible > 0f);
-            if (visible > 0f)
+            if (gun.lit != (visible > .08f))
             {
-                dot.localPosition = hit;
-                dot.localScale = Vector3.one * visible;
+                gun.lit = visible > .08f;
+                gun.dot.gameObject.SetActive(gun.lit);
             }
+            if (gun.lit && (aim < 1f || gun.lastAim < 1f))
+            {
+                gun.dot.localPosition = hit;
+                gun.dot.localScale = Vector3.one * visible;
+            }
+            gun.lastAim = aim;
         }
 
+        Vector3 leftWrist;
         void ReloadHand(Rig gun, float t, Vector3 slide, float seat, bool scatter)
         {
-            float grasp = Ease(.045f, .227f, t) * (1f - Ease(.727f, .919f, t));
-            float pull = Ease(.232f, .387f, t) * (1f - Ease(.571f, .701f, t));
-            float low = Ease(.325f, .462f, t) * (1f - Ease(.48f, .609f, t));
-            float approach = Mathf.Sin(Mathf.PI * grasp);
-            Vector3 mag = gun.magSocket + M(-16, -149, 24) * pull
-                        + M(94, -326, -61) * low + M(0, 4, 0) * seat;
-            Quaternion tilt = Quaternion.Euler(-12f * pull, 13f * pull, -9f * pull);
+            float grasp = Ease(.04f, .235f, t) * (1f - Ease(.72f, .93f, t));
+            float pull = Ease(.235f, .395f, t) * (1f - Ease(.56f, .7f, t));
+            float low = Ease(.33f, .465f, t) * (1f - Ease(.475f, .615f, t));
+            float approach = 4f * grasp * (1f - grasp);
+            Vector3 mag = gun.magSocket + M(-12, -126, 18) * pull
+                        + M(28, -196, -36) * low + M(0, 2, 0) * seat;
+            Quaternion tilt = Quaternion.Euler(-8f * pull, 9f * pull, -6f * pull);
             gun.magazine.SetLocalPositionAndRotation(mag, tilt);
             Vector3 grip = mag + tilt * M(scatter ? -14 : 0, scatter ? -71 : -89, 13);
-            Vector3 hand = Vector3.Lerp(gun.support + slide, grip, grasp) + M(-50, -46, 1) * approach;
-            supportHand.SetLocalPositionAndRotation(hand, Quaternion.Slerp(Quaternion.identity,
-                tilt * Quaternion.Euler(5, -11, -24), grasp));
+            Vector3 hand = Vector3.Lerp(gun.support + slide, grip, grasp) + M(-40, -34, 1) * approach;
+            Quaternion turn = Quaternion.Slerp(Quaternion.identity, tilt * Quaternion.Euler(5,-11,-24), grasp);
+            supportHand.SetLocalPositionAndRotation(hand, turn);
+            leftWrist = hand + turn * M(-75,-50,-63);
         }
 
-        void FitSleeve(Transform arm, Vector3 wrist, Vector3 elbow)
+        static void FitSleeve(Transform arm, Vector3 wrist, Vector3 elbow)
         {
-            Vector3 axis = Quaternion.Inverse(transform.localRotation) * (elbow - transform.localPosition) - wrist;
+            Vector3 axis = elbow - wrist;
             arm.SetLocalPositionAndRotation(wrist, Quaternion.LookRotation(axis, Vector3.up));
             arm.localScale = V(1, 1, axis.magnitude / .36f);
         }
@@ -207,7 +285,8 @@ namespace Skybreak
             owned.Clear();
         }
 
-        // One point-sampled palette shared by all parts. The tiny swatches also carry glass alpha.
+        // A single opaque palette for the solid parts. The reticle and short flame each have
+        // one dedicated unlit draw, independent of lighting, with no HDR multiplier.
         enum Ink
         {
             Void, Gasket, Navy, Blue, Steel, Nickel, Cream, White,
@@ -218,19 +297,19 @@ namespace Skybreak
         void BuildMaterials()
         {
             uint[] colors = {
-                0x0A111CFF, 0x16202DFF, 0x23344AFF, 0x405872FF, 0x70879AFF, 0xA7BAC1FF, 0xDDDCCFFF, 0xFFF8E5FF,
-                0xAC3C1AFF, 0xFF601CFF, 0xFF9F37FF, 0xDBA662FF, 0x243C4EFF, 0x192938FF, 0x395368FF, 0x6D8993FF,
-                0x37FFF0FF, 0xFF102DFF, 0xFFF6BBFF, 0xFFBB3CFF, 0xFF5410FF, 0x189EC512, 0x9AFFFF52
+                0x111927FF, 0x1A2432FF, 0x27394CFF, 0x435B71FF, 0x6E8395FF, 0xA1B1B6FF, 0xC5C6BCFF, 0xE0DAC9FF,
+                0x964222FF, 0xDF6028FF, 0xE19245FF, 0xC99C61FF, 0x293F50FF, 0x1D2C39FF, 0x3B5264FF, 0x708892FF,
+                0x41CCBDFF, 0xF42739FF, 0xF6B973FF, 0xE9883BFF, 0xC96128FF, 0x315868FF, 0x659997FF
             };
             var map = new Texture2D(32, 1, TextureFormat.RGBA32, false, false)
             {
-                name = "Relay / enamel", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+                name = "Relay / matte", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
             };
             var pixels = new Color32[32];
             for (int i = 0; i < colors.Length; i++)
             {
                 uint c = colors[i];
-                pixels[i] = new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
+                pixels[i] = new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), 255);
             }
             map.SetPixels32(pixels);
             map.Apply(false, true);
@@ -238,34 +317,33 @@ namespace Skybreak
 
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-            Material Surface(string label, Shader shader)
+            Material Surface(string label, Shader shader, float smoothness = 0f)
             {
-                var mat = new Material(shader) { name = "Relay / " + label };
-                mat.SetTexture("_BaseMap", map);
-                owned.Add(mat);
-                return mat;
+                var material = new Material(shader) { name = "Relay / " + label };
+                material.SetTexture("_BaseMap", map);
+                if (shader == lit)
+                {
+                    material.SetFloat("_Metallic", .07f);
+                    material.SetFloat("_Smoothness", smoothness);
+                    material.SetFloat("_ReceiveShadows", 0f);
+                    material.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+                    material.SetFloat("_EnvironmentReflections", 0f);
+                    material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                }
+                owned.Add(material);
+                return material;
             }
-            metal = Surface("ceramic alloy", lit);
-            metal.SetFloat("_Smoothness", .41f);
-            metal.SetFloat("_Metallic", .28f);
-            metal.SetFloat("_ReceiveShadows", 0f);
-            metal.EnableKeyword("_RECEIVE_SHADOWS_OFF");
-            fabric = Surface("ripstop", lit);
-            fabric.SetFloat("_Smoothness", .18f);
-            fabric.SetFloat("_ReceiveShadows", 0f);
-            fabric.EnableKeyword("_RECEIVE_SHADOWS_OFF");
-            lightInk = Surface("diodes", unlit);
-            lightInk.SetColor("_BaseColor", new Color(1.75f, 1.75f, 1.75f, 1f));
-            glass = Surface("coating", unlit);
-            glass.SetOverrideTag("RenderType", "Transparent");
-            glass.SetFloat("_Surface", 1);
-            glass.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            glass.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-            glass.SetInt("_SrcBlendAlpha", (int)BlendMode.One);
-            glass.SetInt("_DstBlendAlpha", (int)BlendMode.OneMinusSrcAlpha);
-            glass.SetInt("_ZWrite", 0);
-            glass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            glass.renderQueue = (int)RenderQueue.Transparent;
+            metal = Surface("satin alloy", lit, .24f);
+            fabric = Surface("ripstop", lit, .10f);
+            dotInk = Surface("collimator", unlit);
+            flameInk = Surface("amber", unlit);
+            ApplyFlashColor();
+        }
+
+        void ApplyFlashColor()
+        {
+            float intensity = .22f + .68f * flash;
+            flameInk.SetColor("_BaseColor", new Color(intensity, intensity, intensity, 1f));
         }
 
         static Transform Node(Transform parent, string label)
@@ -275,27 +353,24 @@ namespace Skybreak
             return child.transform;
         }
 
-        Transform Bake(Part part, Transform parent, string label, bool soft = false)
+        Transform Bake(Part part, Transform parent, string label, Material surface = null)
         {
-            Transform child = Node(parent, label);
             var mesh = new Mesh { name = label };
             owned.Add(mesh);
             mesh.SetVertices(part.vertices);
+            mesh.SetNormals(part.normals);
             mesh.SetUVs(0, part.uv);
-            var materials = new List<Material>(3);
-            for (int i = 0; i < part.indices.Length; ++i)
-            {
-                if (part.indices[i].Count == 0) continue;
-                materials.Add(i == 0 ? (soft ? fabric : metal) : i == 1 ? lightInk : glass);
-                mesh.subMeshCount = materials.Count;
-                mesh.SetTriangles(part.indices[i], materials.Count - 1, false);
-            }
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
+            mesh.SetTriangles(part.indices, 0, true);
             mesh.UploadMeshData(true);
+            return Attach(mesh, parent, label, surface == null ? metal : surface);
+        }
+
+        static Transform Attach(Mesh mesh, Transform parent, string label, Material surface)
+        {
+            Transform child = Node(parent,label);
             child.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = child.gameObject.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = materials.ToArray();
+            renderer.sharedMaterial = surface;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             renderer.lightProbeUsage = LightProbeUsage.Off;
@@ -304,29 +379,48 @@ namespace Skybreak
             return child;
         }
 
-        // Flat faces keep the silhouette crisp. All static details are baked together per joint.
+        // Flat faces share indices within a planar cap only. Compute unit normals before
+        // converting to metres, so tiny lettering and fasteners don't lose their normals.
         sealed class Part
         {
-            public readonly List<Vector3> vertices = new List<Vector3>();
-            public readonly List<Vector2> uv = new List<Vector2>();
-            public readonly List<int>[] indices = { new List<int>(), new List<int>(), new List<int>() };
+            public readonly List<Vector3> vertices, normals;
+            public readonly List<Vector2> uv;
+            public readonly List<int> indices;
 
-            void Point(Vector3 p, Ink color)
+            public Part(int capacity = 1024)
+            {
+                vertices = new List<Vector3>(capacity);
+                normals = new List<Vector3>(capacity);
+                uv = new List<Vector2>(capacity);
+                indices = new List<int>(capacity * 2);
+            }
+
+            void Point(Vector3 p, Ink color, Vector3 normal)
             {
                 vertices.Add(p * Mm);
+                normals.Add(normal);
                 uv.Add(new Vector2(((int)color + .5f) / 32f, .5f));
+            }
+
+            void Triangle(int a, int b, int c)
+            {
+                indices.Add(a);
+                indices.Add(b);
+                indices.Add(c);
             }
 
             public void Face(Ink color, Vector3 a, Vector3 b, Vector3 c, Vector3? d = null)
             {
                 int k = vertices.Count;
-                var tris = indices[(int)color < (int)Ink.Cyan ? 0 : (int)color < (int)Ink.Lens ? 1 : 2];
-                Point(a, color); Point(b, color); Point(c, color);
-                tris.Add(k); tris.Add(k + 1); tris.Add(k + 2);
+                Vector3 n = Vector3.Cross(b-a,c-a);
+                if (d.HasValue) n += Vector3.Cross(c-a,d.Value-a);
+                n = n.normalized;
+                Point(a,color,n); Point(b,color,n); Point(c,color,n);
+                Triangle(k,k+1,k+2);
                 if (d.HasValue)
                 {
-                    Point(d.Value, color);
-                    tris.Add(k); tris.Add(k + 2); tris.Add(k + 3);
+                    Point(d.Value,color,n);
+                    Triangle(k,k+2,k+3);
                 }
             }
 
@@ -341,8 +435,11 @@ namespace Skybreak
 
             public void Cap(Ink color, Vector3[] ring, bool back)
             {
+                int k = vertices.Count;
+                Vector3 n = Vector3.Cross(ring[1]-ring[0], ring[2]-ring[0]).normalized * (back ? -1f : 1f);
+                for (int i = 0; i < ring.Length; ++i) Point(ring[i], color, n);
                 for (int i = 2; i < ring.Length; ++i)
-                    Face(color, ring[0], ring[back ? i : i - 1], ring[back ? i - 1 : i]);
+                    Triangle(k, k + (back ? i : i-1), k + (back ? i-1 : i));
             }
 
             public void Loft(Ink color, params Vector3[][] rings)
@@ -443,9 +540,13 @@ namespace Skybreak
                         bool flat = k == 0 || k == 3 || k == 6;
                         float u = (index - .5f) * .78f + (flat ? 0f : k < 3 ? .25f : -.25f);
                         float v = k == 6 ? 0f : k == 0 ? .44f : k == 3 ? -.44f : k == 1 || k == 5 ? .22f : -.22f;
-                        float w = (flat ? .42f : .13f) * h, height = (flat ? .12f : .396f) * h;
+                        float w = (flat ? .36f : .13f) * h, height = (flat ? .12f : .355f) * h;
                         Vector3 p = center + V(flank ? 0 : u*h, v*h, flank ? -u*h : 0);
-                        Box(color,p.x,p.y,p.z,flank ? .62f : w,height,flank ? w : .62f);
+                        // Print one outward face. Back walls and micro-bevels alias during motion.
+                        Vector3 right = flank ? V(0,0,-w*.5f) : V(w*.5f,0,0);
+                        Vector3 top = V(0,height*.5f,0);
+                        p += flank ? V(-.31f,0,0) : V(0,0,-.31f);
+                        Face(color,p-right-top,p-right+top,p+right+top,p+right-top);
                     }
                 }
             }
@@ -453,29 +554,41 @@ namespace Skybreak
 
         Rig BuildGun(bool scatter)
         {
-            var gun = new Rig { root = Node(transform, scatter ? "Aster 12" : "Kite 09") };
+            var gun = new Rig { root = Node(mount, scatter ? "Aster 12" : "Kite 09") };
             gun.magSocket = M(0, -105, scatter ? 105 : 99);
             gun.support = M(0, scatter ? -98 : -86, scatter ? 267 : 261);
-            Part frame = new Part();
+            Part frame = new Part(17000);
             Receiver(frame, scatter);
             Optic(frame, scatter);
             if (scatter) Scattergun(frame, gun);
             else Carbine(frame);
-            Bake(frame, gun.root, "Upper / reflex");
+            AddGlove(frame, false);
+            Bake(frame, gun.root, "Receiver / reflex / trigger hand");
 
-            var carrier = new Part();
-            carrier.Box(Ink.Steel, -32, -74, 26, 9, 12, 120, 2, 1);
+            if (scatter)
+            {
+                var slideMesh = rigs[0].bolt.GetComponent<MeshFilter>().sharedMesh;
+                gun.bolt = Attach(slideMesh,gun.root,"Reciprocating latch",metal);
+            }
+            else gun.bolt = Latch(gun.root);
+            gun.magazine = Magazine(gun.root, scatter);
+            gun.muzzle = Node(gun.root, "Port");
+            gun.muzzle.localPosition = M(0, -76, scatter ? 444 : 524);
+            gun.flash = BuildFlash(gun.muzzle, scatter);
+            gun.dot = Reticle(gun.root, scatter);
+            return gun;
+        }
+
+        Transform Latch(Transform parent)
+        {
+            var carrier = new Part(480);
+            // Keep the ends inside the 160 mm recess throughout the 26 mm stroke.
+            carrier.Box(Ink.Steel, -32, -74, 25, 9, 12, 112, 2, 1);
             carrier.Box(Ink.Gasket, -38, -74, 4, 11, 14, 25, 2, 2);
             carrier.Box(Ink.Navy, -46, -74, 4, 10, 17, 29, 3, 2);
             for (int i = 0; i < 4; i++)
                 carrier.Box(i == 0 ? Ink.Orange : Ink.Blue, -51, -74, i * 5 - 4, 2, 12, 2);
-            gun.bolt = Bake(carrier, gun.root, "Reciprocating latch");
-            gun.magazine = Magazine(gun.root, scatter);
-            gun.muzzle = Node(gun.root, "Port");
-            gun.muzzle.localPosition = M(0, -76, scatter ? 444 : 524);
-            gun.flash = Flash(gun.muzzle, scatter);
-            gun.dot = Reticle(gun.root, scatter);
-            return gun;
+            return Bake(carrier, parent, "Reciprocating latch");
         }
 
         static void Receiver(Part p, bool scatter)
@@ -586,7 +699,7 @@ namespace Skybreak
                 p.Box(i == 2 ? Ink.Orange : Ink.Cyan,5*i,-32,-40.7f, 3.1f,1.6f,1);
             p.Box(Ink.Steel,0,-28,-26, 30,1,6);
             p.Box(Ink.Gasket,0,-22.5f,-19, 19,3,9,1);
-            p.Box(Ink.Red,0,-21.1f,-18,4,1,3);
+            p.Box(Ink.Rust,0,-21.1f,-18,4,1,3);
 
             Vector3[] rim = Window(scatter,0,-8);
             void Step(Ink color, float margin, float z)
@@ -609,11 +722,9 @@ namespace Skybreak
             Step(Ink.Gasket,1.5f,13);
             Step(Ink.Blue,0,10);
             Step(Ink.Gasket,0,-8);
-            // Coating and slanted glints are confined to the periphery so the centre stays clear.
-            p.Band(Ink.Lens,Window(scatter,-3.3f,5),Window(scatter,0,5));
-            float x = scatter ? 29.9f : 27.9f;
-            p.Face(Ink.Glint,V(-x,7,4),V(-x,12,4),V(-x+8,20,4),V(-x+13,20,4));
-            p.Face(Ink.Glint,V(x,-10,4),V(x,-14,4),V(x-7,-20,4),V(x-10,-20,4));
+            // Opaque optical coating confined to the bevel. No overlapping glass or alpha pass.
+            p.Band(Ink.Lens,Window(scatter,-.9f,5),Window(scatter,.1f,5));
+            p.Band(Ink.Glint,Window(scatter,-1.25f,6),Window(scatter,-.9f,5));
             for (int s = -1; s <= 1; s += 2)
             {
                 float edge = s * (scatter ? 34 : 32);
@@ -641,7 +752,7 @@ namespace Skybreak
 
         Transform Reticle(Transform root, bool scatter)
         {
-            var p = new Part();
+            var p = new Part(100);
             p.Cap(Ink.Red, Part.Circle(Vector3.zero, Vector3.forward, .91f, 18), true);
             if (scatter)
             {
@@ -654,7 +765,7 @@ namespace Skybreak
                         p.Face(Ink.Red, Tick(a,4.8f), Tick(a+.125f,4.8f), Tick(a+.125f,5.18f), Tick(a,5.18f));
                 }
             }
-            Transform dot = Bake(p,root,"Collimator");
+            Transform dot = Bake(p,root,"Collimator",dotInk);
             dot.gameObject.SetActive(false);
             return dot;
         }
@@ -784,7 +895,7 @@ namespace Skybreak
                 }
                 p.Box(Ink.Orange,0,-135,13,55,15,77,3,1);
                 p.Box(Ink.Gasket,0,-150,15,57,18,84,4,2);
-                p.Box(Ink.Steel,0,-6,2,45,14,66,3,1);
+                p.Box(Ink.Steel,0,-6,2,43,13,66,3,1);
                 p.Box(Ink.Gasket,0,0,2,34,6,61,2,1);
                 p.Rod(Ink.Gold,V(0,3,-23),V(0,3,16),8,10);
                 p.Rod(Ink.Rust,V(0,3,16),V(0,3,28),8,10,1);
@@ -815,9 +926,8 @@ namespace Skybreak
             p.Loft(color,rings);
         }
 
-        Transform BuildHand(bool support)
+        static void AddGlove(Part p, bool support)
         {
-            Part p = new Part();
             if (support)
             {
                 Seam(p,Ink.Glove,Vector3.up,1.52f,
@@ -834,7 +944,7 @@ namespace Skybreak
                         (V(-45,-27,z),11), (V(-30,-39,z),11), (V(6,-41,z),10.5f),
                         (V(29,-36,z),10), (V(39,-23,z),10), (V(38,-5+curl,z),9),
                         (V(32,3+curl,z),6));
-                    p.Rod(Ink.Pad,V(-41,-33,z),V(-23,-43,z),10.7f,8,9.2f);
+                    p.Rod(Ink.Pad,V(-41,-33,z),V(-23,-43,z),9.8f,8,8.8f);
                     p.Rod(Ink.Pad,V(40,-26,z),V(41,-13+curl,z),9.7f,8,9.1f);
                     p.Rod(Ink.Weave,V(-54,-21,z),V(-53,-33,z),10,8,8);
                 }
@@ -870,10 +980,9 @@ namespace Skybreak
                     (V(-28,-129,-61),13), (V(-29,-128,-39),9));
                 p.Rod(Ink.Pad,V(-31,-132,-75),V(-34,-127,-51),10,8,9);
             }
-            return Bake(p,transform,support ? "Left / cradle" : "Right / trigger",true);
         }
 
-        Transform BuildSleeve(bool left)
+        void BuildSleeves()
         {
             var p = new Part();
             Vector3[] Fold(float x, float y, float z, float r, float twist)
@@ -899,29 +1008,26 @@ namespace Skybreak
                 p.Rod(Ink.Nickel,V(s*16,43,26),V(s*16,45.6f,26),1.3f,6);
             for (int i = 0; i < 3; ++i)
                 p.Box(i == 2 ? Ink.Orange : Ink.Cream,-7+i*7,47,13,4,2,12);
-            return Bake(p,transform,left ? "Left / pressure cuff" : "Right / pressure cuff",true);
+            leftArm = Bake(p,mount,"Left / pressure cuff",fabric);
+            Mesh sleeve = leftArm.GetComponent<MeshFilter>().sharedMesh;
+            rightArm = Attach(sleeve,mount,"Right / pressure cuff",fabric);
         }
 
-        Transform Flash(Transform muzzle, bool scatter)
+        Transform BuildFlash(Transform muzzle, bool scatter)
         {
-            var p = new Part();
-            float r = scatter ? 43f : 31f;
-            p.Rod(Ink.Hot,V(0,0,-2),V(0,0,29),r*.44f,9,r);
-            p.Rod(Ink.Lemon,V(0,0,28),V(0,0,scatter ? 180 : 145),r,9,1.2f);
-            for (int i = 0; i < 9; ++i)
+            var p = new Part(256);
+            float r = scatter ? 29f : 24f;
+            p.Rod(Ink.Hot,V(0,0,-1),V(0,0,13),r*.52f,8,r*.96f);
+            p.Rod(Ink.Lemon,V(0,0,13),V(0,0,79),r*.96f,8,1f);
+            for (int i = 0; i < 5; ++i)
             {
-                float a = i*2f*Mathf.PI/9;
+                float a = i*2f*Mathf.PI/5 + .24f;
                 Vector3 dir = V(Mathf.Cos(a),Mathf.Sin(a),0);
-                float length = r * (1.73f + (i*7 % 5)*.36f);
-                Vector3 basePoint = dir*(r*.43f) + V(0,0,12);
-                Vector3 shoulder = dir*(r*1.15f) + V(0,0,22);
-                Vector3 tip = dir*length + V(0,0,46 + i*6);
-                p.Rod(Ink.Hot,basePoint,shoulder,r*.44f,5,r*.31f);
-                p.Rod((i&1) == 0 ? Ink.Lemon : Ink.Fire,shoulder,tip,r*.31f,5,.6f);
-                if (i % 3 == 0)
-                    p.Rod(Ink.Lemon,tip+dir*11,tip+dir*26+V(0,0,28),2.5f,4,.4f);
+                Vector3 tip = dir*(r*(1.8f + (i % 3)*.18f)) + V(0,0,29+i*4);
+                p.Rod(i == 1 || i == 3 ? Ink.Fire : Ink.Lemon,
+                      dir*(r*.56f) + V(0,0,11),tip,r*.29f,5,.8f);
             }
-            Transform result = Bake(p,muzzle,"Corona");
+            Transform result = Bake(p,muzzle,"Gas / release",flameInk);
             result.gameObject.SetActive(false);
             return result;
         }

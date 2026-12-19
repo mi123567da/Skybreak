@@ -222,6 +222,7 @@ namespace Skybreak
             round=epoch;remaining=Read(r);goal=r.ReadInt32();
             bool ended=r.ReadBoolean();winner=ended?CleanName(r.ReadString()):r.ReadString();int count=r.ReadByte();
             if(count>Capacity || count<1 || goal<1 || goal>100)throw new InvalidDataException();
+            if(newRound)effects.ClearAll();
             foreach(var p in roster)p.received=false;
             for(int i=0;i<count;i++){
                 int id=r.ReadInt32(), life=r.ReadInt32();

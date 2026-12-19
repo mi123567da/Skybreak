@@ -18,7 +18,7 @@ namespace Skybreak
             {
                 cam.farClipPlane = Mathf.Max(520, cam.farClipPlane);
                 cam.clearFlags = CameraClearFlags.Skybox;
-                cam.backgroundColor = new Color(0.47f, 0.81f, 0.95f);
+                cam.backgroundColor = new Color(0.76f, 0.85f, 0.88f);
             }
 
             var existing = parent ? parent.Find(RootName) : null;
@@ -31,9 +31,7 @@ namespace Skybreak
             if (!shader) shader = Shader.Find("Skybreak/SkyDome");
             if (shader && shader.isSupported)
             {
-                assets.cells = CloudCells();
-                assets.sky = new Material(shader) { name = "Relay | High noon" };
-                assets.sky.SetTexture("_Cells", assets.cells);
+                assets.sky = new Material(shader) { name = "Relay | Clear afternoon" };
                 assets.sky.SetVector("_SunDir", Sun);
                 RenderSettings.skybox = assets.sky;
             }
@@ -44,31 +42,38 @@ namespace Skybreak
                 return;
             }
 
-            assets.paint = new Material(shader) { name = "Relay | Distant scenery" };
-            assets.paint.EnableKeyword("RELAY_SCENERY");
-            assets.paint.SetVector("_SunDir", Sun);
-            assets.paint.SetVector("_WindDir", Wind);
-            assets.paint.SetFloat("_WriteDepth", 1);
-            assets.paint.SetFloat("_Faces", (float)CullMode.Back);
-            assets.paint.SetOverrideTag("RenderType", "Opaque");
-            assets.paint.renderQueue = (int)RenderQueue.Geometry + 400;
+            assets.paint = SceneryMaterial(shader, "Relay | Distant scenery", "RELAY_SCENERY");
+            assets.motion = SceneryMaterial(shader, "Relay | Air traffic", "RELAY_MOTION");
             new Landscape(assets).Generate();
             DynamicGI.UpdateEnvironment();
         }
 
+        static Material SceneryMaterial(Shader shader, string name, string keyword)
+        {
+            var mat = new Material(shader) { name = name, renderQueue = (int)RenderQueue.Geometry + 400 };
+            mat.EnableKeyword(keyword);
+            mat.SetVector("_SunDir", Sun);
+            mat.SetVector("_WindDir", Wind);
+            mat.SetFloat("_WriteDepth", 1);
+            mat.SetFloat("_Faces", (float)CullMode.Back);
+            mat.SetOverrideTag("RenderType", "Opaque");
+            return mat;
+        }
+
         static void ConfigureDaylight(Transform root)
         {
+            // Lift shaded walls without bleaching the upward-facing deck.
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.65f, 0.81f, 0.99f);
-            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.65f, 0.77f);
-            RenderSettings.ambientGroundColor = new Color(0.58f, 0.45f, 0.40f);
+            RenderSettings.ambientSkyColor = new Color(0.69f, 0.79f, 0.89f);
+            RenderSettings.ambientEquatorColor = new Color(0.59f, 0.67f, 0.735f);
+            RenderSettings.ambientGroundColor = new Color(0.565f, 0.505f, 0.46f);
             RenderSettings.ambientIntensity = 1;
             RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
-            RenderSettings.reflectionIntensity = 0.72f;
+            RenderSettings.reflectionIntensity = 0.49f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.76f, 0.89f, 0.96f);
-            RenderSettings.fogStartDistance = 42;
+            RenderSettings.fogColor = new Color(0.735f, 0.825f, 0.87f);
+            RenderSettings.fogStartDistance = 55;
             RenderSettings.fogEndDistance = 315;
 
             Light key = RenderSettings.sun;
@@ -89,51 +94,16 @@ namespace Skybreak
             {
                 key = new GameObject("Relay | Afternoon sun").AddComponent<Light>();
                 key.transform.SetParent(root, false);
+                // The host controls all shadow tuning. Only enable a newly created sun.
+                key.shadows = LightShadows.Soft;
             }
             key.type = LightType.Directional;
             key.transform.rotation = Quaternion.LookRotation(-Sun, Up);
             key.color = Color.white;
             key.useColorTemperature = true;
-            key.colorTemperature = 5650;
-            key.intensity = 1.22f;
-            key.shadows = LightShadows.Soft;
-            key.shadowStrength = 0.82f;
-            key.shadowBias = 0.035f;
-            key.shadowNormalBias = 0.34f;
+            key.colorTemperature = 5850;
+            key.intensity = 0.99f;
             RenderSettings.sun = key;
-        }
-
-        // Interpolate a tileable lattice once. Mip levels keep the horizon free of shimmer.
-        static Texture2D CloudCells()
-        {
-            const int size = 128;
-            var random = new System.Random(9021);
-            var knots = new float[32, 32];
-            for (int y = 0; y < 32; y++)
-                for (int x = 0; x < 32; x++)
-                    knots[x, y] = (float)random.NextDouble();
-            var data = new byte[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                int j = y >> 2, j1 = (j + 1) & 31;
-                float v = Mathf.SmoothStep(0, 1, (y & 3) * 0.25f);
-                for (int x = 0; x < size; x++)
-                {
-                    int i = x >> 2, i1 = (i + 1) & 31;
-                    float u = Mathf.SmoothStep(0, 1, (x & 3) * 0.25f);
-                    float a = Mathf.Lerp(knots[i, j], knots[i1, j], u);
-                    float b = Mathf.Lerp(knots[i, j1], knots[i1, j1], u);
-                    data[y * size + x] = (byte)(255 * Mathf.Lerp(a, b, v));
-                }
-            }
-            var texture = new Texture2D(size, size, TextureFormat.R8, true, true)
-            {
-                name = "Relay | Cloud cells", wrapMode = TextureWrapMode.Repeat,
-                filterMode = FilterMode.Trilinear
-            };
-            texture.SetPixelData(data, 0);
-            texture.Apply(true, true);
-            return texture;
         }
 
         static Color32 Paint(uint rgb, byte kind = 255)
@@ -142,10 +112,11 @@ namespace Skybreak
         }
 
         static readonly Color32
-            Iron = Paint(0x263c51), Shadow = Paint(0x142839), Alloy = Paint(0x668397),
-            White = Paint(0xfff4db), Orange = Paint(0xff601c), Panel = Paint(0x244d75),
-            Glass = Paint(0x1b829c), Mint = Paint(0x46fff2, 80), Beacon = Paint(0xff5a15, 80),
-            Cloud = Paint(0xffffff, 0);
+            Iron = Paint(0x3c5163), Shadow = Paint(0x293f51), Alloy = Paint(0x667d8b),
+            White = Paint(0xe5e4d9), Orange = Paint(0xcd7852), Panel = Paint(0x385777),
+            Glass = Paint(0x3b7688), Mint = Paint(0x80cccf, 80), Beacon = Paint(0xe29369, 80),
+            CloudBase = Paint(0x000000, 0), CloudSide = Paint(0x590000, 0),
+            CloudRim = Paint(0xd90000, 0), CloudTop = Paint(0xff0000, 0);
 
         static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
         static Vector3 Bearing(float degrees, float radius, float height = 0)
@@ -154,40 +125,55 @@ namespace Skybreak
             return V(radius * Mathf.Sin(a), height, radius * Mathf.Cos(a));
         }
 
-        // One flat normal per face. The same paint material covers all pieces, including lamps.
+        // Only animated batches allocate a pivot/rate channel. Static meshes share one material.
         sealed class Batch
         {
             readonly List<Vector3> points = new List<Vector3>();
             readonly List<Vector3> normals = new List<Vector3>();
             readonly List<Color32> colors = new List<Color32>();
-            readonly List<Vector4> motion = new List<Vector4>();
+            readonly List<Vector4> motion;
             readonly List<int> indices = new List<int>();
             public Vector4 movement;
+
+            public Batch(bool animated = false)
+            {
+                if (animated) motion = new List<Vector4>();
+            }
 
             void Point(Vector3 position, Vector3 normal, Color32 color)
             {
                 points.Add(position);
                 normals.Add(normal);
                 colors.Add(color);
-                motion.Add(movement);
+                motion?.Add(movement);
             }
 
             public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 color)
+                => Quad(a, b, c, d, color, color);
+
+            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 lower, Color32 upper)
+                => Quad(a, b, c, d, lower, upper, upper, lower);
+
+            public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+                             Color32 ca, Color32 cb, Color32 cc, Color32 cd)
             {
                 int first = points.Count;
                 Vector3 normal = Vector3.Cross(c - a, d - b).normalized;
-                Point(a, normal, color); Point(b, normal, color);
-                Point(c, normal, color); Point(d, normal, color);
+                Point(a, normal, ca); Point(b, normal, cb);
+                Point(c, normal, cc); Point(d, normal, cd);
                 indices.Add(first); indices.Add(first + 1); indices.Add(first + 2);
                 indices.Add(first); indices.Add(first + 2); indices.Add(first + 3);
             }
 
             // Rings run from +X towards +Z around a vertical extrusion.
             public void Join(Vector3[] lower, Vector3[] upper, Color32 color)
+                => Join(lower, upper, color, color);
+
+            public void Join(Vector3[] lower, Vector3[] upper, Color32 low, Color32 high)
             {
                 int last = lower.Length - 1;
                 for (int i = 0; i < lower.Length; last = i++)
-                    Quad(lower[last], upper[last], upper[i], lower[i], color);
+                    Quad(lower[last], upper[last], upper[i], lower[i], low, high);
             }
 
             public void Cap(Vector3[] ring, Vector3 center, Color32 color, bool bottom = false)
@@ -248,23 +234,58 @@ namespace Skybreak
                 Cap(end, b, color);
             }
 
-            public void Finish(SkylineAssets owner, string name, bool animated = false)
+            // A billow shares its perimeter vertices. The broad top and cool underside
+            // interpolate continuously while the nine-sided outline stays faceted.
+            public void Billow(Vector3 center, float height, Vector3[] brim, Vector3[] side, Vector3[] rim)
+            {
+                int bottom = points.Count;
+                Point(center - Up * (height * 0.21f), -Up, CloudBase);
+                Point(center + Up * height, Up, CloudTop);
+                int start = points.Count;
+                for (int i = 0; i < brim.Length; i++)
+                {
+                    Vector3 radial = brim[i] - center;
+                    radial.y = 0;
+                    radial = radial.normalized;
+                    Point(brim[i], (radial - Up).normalized, CloudBase);
+                    Point(side[i], radial, CloudSide);
+                    Point(rim[i], (radial + Up).normalized, CloudRim);
+                }
+                void Triangle(int a, int b, int c)
+                {
+                    indices.Add(a); indices.Add(b); indices.Add(c);
+                }
+                int last = start + (brim.Length - 1) * 3;
+                for (int next = start; next < points.Count; next += 3)
+                {
+                    Triangle(bottom, last, next);
+                    for (int k = 0; k < 2; k++)
+                    {
+                        Triangle(last + k, last + k + 1, next + k + 1);
+                        Triangle(last + k, next + k + 1, next + k);
+                    }
+                    Triangle(bottom + 1, next + 2, last + 2);
+                    last = next;
+                }
+            }
+
+            public void Finish(SkylineAssets owner, string name)
             {
                 var mesh = new Mesh { name = name };
                 if (points.Count >= 65535) mesh.indexFormat = IndexFormat.UInt32;
                 mesh.SetVertices(points);
                 mesh.SetNormals(normals);
                 mesh.SetColors(colors);
-                mesh.SetUVs(0, motion);
+                if (motion != null) mesh.SetUVs(0, motion);
                 mesh.SetTriangles(indices, 0);
-                if (animated) mesh.bounds = new Bounds(V(0, 36, 0), V(400, 150, 400));
+                if (motion != null) mesh.bounds = new Bounds(V(0, 36, 0), V(400, 150, 400));
                 mesh.UploadMeshData(true);
                 owner.meshes.Add(mesh);
                 var go = new GameObject(name);
                 go.transform.SetParent(owner.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var renderer = go.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial = owner.paint;
+                renderer.sharedMaterial = motion == null ? owner.paint : owner.motion;
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
                 renderer.lightProbeUsage = LightProbeUsage.Off;
@@ -277,7 +298,7 @@ namespace Skybreak
         {
             readonly SkylineAssets owner;
             readonly System.Random rng = new System.Random(91573);
-            readonly Batch moving = new Batch();
+            readonly Batch moving = new Batch(true);
             Batch land;
 
             public Landscape(SkylineAssets assets) { owner = assets; }
@@ -314,7 +335,27 @@ namespace Skybreak
                     for (int i = 0; i < 3; i++)
                     {
                         float a = start + 7 + i * 31 + Range(-9, 9);
-                        Bank(Bearing(a, Range(294, 344), Range(35, 74)), a, Range(26, 46), true);
+                        Bank(Bearing(a, Range(294, 344), Range(51, 93)), a, Range(26, 46), true);
+                    }
+                    // Leave the western sky around the sun open.
+                    switch (sector)
+                    {
+                        case 0:
+                            Cirrus(-35, 39, 179, 14, -12);
+                            Cirrus(31, 35, 170, 23, 11);
+                            Cirrus(35, 22, 195, 7, 8);
+                            break;
+                        case 1:
+                            Cirrus(87, 48, 215, 28, 19);
+                            Cirrus(105, 19, 185, 9, 5);
+                            break;
+                        case 2:
+                            Cirrus(158, 37, 175, 18, -13);
+                            Cirrus(179, 45, 233, 20, -12);
+                            break;
+                        case 3:
+                            Cirrus(-72, 27, 204, 19, -16);
+                            break;
                     }
                     land.Finish(owner, "Relay | Rim " + (sector + 1));
                 }
@@ -343,10 +384,8 @@ namespace Skybreak
                 land.Finish(owner, "Relay | Suspended docks");
 
                 Airship(-21, 66, 25);
-                Shuttle(78, 56, 11, 0.052f, 1);
-                Shuttle(67, 57, 13, 0.052f, 0.78f);
-                Shuttle(203, 62, 17, 0.039f, 1.24f);
-                moving.Finish(owner, "Relay | Wind rotors and traffic", true);
+                Shuttle(203, 62, 17, 0.009f, 1.24f);
+                moving.Finish(owner, "Relay | Wind rotors and traffic");
             }
 
             void Bluff(float angle, float radius, float y, float width, float depth)
@@ -393,7 +432,10 @@ namespace Skybreak
                     prev = ring;
                 }
 
+                // At the far rim a narrow cap projects to less than a pixel. Group its
+                // sediment into a single broad ledge without changing the footprint.
                 float h = crown.y + 42;
+                bool far = crown.sqrMagnitude > 180 * 180;
                 Course(-h, 1.43f, 0);
                 Course(-h * (0.56f + erosion * 0.07f), 1.05f, 0xaf5052);
                 if (detailed)
@@ -404,16 +446,17 @@ namespace Skybreak
                 }
                 Course(-h * (0.17f + erosion * 0.045f), shelf + 0.04f, 0xe57654);
                 Course(-h * (0.14f + erosion * 0.04f), shelf, erosion < 0 ? 0xeb875bu : 0xfaaa70u);
-                Course(-2.3f, shelf - 0.02f, 0xe4694f);
-                Course(-1.75f, shelf + 0.04f, 0xa8423d);
-                Course(-0.55f, shelf + 0.05f, 0xf58258);
-                Course(0, shelf - 0.04f, 0xffb979);
+                float band = far ? Mathf.Min(h * 0.03f, 1.55f) : 1;
+                Course(-2.75f * band, shelf - 0.02f, 0xe0785a);
+                Course(-1.86f * band, shelf + 0.04f, far ? 0xd47758u : 0xb45449u);
+                Course(-0.72f * band, shelf + 0.05f, 0xe48360);
+                Course(0, shelf - 0.04f, 0xeaa276);
                 land.Cap(prev, crown, Paint(0xf7a169, 180));
-                if (!detailed) return;
+                if (!detailed || far) return;
 
                 // Split buttresses cut across the bedding, broad at the foot and sharply
                 // chamfered at their heads. Only build the camera-facing half of each mesa.
-                for (int i = 0; i < sides; i += 2)
+                for (int i = 0; i < sides; i += 3)
                 {
                     Vector3 d = rim[i];
                     if (Vector3.Dot(crown, d) > 0) continue;
@@ -421,12 +464,42 @@ namespace Skybreak
                     Vector3 side = Vector3.Cross(Up, d) * (0.09f + 0.15f * f);
                     Vector3 head = crown - Up * (3.5f + (1 - f) * h * 0.36f);
                     Vector3 shoulder = head + d * (shelf + 0.16f);
-                    Vector3 foot = crown + d * (1.38f + f * 0.22f) - Up * (h * 0.82f);
+                    Vector3 foot = crown + d * (1.38f + f * 0.22f) - Up * h;
                     Vector3 nose = shoulder - Up * 1.4f + d * 0.065f;
                     land.Spar(foot, nose, side * 1.35f, d * 0.24f, Paint(0xc95742, 180), 0.74f);
                     land.Spar(nose, shoulder, side, d * 0.18f, Paint(0xff9361, 180), 0.88f);
                     land.Spar(shoulder, head + d * (shelf - 0.03f) + Up * 1.7f,
                               side * 0.88f, d * 0.16f, Paint(0xffaf73, 180), 0.75f);
+                }
+            }
+
+            // Shallow curved ribbons sit beyond the cumulus. A tapered profile fades on
+            // both sides of the crest, keeping the high clouds broad and quiet in motion.
+            void Cirrus(float bearing, float span, float y, float height, float slope)
+            {
+                const int segments = 16;
+                Color32 edge = Paint(0, 46);
+                Vector3 bottom = default, crest = default, top = default;
+                Color32 previous = edge;
+                for (int i = 0; i <= segments; i++)
+                {
+                    float t = i / (float)segments;
+                    float swell = 6.75f * (1 - t) * (1 - t) * t;
+                    float width = 0.1f + height * swell;
+                    Vector3 p = Bearing(bearing + (t - 0.5f) * span, 368 + 11 * swell,
+                                        y + slope * (2 * t - 1) + 4 * swell);
+                    Vector3 low = p - Up * (width * 0.59f);
+                    Vector3 high = p + Up * (width * 0.41f);
+                    Color32 bright = new Color32((byte)(61 * swell), 0, 0, 46);
+                    if (i > 0)
+                    {
+                        land.Quad(bottom, crest, p, low, edge, previous, bright, edge);
+                        land.Quad(crest, top, high, p, previous, edge, edge, bright);
+                    }
+                    bottom = low;
+                    crest = p;
+                    top = high;
+                    previous = bright;
                 }
             }
 
@@ -437,7 +510,7 @@ namespace Skybreak
                 {
                     float r = size * (1.15f - 0.17f * Mathf.Abs(i)) * Range(0.72f, 1.22f);
                     Vector3 p = center + along * (i * 0.58f) + Bearing(bearing, Range(-0.4f, 0.4f) * size);
-                    float rise = r * Range(0.50f, high ? 1.10f : 0.74f);
+                    float rise = r * (high ? Range(0.36f, 0.89f) : Range(0.50f, 0.74f));
                     Puff(p, r, rise);
                     if (i % 2 == 0) Puff(p - Bearing(bearing, r * 0.74f), r * 0.6f, rise * 0.44f);
                 }
@@ -456,10 +529,7 @@ namespace Skybreak
                     middle[i] = center + offset + Up * height * Range(0.17f, 0.37f);
                     top[i] = center + offset * 0.61f + Up * height * Range(0.68f, 0.88f);
                 }
-                land.Cap(baseRing, center - Up * height * 0.21f, Cloud, true);
-                land.Join(baseRing, middle, Cloud);
-                land.Join(middle, top, Cloud);
-                land.Cap(top, center + Up * height, Cloud);
+                land.Billow(center, height, baseRing, middle, top);
             }
 
             void Windmill(float angle, float distance, float y, float height, float radius)
@@ -476,7 +546,7 @@ namespace Skybreak
                 land.Cylinder(head + Wind * 1.7f, hub + Wind * 1.25f, 1.15f, 0.38f, Iron);
                 land.Cylinder(hub + Wind * 1.22f, hub + Wind * 1.4f, 0.41f, 0.25f, Mint);
 
-                moving.movement = new Vector4(hub.x, hub.y, hub.z, Range(0.49f, 0.81f));
+                moving.movement = new Vector4(hub.x, hub.y, hub.z, Range(0.105f, 0.155f));
                 float phase = Range(0, 2 * Mathf.PI);
                 for (int i = 0; i < 3; i++)
                 {
@@ -486,21 +556,37 @@ namespace Skybreak
                     Vector3 elbow = hub + span * (0.29f * radius);
                     Vector3 stripe = hub + (span * 0.83f - sweep * 0.05f) * radius;
                     Vector3 tip = hub + (span - sweep * 0.082f) * radius;
-                    moving.Spar(hub, elbow, sweep * 0.30f, Wind * 0.15f, Alloy, 2);
-                    moving.Spar(elbow, stripe, sweep * 0.60f, Wind * 0.30f, White, 0.52f);
-                    moving.Spar(stripe, tip, sweep * 0.32f, Wind * 0.16f, Orange, 0.50f);
+                    // No overlapping segment caps, and a broad, muted tip instead of a bright pinprick.
+                    Vector3[] Blade(Vector3 p, float w)
+                    {
+                        Vector3 u = sweep * w, v = -Wind * (0.35f * w);
+                        return new[] { p - u - v, p + u - v, p + u + v, p - u + v };
+                    }
+                    var root = Blade(hub, 0.46f);
+                    var chord = Blade(elbow, 0.73f);
+                    var outer = Blade(stripe, 0.49f);
+                    var end = Blade(tip, 0.36f);
+                    moving.Join(root, chord, White);
+                    moving.Join(chord, outer, White);
+                    moving.Join(outer, end, Paint(0xc89878));
+                    moving.Cap(end, tip, Paint(0xc89878));
                 }
             }
 
             void Cable(Vector3 a, Vector3 b, float sag, float width)
             {
-                Vector3 prev = a;
-                for (int i = 1; i <= 14; i++)
+                // A continuous square section avoids coincident end caps along the catenary.
+                Vector3 axis = (b - a).normalized;
+                Vector3 u = Vector3.Cross(axis, Up).normalized * (width * 0.5f);
+                Vector3 v = Vector3.Cross(u, axis);
+                Vector3[] prev = null;
+                for (int i = 0; i <= 10; i++)
                 {
-                    float t = i / 14f;
-                    Vector3 next = Vector3.Lerp(a, b, t) - Up * (4 * sag * t * (1 - t));
-                    land.Beam(prev, next, width, Iron);
-                    prev = next;
+                    float t = i * 0.1f;
+                    Vector3 p = Vector3.Lerp(a, b, t) - Up * (4 * sag * t * (1 - t));
+                    var ring = new[] { p - u - v, p + u - v, p + u + v, p - u + v };
+                    if (prev != null) land.Join(prev, ring, Alloy);
+                    prev = ring;
                 }
             }
 
@@ -524,15 +610,11 @@ namespace Skybreak
                 Pylon(west, 13);
                 Pylon(east, 14);
                 Vector3 deck = V(35, 19, 99);
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    Vector3 left = west + V(0, 13, side * 3.6f);
-                    Vector3 right = east + V(0, 14, side * 3.6f);
-                    Cable(left, deck + V(-23, 0, side * 6), 1.5f, 0.32f);
-                    Cable(left, deck + V(-6, 0, side * 6), 3.4f, 0.23f);
-                    Cable(right, deck + V(21, 0, side * 6), 1.8f, 0.32f);
-                    Cable(right, deck + V(6, 0, side * 6), 4, 0.23f);
-                }
+                // Four heavier stays read clearly without two layers of crossing one-pixel lines.
+                Cable(west + V(0, 13, -3.2f), deck + V(-23, 0, -5.5f), 1.5f, 0.66f);
+                Cable(west + V(0, 13, 3.2f), deck + V(-6, 0, 5.5f), 3.4f, 0.56f);
+                Cable(east + V(0, 14, -3.2f), deck + V(21, 0, -5.5f), 1.8f, 0.66f);
+                Cable(east + V(0, 14, 3.2f), deck + V(6, 0, 5.5f), 4, 0.56f);
 
                 void Box(float x, float y, float z, float w, float h, float d, Color32 c)
                     => land.Box(deck + V(x, y, z), w, h, d, c);
@@ -541,37 +623,29 @@ namespace Skybreak
                 Box(0, 0.88f, 0, 48, 0.38f, 12.4f, White);
                 Box(-1, -2, 0, 42, 2.7f, 11.8f, Alloy);
                 Box(-1, -3.9f, 0, 33, 1.4f, 9.7f, Shadow);
-                Box(-1, -4.7f, -4.2f, 30, 0.25f, 0.38f, Mint);
+                Box(-1, -4.7f, -4.4f, 30, 0.55f, 0.78f, Alloy);
                 for (int i = -3; i <= 3; i++)
                 {
                     float x = i * 6;
                     Box(x, -1.7f, -6, 5.6f, 1.58f, 1, i % 3 == 0 ? Orange : White);
-                    Box(x, -0.12f, -6.54f, 4.1f, 0.20f, 0.22f, Mint);
+                    if (i % 3 == 0) Box(x, 0, -6.68f, 4, 0.52f, 0.66f, Mint);
                     land.Beam(deck + V(x - 2, -3.5f, -5), deck + V(x + 1, -5.8f, -4), 0.6f, Iron);
                     Box(x + 1, -5.9f, -1, 4.7f, 2.4f, 6.1f, i % 2 == 0 ? Orange : Alloy);
                 }
 
                 // Cantilevered flight control cab, a continuous window and an orange service core.
                 Box(-7, 5, 0, 6, 8.3f, 7, Orange);
-                // The port ID is part of the fascia, readable without a font or texture.
-                for (int digit = 0; digit < 2; digit++)
-                {
-                    float x = -8.1f + digit * 2.2f;
-                    Box(x, 5.44f, -3.55f, 1.64f, 0.32f, 0.14f, White);
-                    Box(x, 2.62f, -3.55f, 1.64f, 0.32f, 0.14f, White);
-                    Box(x + 0.66f, 4.03f, -3.55f, 0.32f, 2.5f, 0.14f, White);
-                    Box(x - 0.66f, 4.03f + digit * 0.66f, -3.55f, 0.32f, 2.5f - digit * 1.32f, 0.14f, White);
-                    if (digit == 1) Box(x, 4.03f, -3.55f, 1.32f, 0.32f, 0.14f, White);
-                }
+                // A single broad mark avoids a second tiny '09' in the player's aiming lane.
+                Box(-8.3f, 4.1f, -3.6f, 1.5f, 3.7f, 0.46f, White);
                 Box(-7, 7, 0, 11, 1.45f, 9.6f, Iron);
                 Box(-7, 8.75f, 0, 10.5f, 2.1f, 9, Glass);
                 Box(-7, 9.94f, 0, 12.8f, 0.84f, 10.6f, White);
                 Box(-7, 10.6f, 0, 7.8f, 0.5f, 8, Iron);
-                for (int i = 0; i < 4; i++)
-                    Box(-11.3f + i * 2.86f, 8.8f, -4.55f, 0.23f, 2.1f, 0.3f, Iron);
-                Box(-9, 13.6f, 0, 0.42f, 6, 0.42f, Alloy);
+                for (int i = 0; i < 3; i++)
+                    Box(-11.35f + i * 4.35f, 8.8f, -4.64f, 0.51f, 2.1f, 0.6f, Iron);
+                Box(-9, 13.6f, 0, 0.57f, 6, 0.57f, Alloy);
                 Box(-9, 16.6f, 0, 0.55f, 0.56f, 0.55f, Beacon);
-                Box(-9, 14, 0, 2.6f, 0.32f, 0.6f, White);
+                Box(-9, 14, 0, 2.6f, 0.54f, 0.89f, White);
                 Box(-16, 2, 0, 7.6f, 2, 8, White);
                 for (int i = 0; i < 4; i++)
                 {
@@ -586,7 +660,7 @@ namespace Skybreak
                 Vector3 hook = deck + V(27, 12, -2);
                 land.Beam(deck + V(9, 8, 1), hook, 1.42f, Orange, 0.5f);
                 land.Beam(deck + V(15, 4, 0), deck + V(21, 10.5f, -1), 0.61f, Iron);
-                land.Beam(hook, hook - 9 * Up, 0.19f, Iron);
+                land.Beam(hook, hook - 9 * Up, 0.48f, Alloy);
                 Box(27, 2.6f, -2, 3.4f, 2, 2.5f, Orange);
                 Box(27, 3.76f, -2, 3.8f, 0.42f, 2.8f, Iron);
                 for (int i = 0; i < 3; i++)
@@ -600,12 +674,12 @@ namespace Skybreak
                 Pylon(a, 8);
                 Pylon(b, 8);
                 a += Up * 8; b += Up * 8;
-                Cable(a, b, 5.5f, 0.23f);
+                Cable(a, b, 5.5f, 0.56f);
                 for (int i = 0; i < 3; i++)
                 {
                     float t = 0.17f + i * 0.3f;
                     Vector3 p = Vector3.Lerp(a, b, t) - Up * (22 * t * (1 - t));
-                    land.Beam(p, p - Up * 2.5f, 0.23f, Iron);
+                    land.Beam(p, p - Up * 2.5f, 0.53f, Alloy);
                     land.Box(p - Up * 2, 3.6f, 0.53f, 3.5f, Iron);
                     land.Box(p - Up * 3.65f, 3.4f, 2.7f, 3.3f, i == 1 ? White : Orange);
                     land.Box(p - Up * 3, 3.5f, 0.5f, 3.4f, Glass);
@@ -615,7 +689,7 @@ namespace Skybreak
             // Local +X runs along the tangent of each flight lane, local +Z points outwards.
             void Airship(float heading, float radius, float y)
             {
-                moving.movement = new Vector4(heading, 0, 0, -0.017f);
+                moving.movement = new Vector4(0, 0, 0, -0.0045f);
                 Vector3 c = Bearing(heading, radius, y);
                 Vector3 x = Bearing(heading + 90, 1), z = Bearing(heading, 1);
                 Vector3 P(float a, float b, float d) => c + x * a + Up * b + z * d;
@@ -650,7 +724,7 @@ namespace Skybreak
 
             void Shuttle(float heading, float radius, float y, float rate, float scale)
             {
-                moving.movement = new Vector4(heading, 0, 0, -rate);
+                moving.movement = new Vector4(0, 0, 0, -rate);
                 Vector3 c = Bearing(heading, radius, y);
                 Vector3 x = Bearing(heading + 90, scale), z = Bearing(heading, scale);
                 Vector3 P(float a, float b, float d) => c + x * a + Up * (b * scale) + z * d;
@@ -671,8 +745,7 @@ namespace Skybreak
     // Own only objects allocated during Build, including across repeated match loads.
     internal sealed class SkylineAssets : MonoBehaviour
     {
-        internal Material sky, paint;
-        internal Texture2D cells;
+        internal Material sky, paint, motion;
         internal readonly List<Mesh> meshes = new List<Mesh>();
 
         void OnDestroy()
@@ -681,7 +754,7 @@ namespace Skybreak
             foreach (var mesh in meshes) Destroy(mesh);
             if (paint) Destroy(paint);
             if (sky) Destroy(sky);
-            if (cells) Destroy(cells);
+            if (motion) Destroy(motion);
         }
     }
 }

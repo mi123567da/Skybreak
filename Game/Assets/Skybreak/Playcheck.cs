@@ -29,6 +29,7 @@ namespace Skybreak
             AudioListener.volume=0;
             checkPath=Path.Combine(Directory.GetCurrentDirectory(),"Checks",scenario);
             Directory.CreateDirectory(checkPath);
+            QualitySettings.vSyncCount=0;
             Application.targetFrameRate=Option("-skyLow")=="yes" ? 15:75;
             OptionCapture=Option("-skyNoCapture")!="yes";
             boot=Time.realtimeSinceStartup;nextSample=1;

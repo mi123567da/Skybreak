@@ -37,6 +37,25 @@ namespace Skybreak
                 edge.SetPixel(x,y,A(Color.white,Mathf.Pow(d,5)));
             }
             edge.Apply();
+            PrimeGlyphs();
+        }
+        // Request the common HUD glyphs before the first firefight, including the death overlay.
+        // New player names still use Unity's normal dynamic font fallback.
+        void PrimeGlyphs()
+        {
+            const string ascii="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/ -_.+";
+            body.RequestCharactersInTexture("被击倒  "+ascii,30,FontStyle.Bold);
+            body.RequestCharactersInTexture("重新部署 0123456789.s",21,FontStyle.Bold);
+            body.RequestCharactersInTexture("击杀    +1"+ascii,20,FontStyle.Bold);
+            body.RequestCharactersInTexture("爆头 0123456789",19,FontStyle.Bold);
+            body.RequestCharactersInTexture("爆头›生命值重生保护",15,FontStyle.Bold);
+            body.RequestCharactersInTexture("换弹中 R单人练习·战绩菜单",16,FontStyle.Bold);
+            body.RequestCharactersInTexture("自动步枪霰弹枪",15,FontStyle.Normal);
+            digits.RequestCharactersInTexture(ascii,15,FontStyle.Bold);
+            digits.RequestCharactersInTexture("0123456789:",31,FontStyle.Bold);
+            digits.RequestCharactersInTexture("0123456789",19,FontStyle.Bold);
+            digits.RequestCharactersInTexture("/ 0123456789",20,FontStyle.Bold);
+            foreach(int size in new[]{29,36,45,24})display.RequestCharactersInTexture("AXSG-0123456789",size,FontStyle.Normal);
         }
         void Box(float x,float y,float w,float h,Color c,Texture2D tex=null)
         {
@@ -53,6 +72,7 @@ namespace Skybreak
         void Txt(string text,float x,float y,float width,float height,int size,Color color,int align=0,int style=0,bool shadow=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
+            if(track!=null && track.noText)return;
             label.alignment=align==0?TextAnchor.MiddleLeft:align==1?TextAnchor.MiddleCenter:TextAnchor.MiddleRight;
             label.font=Cjk(text)?body:style>=2?display:digits;
             label.fontStyle=style==3?FontStyle.BoldAndItalic:style==1?FontStyle.Bold:FontStyle.Normal;
@@ -116,6 +136,58 @@ namespace Skybreak
             float t=Mathf.InverseLerp(min,max,value);
             Box(x,y+47,w,4,A(Paper,.25f));Box(x,y+47,w*t,4,Acid);Box(x+t*w-4,y+39,8,20,Paper);
         }
+        static readonly string[] Pages={"操作","画面","舒适"};
+        void Options(float x,float y,float w)
+        {
+            float cell=(w-12)/3;
+            for(int i=0;i<3;i++){
+                var area=new Rect(x+(cell+6)*i,y,cell,43);
+                bool over=area.Contains(Event.current.mousePosition);
+                bool chosen=page==i;
+                Box(area.x,y,cell,43,chosen?Acid:A(Paper,over?.21f:.095f));
+                Txt(Pages[i],area.x,y,cell,43,18,chosen?Ink:Paper,1,1);
+                if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
+                    page=i;Event.current.Use();sound.Cue("click");Save();
+                }
+            }
+            y+=58;
+            if(page==0){
+                Slider("鼠标灵敏度",x,y,w,ref sensitivity,.025f,.30f,(sensitivity*100).ToString("0.0"));
+                Slider("开镜灵敏度",x,y+68,w,ref adsMultiplier,.25f,1.2f,Percent(adsMultiplier));
+                Slider("主音量",x,y+136,w,ref volume,0,1,Percent(volume));
+                if(!testing)AudioListener.volume=volume;
+                Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,x,y+218,w);
+                Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,x,y+280,w);
+                Txt("对手设置在下一次开战时生效",x,y+342,w,24,15,Muted);
+            }else if(page==1){
+                int prev=preset, old=limit, hud=monitor;
+                Stepper("渲染质量",Presets[preset],ref preset,0,2,x,y+4,w);
+                string info=preset==0?"85% 分辨率     ·     2× MSAA     ·     近景阴影":
+                    preset==1?"原生分辨率     ·     4× MSAA     ·     标准阴影":
+                    "原生分辨率     ·     4× MSAA     ·     精细阴影";
+                Txt(info,x,y+65,w,26,15,Muted);
+                Stepper("帧率模式",Limits[limit],ref limit,0,Limits.Length-1,x,y+106,w);
+                Txt($"{Screen.width} × {Screen.height}      /      {Screen.currentResolution.refreshRateRatio.value:0} Hz      /      ALT + ENTER  全屏",x,y+169,w,23,15,Muted);
+                Stepper("性能统计    F3",monitor==0?"关闭":"开启",ref monitor,0,1,x,y+208,w);
+                if(prev!=preset)ApplyPreset();
+                if(old!=limit)SetPacing();
+                if(prev!=preset || old!=limit || hud!=monitor){ClearStats();Save();}
+                Txt("同步可减少撕裂。需要降低输入延迟时可选不限帧。",x,y+282,w,29,16,Paper);
+                Txt("性能统计显示帧率、帧时间和最近两秒的波动。",x,y+319,w,29,15,Muted);
+            }else{
+                Slider("垂直视野",x,y,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
+                Slider("开镜视野缩小",x,y+69,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
+                Slider("枪身晃动",x,y+138,w,ref weaponMotion,0,1,Percent(weaponMotion));
+                Slider("枪焰与受击亮度",x,y+207,w,ref flashLevel,0,1,Percent(flashLevel));
+                if(Button("极简动态","关闭缩放、晃动与枪焰",x,y+282,w,48)){
+                    zoomAmount=weaponMotion=flashLevel=0;
+                    Save();
+                }
+                ApplyComfort();
+                Txt("始终保持地平线稳定，冲刺时视野不变。",x,y+342,w,24,15,Muted);
+            }
+        }
+        static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
         void Menu(bool overlay)
         {
             float left=Mathf.Max(58,W*.067f), y=H*.5f-308;
@@ -167,21 +239,13 @@ namespace Skybreak
                     Txt("房间可容纳 8 人，满员时优先替换机器人。",left,y+269,w+120,34,17,Muted);
                     if(Button("连接房间","CONNECT",left,y+348,w,70,true)){Join();return;}
                 }
-                if(panel==Panel.Settings){
-                    Slider("鼠标灵敏度",left,y,w,ref sensitivity,.025f,.30f,(sensitivity*100).ToString("0.0"));
-                    Slider("垂直视野",left,y+84,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
-                    Slider("主音量",left,y+168,w,ref volume,0,1,Mathf.RoundToInt(volume*100)+"%");
-                    AudioListener.volume=volume;
-                    Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,left,y+263,w);
-                    Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,left,y+327,w);
-                    Txt("对手设置在下一次开战时生效",left,y+394,w,24,15,Muted);
-                }
+                if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
-                    string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏"};
-                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1    2    /    滚轮","TAB","ESC","ALT  +  ENTER"};
+                    string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
+                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1    2    /    滚轮","TAB","ESC","ALT  +  ENTER","F3"};
                     for(int i=0;i<names.Length;i++){
-                        Txt(names[i],left,y+48*i,w,48,18,Paper);
-                        Txt(binds[i],left,y+48*i,w,48,18,Acid,2,1);Box(left,y+48*i+46,w,1,A(Paper,.14f));
+                        Txt(names[i],left,y+45*i,w,45,18,Paper);
+                        Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));
                     }
                 }
                 if(Button("返回","BACK",left,y+433,w,56)){Save();panel=Panel.Main;}
@@ -189,7 +253,7 @@ namespace Skybreak
             if(!string.IsNullOrEmpty(notice)){
                 Box(left-4,H-110,545,44,A(Ink,.94f));Txt(notice,left+10,H-110,540,44,17,Rust,0,1);
             }
-            Txt("SKYBREAK     /     0.1.0",left,H-61,330,32,14,A(Paper,.7f),0,1);
+            Txt("SKYBREAK     /     "+Application.version,left,H-61,330,32,14,A(Paper,.7f),0,1);
             if(!overlay){
                 float x=W-373;
                 Box(x,H-153,300,97,A(Ink,.83f));Box(x,H-153,5,97,Acid);
@@ -200,7 +264,8 @@ namespace Skybreak
         }
         void OnGUI()
         {
-            if(view==null || actions==null)return;
+            if(view==null || actions==null || track!=null && track.noUI)return;
+            if(phase==Phase.Match && !pause && Event.current.type!=EventType.Repaint)return;
             EnsureUI();
             scale=Mathf.Min(Screen.width/1440f,Screen.height/900f);
             W=Screen.width/scale;H=Screen.height/scale;

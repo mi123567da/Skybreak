@@ -21,7 +21,7 @@ namespace Skybreak
             internal float peak;
             internal readonly int[] markers=new int[64];
             internal readonly Vector4[] spikes=new Vector4[64];
-            internal bool images, measuring;
+            internal bool images, measuring, noUI, noText;
             internal double last;
             internal string mode;
             internal float[] ms = new float[64000];
@@ -43,6 +43,7 @@ namespace Skybreak
             if(mode=="raw"){Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;}
             var pipe=UniversalRenderPipeline.asset;
             string change=Option("-isolate");
+            b.noUI=change=="hud";b.noText=change=="text";
             if(change=="ao"||change=="buffers"||change=="shadows"||change=="aa"){
                 foreach(var feat in pipe.rendererDataList[0].rendererFeatures)if(feat)feat.SetActive(false);
             }

@@ -18,18 +18,34 @@ namespace Skybreak
         // every plate be authored directly in the local coordinates of its bone.
         static Parts shared;
         Parts parts;
-        Transform visual, gun, flare, field;
+        Transform owner, visual, gun, flare, field;
         Transform[] joints;
         SkinnedMeshRenderer body;
+        MeshRenderer serialRenderer;
         MeshFilter weaponMesh, numberPlate;
         Mesh digits;
-        bool alive, shotgun, protectedSpawn, flashing;
-        int unit, lastFrame;
-        float pitch, speed, gait, phase, fired, struck, flinchSide;
-        Vector3 lastPosition, travel;
+        Material coating;
+        bool alive, shotgun, protectedSpawn, distant, muzzleLit, pending, fresh;
+        int unit, lastFrame, stretched;
+        float pitch, spinePitch, fired, struck, flinchSide, lastSolve, lastSample;
+        float gait, speedMps, phase, strideLength, lift, flightTime;
+        Vector3 lastPosition, travel, restBreech;
+        Quaternion bore;
+        Foot leftFoot, rightFoot;
+        static readonly Bounds SuitBounds = new Bounds(new Vector3(0f, 1.01f, .07f), new Vector3(1.45f, 2.22f, 1.72f));
 
+        // A stance anchor follows the moving body in Y only. Sliding and turning
+        // the controller must not drag the supporting sole along the ground.
+        struct Foot
+        {
+            public Vector3 contact, correction;
+            public Quaternion facing;
+            public bool planted;
+        }
+
+        float Tip => shotgun ? ShotgunTip : RifleTip;
         public Vector3 Muzzle => gun == null ? transform.position :
-            gun.TransformPoint(new Vector3(0f, 0f, shotgun ? ShotgunTip : RifleTip));
+            gun.TransformPoint(new Vector3(0f, 0f, Tip));
 
         public void Init(int id)
         {
@@ -38,7 +54,8 @@ namespace Skybreak
                 if (shared == null) shared = new Parts();
                 parts = shared;
                 ++parts.users;
-                visual = Child(transform, "Interceptor");
+                owner = transform;
+                visual = Child(owner, "Interceptor");
                 joints = new Transform[(int)Joint.Count];
                 for (int i = 0; i < joints.Length; ++i)
                     joints[i] = Child(visual, ((Joint)i).ToString());
@@ -48,27 +65,32 @@ namespace Skybreak
                 body.bones = joints;
                 body.rootBone = visual;
                 body.quality = SkinQuality.Bone1;
-                body.localBounds = new Bounds(new Vector3(0f, .99f, .10f), new Vector3(1.45f, 2.18f, 1.78f));
-                body.sharedMaterials = parts.paint;
+                body.skinnedMotionVectors = false;
+                body.updateWhenOffscreen = false;
+                body.localBounds = SuitBounds;
+                body.sharedMaterial = coating = parts.paint;
 
-                numberPlate = Attach(Child(joints[(int)Joint.Chest], "Serial"), null, parts.solid, false);
+                Transform serial = Child(joints[(int)Joint.Chest], "Serial");
+                numberPlate = Attach(serial, null, parts.paint, out serialRenderer);
                 gun = Child(visual, "Weapon");
-                weaponMesh = Attach(gun, parts.rifle, parts.paint, true);
+                weaponMesh = Attach(gun, parts.rifle, parts.paint, out _);
                 flare = Child(gun, "Ignition");
-                Attach(flare, parts.flash, parts.lights, false);
+                Attach(flare, parts.flash, parts.lights, out _);
                 field = Child(visual, "Spawn field");
-                Attach(field, parts.shield, parts.lights, false);
+                Attach(field, parts.shield, parts.lights, out _);
+                flare.gameObject.SetActive(false);
+                field.gameObject.SetActive(false);
             }
 
-            int serial = Mathf.Clamp(id, 1, 99);
-            if (unit != serial)
+            int serialId = Mathf.Clamp(id, 1, 99);
+            if (unit != serialId)
             {
-                unit = serial;
+                unit = serialId;
                 if (digits != null) Destroy(digits);
                 digits = Forge.Number(unit);
                 numberPlate.sharedMesh = digits;
             }
-            ResetMotion();
+            alive = false;
             Pose(0f, 0f, true, 0, false);
         }
 
@@ -79,17 +101,13 @@ namespace Skybreak
             return child.transform;
         }
 
-        static MeshFilter Attach(Transform t, Mesh mesh, Material[] materials, bool shadows)
+        static MeshFilter Attach(Transform t, Mesh mesh, Material material, out MeshRenderer renderer)
         {
             var filter = t.gameObject.AddComponent<MeshFilter>();
             filter.sharedMesh = mesh;
-            var renderer = t.gameObject.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = materials;
-            if (!shadows)
-            {
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
+            renderer = t.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
             return filter;
         }
 
@@ -104,19 +122,21 @@ namespace Skybreak
             }
         }
 
-        void ResetMotion()
+        void ResetMotion(Vector3 position)
         {
-            alive = true;
-            lastPosition = transform.position;
+            lastPosition = position;
             travel = Vector3.forward;
             phase = Mathf.Repeat(unit * .618034f, 1f);
-            gait = 0f;
+            leftFoot = rightFoot = default;
+            gait = speedMps = lift = flightTime = 0f;
+            strideLength = 1.15f;
+            spinePitch = pitch;
             flinchSide = (unit & 1) == 0 ? 1f : -1f;
             lastFrame = -1;
             fired = struck = -100f;
-            SetFlash(false);
-            visual.gameObject.SetActive(true);
-            flare.gameObject.SetActive(false);
+            fresh = true;
+            pending = false;
+            LightMuzzle(false);
         }
 
         /// <summary>Call after moving the owner. Pitch is positive down, speed is normalized.</summary>
@@ -125,146 +145,251 @@ namespace Skybreak
             if (visual == null) Init(1);
             if (!alive)
             {
-                if (this.alive) visual.gameObject.SetActive(false);
+                if (this.alive)
+                {
+                    LightMuzzle(false);
+                    pending = false;
+                    visual.gameObject.SetActive(false);
+                }
                 this.alive = false;
                 return;
             }
-            if (!this.alive) ResetMotion();
+
+            float now = Time.time;
+            int frame = Time.frameCount;
+            Vector3 position = owner.position;
+            Vector3 delta = position - lastPosition;
             this.pitch = Mathf.Clamp(pitch, -90f, 90f);
-            this.speed = Mathf.Clamp01(speed);
-            if (shotgun != (weapon == 1))
+            if (!this.alive || (shield && !protectedSpawn) || delta.sqrMagnitude > 1.44f || now-lastSample > .25f)
             {
-                shotgun = weapon == 1;
-                weaponMesh.sharedMesh = shotgun ? parts.shotgun : parts.rifle;
-                fired = -100f;
+                ResetMotion(position);
+                delta = Vector3.zero;
             }
-            protectedSpawn = shield;
-            Animate();
+            if (!this.alive)
+            {
+                visual.gameObject.SetActive(true);
+                this.alive = true;
+            }
+            if (protectedSpawn != shield)
+            {
+                protectedSpawn = shield;
+                field.gameObject.SetActive(shield);
+            }
+
+            bool far = parts.UseDistanceMesh(position, frame, distant);
+            bool changed = shotgun != (weapon == 1);
+            if (far != distant || changed)
+            {
+                if (far != distant)
+                {
+                    distant = far;
+                    body.sharedMesh = far ? parts.farSuit : parts.suit;
+                    body.localBounds = SuitBounds;
+                    serialRenderer.enabled = !far;
+                }
+                shotgun = weapon == 1;
+                weaponMesh.sharedMesh = shotgun ? (far ? parts.farShotgun : parts.shotgun)
+                                                : (far ? parts.farRifle : parts.rifle);
+                if (changed) { fired = -100f; LightMuzzle(false); }
+                fresh = true;
+            }
+            Quaternion rotation = owner.rotation;
+            if (frame != lastFrame)
+            {
+                float dt = Mathf.Clamp(Time.deltaTime, .0001f, .055f);
+                Advance(delta, Mathf.Clamp01(speed), dt, rotation);
+                lastSample = now;
+                lastPosition = position;
+                lastFrame = frame;
+            }
+            Animate(now, position, rotation);
         }
 
+        // Relay can request Muzzle before presenting this frame's Pose. Update the
+        // barrel immediately, then solve both hands once in the presentation pass.
         public void Fire()
         {
             if (!alive) return;
             fired = Time.time;
-            Animate();
+            pending = true;
+            LightMuzzle(true);
+            flare.SetLocalPositionAndRotation(new Vector3(0f, 0f, Tip),
+                Quaternion.Euler(0f, 0f, Mathf.Repeat(fired, 1f) * 360f));
+            SetWeapon(0f);
         }
 
         public void Hit()
         {
             if (!alive) return;
-            struck = Time.time;
+            float now = Time.time;
+            if (now - struck < .085f) return;
+            struck = now;
             flinchSide = -flinchSide;
-            Animate();
+            pending = true;
         }
 
-        // Keep short pulses and the idle cycle alive between network pose samples.
+        // No locomotion between presentation samples (including local pause).
         void LateUpdate()
         {
-            if (alive && lastFrame != Time.frameCount) Animate();
+            if (alive && pending && lastFrame != Time.frameCount)
+                Animate(Time.time, owner.position, owner.rotation);
         }
 
-        void SetFlash(bool enabled)
+        void LightMuzzle(bool on)
         {
-            if (flashing == enabled) return;
-            flashing = enabled;
-            body.sharedMaterials = enabled ? parts.hit : parts.paint;
+            if (on == muzzleLit) return;
+            muzzleLit = on;
+            flare.gameObject.SetActive(on);
         }
 
-        void Animate()
+        Vector3 SetWeapon(float age)
         {
-            int frame = Time.frameCount;
-            if (lastFrame != frame)
+            float kick = Mathf.Clamp01(1f - age / (shotgun ? .185f : .104f));
+            Vector3 breech = restBreech - bore * new Vector3(0f, 0f, (shotgun ? .045f : .023f) * kick * kick);
+            gun.SetLocalPositionAndRotation(breech, bore);
+            if (muzzleLit)
             {
-                lastFrame = frame;
-                float dt = Mathf.Min(Time.deltaTime, .08f);
-                gait = Mathf.Lerp(gait, speed, 1f - Mathf.Exp(-13f * dt));
-                phase = Mathf.Repeat(phase + dt * gait * (2.9f - .92f * gait), 1f);
-                Vector3 world = transform.position;
-                Vector3 v = transform.InverseTransformDirection(world - lastPosition);
-                v.y = 0f;
-                if (speed > .03f && v.sqrMagnitude > .000001f && v.sqrMagnitude < 2.25f)
-                    travel = Vector3.Lerp(travel, v.normalized, 1f - Mathf.Exp(-17f * dt));
-                else if (gait < .02f) travel = Vector3.forward;
-                lastPosition = world;
+                float life = 1f - age / (shotgun ? .054f : .038f);
+                if (life <= 0f) LightMuzzle(false);
+                else flare.localScale = Vector3.one * ((shotgun ? .85f : .63f) * Mathf.Sqrt(life));
+            }
+            return breech;
+        }
+
+        void Advance(Vector3 delta, float hint, float dt, Quaternion rotation)
+        {
+            float vertical = delta.y / dt;
+            delta.y = 0f;
+            float distance = delta.magnitude;
+            float measured = Mathf.Min(distance / dt, 10f);
+
+            // Use actual displacement for phase. Input speed alone keeps running
+            // into walls and produces a different stride at each network cadence.
+            float proxy = Mathf.Min(hint * 8.5f, measured + 1f);
+            float target = measured < .065f ? 0f : Mathf.Lerp(measured, proxy, .18f);
+            float blend = 1f - Mathf.Exp(-(target < speedMps ? 19f : 14f) * dt);
+            speedMps = Mathf.Lerp(speedMps, target, blend);
+            gait = Mathf.Clamp01(speedMps / 4.7f);
+            strideLength = 1.15f + 1.84f * Mathf.Clamp01(speedMps / 8.5f);
+            if (measured >= .065f)
+            {
+                Vector3 direction = Quaternion.Inverse(rotation) * (delta / distance);
+                if (speedMps < .35f || fresh) travel = direction;
+                else travel = Vector3.Lerp(travel, direction, 1f - Mathf.Exp(-23f * dt));
+                phase = Mathf.Repeat(phase + Mathf.Min(distance / strideLength, .19f), 1f);
             }
 
-            float now = Time.time;
+            // Short vertical bursts are steps. Sustained lift or a drop folds
+            // the legs and releases both anchors until the body settles.
+            if (Mathf.Abs(vertical) > 2.7f) flightTime += dt;
+            else if (Mathf.Abs(vertical) < .5f) flightTime = 0f;
+            float air = flightTime > .052f ? 1f : 0f;
+            lift = Mathf.Lerp(lift, air, 1f - Mathf.Exp(-18f * dt));
+            spinePitch = Mathf.Lerp(spinePitch, pitch, 1f - Mathf.Exp(-24f * dt));
+        }
+
+        void Animate(float now, Vector3 position, Quaternion rotation)
+        {
             float shotAge = now - fired, hitAge = now - struck;
-            float recoil = Mathf.Exp(-(shotgun ? 12f : 21f) * shotAge);
-            float stun = Mathf.Exp(-11f * hitAge);
-            float twist = stun * flinchSide * Mathf.Cos(hitAge * 22f);
-            SetFlash(hitAge < .068f);
-            float wave = Mathf.Sin(phase * Cycle) * gait;
-            float bob = gait * (.024f * Mathf.Cos((phase + .05f) * Cycle * 2f) - .076f);
-            float breath = .004f * (Mathf.Sin(now * 2.8f + unit) - 1f) * (1f - gait);
-            Vector3 hip = new Vector3(.03f * wave, .942f + bob - .027f * stun, 0f);
-            Quaternion belt = Quaternion.Euler(0f, 8f * wave, 3f * wave);
-            Place(Joint.Hips, hip, belt);
-            Leg(false, hip, belt, phase);
-            Leg(true, hip, belt, Mathf.Repeat(phase + .5f, 1f));
+            bool settling = pending;
+            pending = shotAge < .19f || hitAge < .28f;
+            Material paint = protectedSpawn ? parts.guard : hitAge < .075f ? parts.hit : parts.paint;
+            if (coating != paint) body.sharedMaterial = coating = paint;
 
-            Vector3 waist = hip + new Vector3(.025f * twist, .108f + breath, 0f);
-            Quaternion chest = Quaternion.Euler(4f + 7f * gait + pitch * .16f - 12f * stun - 3f * recoil,
-                                                14f - 4f * wave + 9f * twist, -2f * wave - 6f * twist);
-            Place(Joint.Chest, waist, chest);
-            Vector3 crown = waist + chest * new Vector3(-.01f, .489f, .009f);
-            // Stabilise the visor while the chest rises and falls at rest.
-            Vector3 head = crown + new Vector3(.022f, .12282f - breath, .034f);
-            Place(Joint.Helmet, head, Quaternion.Euler(.73f * pitch - 14f * stun, 6f * twist, -8f * twist));
+            // Always update the muzzle. Sleep only the articulated mesh when out
+            // of view, and stagger hidden actors' catch-up poses across frames.
+            bool idle = gait < .001f && lift < .001f && Mathf.Abs(spinePitch-pitch) < .01f;
+            bool solve = fresh || settling || (body.isVisible ? !idle || now-lastSolve >= .04f :
+                         ((Time.frameCount + unit) & 7) == 0);
+            float react = Mathf.Clamp01(1f - hitAge / .27f);
+            float stun = react * react;
+            float twist = stun * flinchSide * Mathf.Cos(hitAge * 17f);
+            float wave = Mathf.Sin(phase * Cycle) * gait * (1f - lift);
+            float bob = gait * (.015f * Mathf.Cos((phase + .065f) * Cycle * 2f) - .057f) - .036f * lift;
+            float breath = .003f * (Mathf.Sin(now * 2.35f + unit) - 1f) * (1f - gait);
+            Vector3 hip = new Vector3(.021f * wave, .942f + bob, 0f);
+            Vector3 waist = hip + new Vector3(.009f * twist, .108f + breath - .01f * stun, 0f);
+            Quaternion chest = Quaternion.Euler(4f + 5f * gait + spinePitch * .135f - 4.8f * stun,
+                                                14f - 3f * wave + 4f * twist, -1.35f * wave - 4f * twist);
 
-            // Aim is independent of walk, breathing and flinch. Kick moves the
-            // weapon on the bore axis, so the barrel still follows the supplied pitch.
-            Quaternion aim = Quaternion.Euler(pitch, 0f, 0f);
+            // The barrel follows the supplied pitch exactly. Only the spine and
+            // helmet lag slightly, keeping the sightline stable under corrections.
+            bore = Quaternion.Euler(pitch, 0f, 0f);
             Vector3 right = waist + chest * new Vector3(.216f, .375f, 0f);
-            Vector3 left = waist + chest * new Vector3(-.216f, .375f, 0f);
             float up = Mathf.SmoothStep(0f, 1f, (-pitch - 22f) / 60f);
             float down = Mathf.SmoothStep(0f, 1f, (pitch - 16f) / 72f);
-            // Bring the stock forward and inboard for steep drops, clear of the leading knee.
-            Vector3 breech = right + new Vector3(-.074f + up * .045f - down * .108f,
+            restBreech = right + new Vector3(-.074f + up * .045f - down * .108f,
                 .015f - up * .082f + .055f * down, .068f + up * .205f + down * .396f);
-            breech -= aim * new Vector3(0f, 0f, (shotgun ? .061f : .034f) * recoil);
-            gun.SetLocalPositionAndRotation(breech, aim);
-            Sleeve(true, right, breech + aim * new Vector3(.014f, -.088f, .184f));
-            Sleeve(false, left, breech + aim * new Vector3(-.036f, -.062f, shotgun ? .385f : .426f));
+            Vector3 breech = SetWeapon(shotAge);
+            if (!solve) return;
 
-            float life = 1f - shotAge / (shotgun ? .083f : .061f);
-            if (flare.gameObject.activeSelf != (life > 0f)) flare.gameObject.SetActive(life > 0f);
-            if (life > 0f)
-            {
-                flare.SetLocalPositionAndRotation(new Vector3(0f, 0f, shotgun ? ShotgunTip : RifleTip),
-                    Quaternion.Euler(0f, 0f, fired * 1703f));
-                flare.localScale = Vector3.one * ((shotgun ? 1.45f : 1f) * Mathf.Sqrt(life));
-            }
-            if (field.gameObject.activeSelf != protectedSpawn) field.gameObject.SetActive(protectedSpawn);
-            if (protectedSpawn)
-            {
-                field.SetLocalPositionAndRotation(new Vector3(0f, .94f + .037f * Mathf.Sin(now * 5f), 0f),
-                    Quaternion.Euler(0f, now * 66f + unit * 17f, 0f));
-            }
+            fresh = false;
+            lastSolve = now;
+            Quaternion belt = Quaternion.Euler(0f, 6f * wave, 2f * wave);
+            Place(Joint.Hips, hip, belt);
+            Leg(ref leftFoot, false, hip, belt, phase, position, rotation);
+            Leg(ref rightFoot, true, hip, belt, Mathf.Repeat(phase + .5f, 1f), position, rotation);
+
+            Place(Joint.Chest, waist, chest);
+            Vector3 crown = waist + chest * new Vector3(-.01f, .489f, .009f);
+            Vector3 head = crown + new Vector3(.022f, .12282f - breath, .034f);
+            Place(Joint.Helmet, head, Quaternion.Euler(.73f * spinePitch - 6f * stun, 4f * twist, -4f * twist));
+
+            Vector3 left = waist + chest * new Vector3(-.216f, .375f, 0f);
+            Sleeve(true, right, breech + bore * new Vector3(.014f, -.088f, .184f));
+            Sleeve(false, left, breech + bore * new Vector3(-.036f, -.062f, shotgun ? .385f : .426f));
         }
 
         void Place(Joint joint, Vector3 p, Quaternion q) => joints[(int)joint].SetLocalPositionAndRotation(p, q);
 
-        void Leg(bool right, Vector3 hip, Quaternion belt, float t)
+        void Leg(ref Foot anchor, bool right, Vector3 hip, Quaternion belt, float t,
+                 Vector3 position, Quaternion rotation)
         {
             float side = right ? 1f : -1f;
             Vector3 start = hip + belt * new Vector3(.101f * side, 0f, 0f);
-            // Constant velocity during stance. The trailing foot folds under
-            // the thigh, rolls over the toe, then sets the heel down first.
-            float swing = Mathf.Clamp01((t - .4f) / .6f);
-            float stride = t <= .4f ? 1f - 5f * t : -Mathf.Cos(Mathf.PI * swing);
-            float lift = Mathf.Sin(Mathf.PI * swing) * gait;
-            float roll = lift * (14f + 35f * Mathf.Cos(Mathf.PI * swing));
-            Vector3 foot = new Vector3(side * (.163f - .036f * gait), .088f + lift * (.212f - .067f * stride),
-                -side * .109f * (1f - gait));
-            float sidestep = Mathf.Abs(travel.x) * gait;
-            foot.x += .054f * side * sidestep;
-            foot.z -= side * .083f * sidestep;
-            foot += new Vector3(.141f * travel.x, 0f, .32f * travel.z) * (stride * gait);
-            Vector3 pole = new Vector3(.18f * side, 0f, 1f);
+            float lateral = Mathf.Abs(travel.x);
+            float reach = Mathf.Min(.36f, .078f + .069f * speedMps) * (1f - .52f * lateral);
+            float contact = Mathf.Clamp(2f * reach / strideLength, .125f, .52f);
+            float swing = Mathf.Clamp01((t - contact) / (1f - contact));
+            float stride = t <= contact ? 1f - 2f * t / contact : -Mathf.Cos(Mathf.PI * swing);
+            float step = Mathf.Sin(Mathf.PI * swing) * gait * (1f - lift);
+            float roll = step * (11f + 29f * Mathf.Cos(Mathf.PI * swing)) + lift * (11f + side * 4f);
+            Vector3 foot = new Vector3(side * (.161f - .036f * gait + .073f * lateral * gait),
+                .088f + step * (.193f - .056f * stride) + lift * (.105f + side * .045f),
+                -side * (.109f * (1f - gait) + .083f * lateral * gait + .09f * lift));
+            float drive = Mathf.Clamp01(speedMps / 1.65f) * (1f - lift);
+            foot += travel * (stride * reach * drive);
+            Quaternion facing = Quaternion.Euler(roll, side * 8f, 0f);
+
+            // Preserve the anchor through toe-off. Snapshot timing can move
+            // the computed phase past contact before the sole actually lifts.
+            bool touching = t <= contact || (anchor.planted && swing < .10f && foot.y < .093f);
+            bool support = touching && drive > .42f && lift < .025f;
+            if (support && !anchor.planted)
+            {
+                anchor.contact = position + rotation * foot;
+                anchor.facing = rotation * facing;
+            }
+            if (support)
+            {
+                Quaternion inverse = Quaternion.Inverse(rotation);
+                Vector3 offset = inverse * (anchor.contact - position) - foot;
+                offset.y = 0f;
+                // Break contact on a hard reversal or an abrupt yaw correction.
+                if (offset.sqrMagnitude < .0081f && Mathf.Abs(Quaternion.Dot(rotation * facing, anchor.facing)) > .966f)
+                {
+                    anchor.correction = offset;
+                    facing = inverse * anchor.facing;
+                }
+                else support = false;
+            }
+            if (!support)
+                anchor.correction = Vector3.Lerp(anchor.correction, Vector3.zero, 1f - Mathf.Exp(-28f * Time.deltaTime));
+            anchor.planted = support;
+            foot += anchor.correction;
             Joint top = right ? Joint.RThigh : Joint.LThigh;
-            Bend(top, start, foot, pole, Thigh, Shin, true);
-            Place(right ? Joint.RFoot : Joint.LFoot, foot, Quaternion.Euler(roll, side * 9f, 0f));
+            Bend(top, start, foot, new Vector3(.18f * side, 0f, 1f), Thigh, Shin, true);
+            Place(right ? Joint.RFoot : Joint.LFoot, foot, facing);
         }
 
         void Sleeve(bool right, Vector3 start, Vector3 palm)
@@ -288,17 +413,23 @@ namespace Skybreak
             b *= scale;
             float along = (length * length + a * a - b * b) / (2f * length);
             Vector3 mid = start + axis * along + guide * Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
-            Vector3 lateral = Vector3.Cross(guide, axis).normalized;
+            Vector3 lateral = Vector3.Cross(guide, axis);
             if (!leg) lateral = -lateral;
-            Link(joints[(int)first], start, mid, lateral, scale);
-            Link(joints[(int)first + 1], mid, end, lateral, scale);
+            Transform upper = joints[(int)first], lower = joints[(int)first + 1];
+            Link(upper, start, mid, lateral);
+            Link(lower, mid, end, lateral);
+            int bit = 1 << (int)first;
+            if (scale > 1f || (stretched & bit) != 0)
+            {
+                upper.localScale = lower.localScale = new Vector3(1f, scale, 1f);
+                stretched = scale > 1f ? stretched | bit : stretched & ~bit;
+            }
         }
 
-        static void Link(Transform bone, Vector3 from, Vector3 to, Vector3 lateral, float scale)
+        static void Link(Transform bone, Vector3 from, Vector3 to, Vector3 lateral)
         {
             Vector3 up = from - to;
             bone.SetLocalPositionAndRotation(from, Quaternion.LookRotation(Vector3.Cross(lateral, up), up));
-            bone.localScale = new Vector3(1f, scale, 1f);
         }
 
         enum Ink
@@ -310,67 +441,114 @@ namespace Skybreak
         sealed class Parts
         {
             internal int users;
-            internal readonly Mesh suit, rifle, shotgun, flash, shield;
-            internal readonly Material[] paint, solid, lights, hit;
-            readonly Texture2D palette;
+            internal readonly Mesh suit, farSuit, rifle, farRifle, shotgun, farShotgun, flash, shield;
+            internal readonly Material paint, guard, lights, hit;
+            readonly Texture2D palette, contact, protection;
+            int viewFrame = -1;
+            Vector3 eye;
+            float lodScale;
+
+            // One camera lookup per presentation frame for the whole team.
+            internal bool UseDistanceMesh(Vector3 position, int frame, bool distant)
+            {
+                if (frame != viewFrame)
+                {
+                    viewFrame = frame;
+                    Camera view = Camera.main;
+                    lodScale = 0f;
+                    if (view != null)
+                    {
+                        eye = view.transform.position;
+                        float relativeFov = Mathf.Clamp(view.fieldOfView / 68f, .55f, 1.35f);
+                        lodScale = relativeFov * relativeFov;
+                    }
+                }
+                return (position - eye).sqrMagnitude * lodScale > (distant ? 144f : 225f);
+            }
 
             internal Parts()
             {
+                // SDR albedos. Red oxide shoulders and a smoked copper visor keep
+                // faction and facing readable without a permanent luminous outline.
                 int[] rgb =
                 {
-                    0x0c1320, 0x192536, 0x233950, 0x38536b, 0x57738a, 0x94b3c1,
-                    0xf4ebd9, 0x76192c, 0xdb2934, 0xff551d, 0xc9904c,
-                    0xff1837, 0xff491b, 0xffae31, 0xfff6cc, 0x00c7bf, 0x65fff0, 0xc8ffff
+                    0x131920, 0x212932, 0x2e3e4b, 0x485967, 0x62737b, 0x9aa6a5,
+                    0xd7cfb8, 0x602d2d, 0xae3732, 0xcc642d, 0xad8554,
+                    0xe34736, 0xd45a23, 0xee9742, 0xf1c98a, 0x42877e, 0x74bcac, 0x95c6bd
                 };
-                var pixels = new Color32[32];
-                for (int i = 0; i < rgb.Length; ++i)
-                    pixels[i] = new Color32((byte)(rgb[i] >> 16), (byte)(rgb[i] >> 8), (byte)rgb[i], 255);
-                palette = new Texture2D(32, 1, TextureFormat.RGBA32, false, false)
-                {
-                    name = "Relay / Enamels", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
-                };
-                palette.SetPixels32(pixels);
-                palette.Apply(false, true);
-
-                var alloy = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Relay / Alloy" };
-                alloy.SetTexture("_BaseMap", palette);
-                alloy.SetFloat("_Metallic", .26f);
-                alloy.SetFloat("_Smoothness", .39f);
-                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
-                var light = new Material(unlit) { name = "Relay / Diodes" };
-                light.SetTexture("_BaseMap", palette);
-                light.SetColor("_BaseColor", new Color(1.48f, 1.48f, 1.48f, 1f));
-                var pulse = new Material(unlit) { name = "Relay / Contact" };
-                pulse.SetColor("_BaseColor", new Color(1.45f, .59f, .31f, 1f));
-                paint = new[] { alloy, light };
-                solid = new[] { alloy };
-                lights = new[] { light };
-                hit = new[] { pulse, light };
-                suit = Forge.Armour();
-                rifle = Forge.Weapon(false);
-                shotgun = Forge.Weapon(true);
+                palette = Swatches("Enamels", rgb);
+                // Only local inserts change on impact. Most of the body keeps
+                // its original lighting, texture, depth and shadow silhouette.
+                rgb[(int)Ink.Red] = 0xca5336;
+                rgb[(int)Ink.Signal] = 0xf2995e;
+                rgb[(int)Ink.Teal] = 0xc18853;
+                rgb[(int)Ink.Mint] = 0xe2b983;
+                contact = Swatches("Heat", rgb);
+                rgb[(int)Ink.Red] = 0x376d71;
+                rgb[(int)Ink.Signal] = 0x85c6bd;
+                rgb[(int)Ink.Teal] = 0x548f93;
+                rgb[(int)Ink.Mint] = 0xa1cbc1;
+                protection = Swatches("Insulation", rgb);
+                var lit = Shader.Find("Universal Render Pipeline/Lit");
+                paint = Enamel(lit, palette);
+                hit = Enamel(lit, contact);
+                guard = Enamel(lit, protection);
+                lights = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Relay / Port" };
+                lights.SetTexture("_BaseMap", palette);
+                suit = Forge.Armour(false);
+                farSuit = Forge.Armour(true);
+                rifle = Forge.Weapon(false, false);
+                farRifle = Forge.Weapon(false, true);
+                shotgun = Forge.Weapon(true, false);
+                farShotgun = Forge.Weapon(true, true);
                 flash = Forge.Ignition();
                 shield = Forge.Shield();
             }
 
+            static Material Enamel(Shader shader, Texture2D texture)
+            {
+                var material = new Material(shader) { name = texture.name };
+                material.SetTexture("_BaseMap", texture);
+                material.SetFloat("_Metallic", .17f);
+                material.SetFloat("_Smoothness", .255f);
+                return material;
+            }
+
+            static Texture2D Swatches(string label, int[] rgb)
+            {
+                var pixels = new Color32[32];
+                for (int i = 0; i < rgb.Length; ++i)
+                    pixels[i] = new Color32((byte)(rgb[i] >> 16), (byte)(rgb[i] >> 8), (byte)rgb[i], 255);
+                var texture = new Texture2D(32, 1, TextureFormat.RGBA32, false, false)
+                {
+                    name = "Relay / " + label, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+                };
+                texture.SetPixels32(pixels);
+                texture.Apply(false, true);
+                return texture;
+            }
+
             internal void Release()
             {
-                Destroy(suit); Destroy(rifle); Destroy(shotgun); Destroy(flash); Destroy(shield);
-                Destroy(paint[0]); Destroy(paint[1]); Destroy(hit[0]); Destroy(palette);
+                Destroy(suit); Destroy(farSuit); Destroy(rifle); Destroy(farRifle);
+                Destroy(shotgun); Destroy(farShotgun); Destroy(flash); Destroy(shield);
+                Destroy(paint); Destroy(hit); Destroy(guard); Destroy(lights);
+                Destroy(palette); Destroy(contact); Destroy(protection);
             }
         }
 
-        // One build pass per asset, with flat normals, colour samples at texel centres
-        // and a separate unlit submesh for identification marks and optical elements.
+        // One opaque submesh per piece. All faces sample the centres of palette texels.
         sealed class Forge
         {
+            readonly bool distant;
             readonly List<Vector3> vertices = new List<Vector3>();
             readonly List<Vector3> normals = new List<Vector3>();
             readonly List<Vector2> uv = new List<Vector2>();
             readonly List<int> panels = new List<int>();
-            readonly List<int> lamps = new List<int>();
             readonly List<BoneWeight> skin = new List<BoneWeight>();
             Joint bone = Joint.Count;
+
+            Forge(bool distant = false) { this.distant = distant; }
 
             Mesh Finish(string name)
             {
@@ -378,18 +556,16 @@ namespace Skybreak
                 m.SetVertices(vertices);
                 m.SetNormals(normals);
                 m.SetUVs(0, uv);
-                bool split = panels.Count > 0 && lamps.Count > 0;
-                m.subMeshCount = split ? 2 : 1;
-                m.SetTriangles(panels.Count > 0 ? panels : lamps, 0);
-                if (split) m.SetTriangles(lamps, 1);
+                m.SetTriangles(panels, 0);
                 if (skin.Count != 0)
                 {
                     var bind = new Matrix4x4[(int)Joint.Count];
                     for (int i = 0; i < bind.Length; ++i) bind[i] = Matrix4x4.identity;
                     m.bindposes = bind;
                     m.boneWeights = skin.ToArray();
+                    m.bounds = SuitBounds;
                 }
-                m.RecalculateBounds();
+                else m.UploadMeshData(true);
                 return m;
             }
 
@@ -405,7 +581,7 @@ namespace Skybreak
             void Face(Ink k, Vector3 a, Vector3 b, Vector3 c, Vector3? d = null)
             {
                 int i = vertices.Count;
-                var indices = k < Ink.Signal ? panels : lamps;
+                var indices = panels;
                 Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
                 Vertex(a, normal, k); Vertex(b, normal, k); Vertex(c, normal, k);
                 indices.Add(i); indices.Add(i + 1); indices.Add(i + 2);
@@ -417,6 +593,8 @@ namespace Skybreak
             void Box(Ink k, float x, float y, float z, float w, float h, float d,
                      float pitch = 0f, float yaw = 0f, float roll = 0f)
             {
+                if (distant && k != Ink.Signal && k != Ink.Ivory && k != Ink.Red && w*h + h*d + w*d < .0095f)
+                    return;
                 Block(k, new Vector3(x, y, z), new Vector3(w, h, d), Quaternion.Euler(pitch, yaw, roll));
             }
 
@@ -451,8 +629,25 @@ namespace Skybreak
             void Plate(Ink k, float x, float y, float z, float w, float h, float d,
                        float pitch = 0f, float yaw = 0f, float roll = 0f)
             {
+                if (distant)
+                {
+                    if (w*h + h*d + w*d > .011f)
+                        Block(k, new Vector3(x,y,z), new Vector3(w,h,d), Quaternion.Euler(pitch,yaw,roll));
+                    return;
+                }
+                if (Mathf.Min(w,d) <= .046f || h < .038f)
+                {
+                    Block(k, new Vector3(x,y,z), new Vector3(w,h,d), Quaternion.Euler(pitch,yaw,roll));
+                    return;
+                }
                 float b = Mathf.Min(h * .23f, Mathf.Min(w, d) * .095f);
                 float a = h * .5f;
+                if (b < .009f || h < .08f)
+                {
+                    Loft(k, new Vector3(x,y,z), Quaternion.Euler(pitch,yaw,roll),
+                        new[] { new Slice(-a,w,d), new Slice(a,w,d) });
+                    return;
+                }
                 Loft(k, new Vector3(x, y, z), Quaternion.Euler(pitch, yaw, roll), new[]
                 {
                     new Slice(-a, w - b, d - b), new Slice(b - a, w, d),
@@ -460,10 +655,24 @@ namespace Skybreak
                 });
             }
 
+            // Share the planar cap vertices without smoothing the bevels.
+            readonly Vector3[] ringA = new Vector3[12], ringB = new Vector3[12];
+            void Cap(Ink ink, Vector3[] rim, int count, Vector3 normal, bool reverse)
+            {
+                int start = vertices.Count;
+                for (int j = 0; j < count; ++j) Vertex(rim[j], normal, ink);
+                for (int j = 1; j < count - 1; ++j)
+                {
+                    panels.Add(start);
+                    panels.Add(start + (reverse ? j+1 : j));
+                    panels.Add(start + (reverse ? j : j+1));
+                }
+            }
+
             void Loft(Ink k, Vector3 p, Quaternion q, Slice[] cuts)
             {
-                var a = new Vector3[8];
-                var b = new Vector3[8];
+                var a = ringA;
+                var b = ringB;
                 for (int i = 0; i < cuts.Length; ++i)
                 {
                     Slice s = cuts[i];
@@ -475,12 +684,8 @@ namespace Skybreak
                         else z *= .64f;
                         b[j] = p + q * new Vector3(x + s.x, s.y, z + s.z);
                     }
-                    if (i == 0 || i == cuts.Length - 1)
-                    {
-                        for (int j = 1; j < 7; ++j)
-                            if (i == 0) Face(k, b[0], b[j], b[j+1]);
-                            else Face(k, b[0], b[j+1], b[j]);
-                    }
+                    if (i == 0) Cap(k, b, 8, q * -Vector3.up, false);
+                    if (i == cuts.Length - 1) Cap(k, b, 8, q * Vector3.up, true);
                     if (i > 0)
                         for (int j = 0; j < 8; ++j)
                         {
@@ -497,28 +702,37 @@ namespace Skybreak
                 Vector3 p = new Vector3(x,y,z);
                 Quaternion q = Quaternion.Euler(pitch, yaw, 0f);
                 Vector3 f = q * Vector3.forward * (length * .5f);
-                Vector3 a = p + q * new Vector3(radius, 0f, 0f);
-                for (int i = 1; i <= count; ++i)
+                if (distant)
+                {
+                    if (radius < .036f) return;
+                    count = 6;
+                }
+                for (int i = 0; i < count; ++i)
                 {
                     float t = Cycle * i / count;
-                    Vector3 b = p + q * new Vector3(radius * Mathf.Cos(t), radius * Mathf.Sin(t), 0f);
-                    Face(k, a-f, b-f, b+f, a+f);
-                    Face(k, p+f, a+f, b+f);
-                    Face(k, p-f, b-f, a-f);
-                    a = b;
+                    Vector3 centre = p + q * new Vector3(radius * Mathf.Cos(t), radius * Mathf.Sin(t), 0f);
+                    ringA[i] = centre - f;
+                    ringB[i] = centre + f;
                 }
+                for (int i = 0; i < count; ++i)
+                {
+                    int j = (i+1) % count;
+                    Face(k, ringA[i], ringA[j], ringB[j], ringB[i]);
+                }
+                Cap(k, ringA, count, q * -Vector3.forward, true);
+                Cap(k, ringB, count, q * Vector3.forward, false);
             }
 
-            internal static Mesh Armour()
+            internal static Mesh Armour(bool distant)
             {
-                var f = new Forge();
+                var f = new Forge(distant);
                 f.Belt();
                 f.Torso();
                 f.Reactor();
                 f.Helmet();
                 f.Limbs(-1);
                 f.Limbs(1);
-                return f.Finish("Interceptor");
+                return f.Finish(distant ? "Interceptor LOD" : "Interceptor");
             }
 
             void Belt()
@@ -600,6 +814,14 @@ namespace Skybreak
                     Box(Ink.Ivory, s*.167f,.316f,-.135f, .074f,.06f,.169f);
                 }
                 const float cy = .278f;
+                if (distant)
+                {
+                    Tube(Ink.Black, 0f,cy,-.23f, .127f,.069f);
+                    Tube(Ink.Teal, 0f,cy,-.267f, .1f,.021f);
+                    Tube(Ink.Blue, 0f,cy,-.282f, .073f,.019f);
+                    Tube(Ink.Mint, 0f,cy,-.296f, .039f,.016f);
+                    return;
+                }
                 Tube(Ink.Black, 0f,cy,-.225f, .134f,.063f, 12);
                 Tube(Ink.Edge, 0f,cy,-.255f, .121f,.026f, 12);
                 Tube(Ink.Teal, 0f,cy,-.268f, .103f,.014f, 12);
@@ -683,9 +905,16 @@ namespace Skybreak
                     Vector3 m = Vector3.Lerp(a,d,.47f), n = Vector3.Lerp(b,c,.47f);
                     Vector3 u = Vector3.Lerp(a,d,.72f), v = Vector3.Lerp(b,c,.72f);
                     Vector3 o = Vector3.Lerp(a,d,.827f), p = Vector3.Lerp(b,c,.827f);
+                    if (distant)
+                    {
+                        Face(Ink.Oxblood, a,b,n,m);
+                        Face(Ink.Fire, m,n,p,o);
+                        Face(Ink.Black, o,p,c,d);
+                        continue;
+                    }
                     Face(Ink.Black,a,b,r,l);
-                    Face(i == 0 || i == 5 ? Ink.Oxblood : Ink.Red,l,r,n,m);
-                    Face(i == 0 || i == 5 ? Ink.Signal : Ink.Fire,m,n,v,u);
+                    Face(i == 0 || i == 5 ? Ink.Black : Ink.Oxblood,l,r,n,m);
+                    Face(i == 0 || i == 5 ? Ink.Red : Ink.Fire,m,n,v,u);
                     Face(i == 2 ? Ink.White : Ink.Amber,u,v,p,o);
                     Face(Ink.Black,o,p,c,d);
                     Vector3 back = new Vector3(0f,0f,-.056f);
@@ -698,6 +927,11 @@ namespace Skybreak
             {
                 float s = side;
                 bool right = side > 0;
+                if (distant)
+                {
+                    DistantLimbs(right, s);
+                    return;
+                }
                 bone = right ? Joint.RThigh : Joint.LThigh;
                 Shell(Ink.Rubber, 0f,0f,0f, new Slice(-Thigh,.131f,.138f),
                     new Slice(-.159f,.176f,.199f), new Slice(.018f,.16f,.174f));
@@ -762,9 +996,68 @@ namespace Skybreak
                 Plate(Ink.Orange, 0f,-.202f,0f, .124f,.021f,.131f);
             }
 
-            internal static Mesh Weapon(bool scatter)
+            void DistantLimbs(bool right, float s)
+            {
+                bone = right ? Joint.RThigh : Joint.LThigh;
+                Shell(Ink.Blue, 0f,0f,0f, new Slice(-Thigh,.136f,.145f),
+                    new Slice(-.165f,.184f,.218f,.01f), new Slice(.02f,.163f,.174f));
+                Box(Ink.Slate, 0f,-.19f,.082f, .14f,.222f,.077f);
+                Box(right ? Ink.Orange : Ink.Edge, s*.097f,-.19f,-.01f, .048f,.168f,.112f);
+                Box(Ink.Rubber, 0f,-.339f,0f, .164f,.048f,.175f);
+                Tube(Ink.Black, 0f,-Thigh,0f, .081f,.173f, 6,0f,90f);
+
+                bone = right ? Joint.RShin : Joint.LShin;
+                Shell(Ink.Blue, 0f,0f,-.008f, new Slice(-Shin,.119f,.146f),
+                    new Slice(-.157f,.146f,.189f,-.009f), new Slice(-.031f,.141f,.146f));
+                Box(Ink.Slate, 0f,-.021f,.086f, .151f,.162f,.098f, -6f);
+                Block(Ink.Orange, new Vector3(0f,.004f,.141f), new Vector3(.084f,.029f,.012f),
+                    Quaternion.Euler(0f,0f,s*8f));
+                Box(Ink.Edge, 0f,-.236f,.065f, .109f,.271f,.066f, 4f);
+                Box(Ink.Ivory, 0f,-.166f,.107f, .087f,.026f,.012f, 4f,0f,-s*14f);
+                Box(Ink.Black, 0f,-.37f,0f, .148f,.075f,.16f);
+                Box(Ink.Signal, 0f,-.368f,-.083f, .089f,.022f,.014f);
+
+                bone = right ? Joint.RFoot : Joint.LFoot;
+                Box(Ink.Black, 0f,-.062f,.044f, .156f,.052f,.296f);
+                Shell(Ink.Blue, 0f,0f,0f, new Slice(-.046f,.154f,.291f,.044f),
+                    new Slice(.006f,.151f,.283f,.042f), new Slice(.066f,.132f,.149f,-.01f));
+
+                bone = right ? Joint.RArm : Joint.LArm;
+                Box(Ink.Blue, 0f,-.145f,0f, .149f,.31f,.158f);
+                Box(Ink.Red, 0f,-.212f,0f, .159f,.042f,.169f);
+                Tube(Ink.Rubber, 0f,-Arm,0f, .068f,.142f, 6,0f,90f);
+                bone = right ? Joint.RForearm : Joint.LForearm;
+                Box(Ink.Blue, 0f,-.116f,0f, .129f,.263f,.144f);
+                Box(right ? Ink.Slate : Ink.Ivory, s*.01f,-.112f,.043f, .13f,.18f,.093f, 4f);
+                Box(Ink.Black, 0f,-.219f,0f, .119f,.055f,.126f);
+            }
+
+            internal static Mesh Weapon(bool scatter, bool distant)
             {
                 var f = new Forge();
+                if (distant)
+                {
+                    f.Box(Ink.Blue, 0f,-.01f,.041f, .079f,.117f,.168f);
+                    f.Box(Ink.Black, 0f,-.078f,.184f, .079f,.152f,.071f);
+                    f.Box(Ink.Slate, 0f,0f,.251f, .105f,.13f,.291f);
+                    f.Box(scatter ? Ink.Orange : Ink.Ivory, 0f,.023f,.241f, .11f,.074f,.241f);
+                    f.Box(Ink.Black, 0f,.092f,.218f, .059f,.076f,.089f);
+                    f.Box(Ink.Blue, 0f,-.013f,.494f, .105f,.133f,.254f);
+                    f.Box(Ink.Rubber, -.018f,-.065f,scatter ? .385f : .426f, .15f,.128f,.121f);
+                    if (scatter)
+                    {
+                        f.Tube(Ink.Black, 0f,-.065f,.528f, .051f,.263f, 6);
+                        f.Tube(Ink.Slate, 0f,0f,ShotgunTip-.081f, .061f,.162f, 8);
+                    }
+                    else
+                    {
+                        f.Box(Ink.Blue, 0f,-.116f,.318f, .067f,.213f,.089f, -12f);
+                        f.Tube(Ink.Black, 0f,0f,RifleTip-.123f, .033f,.246f, 6);
+                        f.Tube(Ink.Blue, 0f,0f,RifleTip-.044f, .043f,.088f, 6);
+                    }
+                    f.Box(Ink.Orange, 0f,0f,.614f, .108f,.136f,.032f);
+                    return f.Finish(scatter ? "Scatter LOD" : "Carbine LOD");
+                }
                 f.Receiver(scatter);
                 if (scatter) f.Shotgun();
                 else f.Rifle();
@@ -856,9 +1149,9 @@ namespace Skybreak
             {
                 var f = new Forge();
                 f.Tube(Ink.White, 0f,0f,.045f, .035f,.096f, 7);
-                for (int i = 0; i < 9; ++i)
+                for (int i = 0; i < 6; ++i)
                 {
-                    float a = Cycle*i/9f;
+                    float a = Cycle*i/6f;
                     Vector3 r = new Vector3(Mathf.Cos(a),Mathf.Sin(a),0f);
                     Vector3 t = new Vector3(-r.y,r.x,0f);
                     Vector3 tip = r * (i%3 == 0 ? .105f : .048f) + Vector3.forward * (i%2 == 0 ? .224f : .131f);
@@ -873,23 +1166,20 @@ namespace Skybreak
 
             internal static Mesh Shield()
             {
+                // Spawn protection is painted onto the armour. Low, static
+                // brackets keep it legible from behind cover without a face cage.
                 var f = new Forge();
-                for (int i = 0; i < 12; ++i)
+                for (int i = 0; i < 8; ++i)
                 {
-                    float a = i*30f;
+                    float a = i*45f + 22.5f;
                     float x = Mathf.Sin(a*Mathf.Deg2Rad), z = Mathf.Cos(a*Mathf.Deg2Rad);
-                    for (int s = -1; s <= 1; s += 2)
-                    {
-                        float rim = s > 0 ? .925f : -.777f;
-                        f.Box(i%3 == 0 ? Ink.Ice : Ink.Teal, .367f*x,rim,.367f*z, .143f,.013f,.015f, 0f,a);
-                        if ((i & 1) != 0) continue;
-                        f.Box(Ink.Mint, .393f*x,rim-s*.06f,.393f*z, .024f,.13f,.013f, -s*23f,a);
-                        f.Box(Ink.Teal, .43f*x,rim-s*.167f,.43f*z, .016f,.056f,.01f, -s*13f,a);
-                        f.Box(Ink.Mint, .472f*x,s*.11f,.472f*z, .043f,.012f,.013f, 0f,a);
-                    }
+                    f.Box(i%2 == 0 ? Ink.Mint : Ink.Teal, .393f*x,.058f,.393f*z, .192f,.021f,.013f, 0f,a);
+                    if ((i & 1) == 0)
+                        f.Box(Ink.Mint, .393f*x,.116f,.393f*z, .027f,.096f,.013f, 0f,a);
                 }
                 return f.Finish("Phase guard");
             }
         }
     }
 }
+

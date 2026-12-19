@@ -20,7 +20,7 @@ namespace Skybreak.Editor
         {
             PlayerSettings.companyName = "Skybreak";
             PlayerSettings.productName = "Skybreak";
-            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.bundleVersion = "0.2.0";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "games.skybreak.relay09");
             PlayerSettings.runInBackground = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
@@ -56,12 +56,21 @@ namespace Skybreak.Editor
                 AssetDatabase.CreateAsset(m,path);
             }
             var urp=AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>("Assets/Settings/PC_RPAsset.asset");
+            urp.supportsHDR=false;
+            urp.supportsCameraDepthTexture=false;
+            urp.supportsCameraOpaqueTexture=false;
             urp.msaaSampleCount=4;
-            urp.shadowDistance=65;
-            urp.mainLightShadowmapResolution=4096;
+            urp.shadowDistance=48;
+            urp.shadowCascadeCount=2;
+            urp.mainLightShadowmapResolution=2048;
             EditorUtility.SetDirty(urp);
             var renderer=AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
             renderer.renderingMode=RenderingMode.Forward;
+            foreach(var feature in renderer.rendererFeatures){
+                if(!feature || feature.name!="ScreenSpaceAmbientOcclusion")continue;
+                feature.SetActive(false);
+                EditorUtility.SetDirty(feature);
+            }
             EditorUtility.SetDirty(renderer);
             AssetDatabase.SaveAssets();
             Debug.Log("[SKY] Windows configuration saved");

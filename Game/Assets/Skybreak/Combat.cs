@@ -98,8 +98,6 @@ namespace Skybreak
         void Kick(Pilot p)
         {
             float factor=p.gun==0 ? 1:2.15f;
-            kick=Mathf.Min(3.8f,kick+factor*(p.focus?.56f:1.05f));
-            wobble=Rand(-.26f,.26f)*factor;
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
@@ -155,6 +153,8 @@ namespace Skybreak
             if(d<0 || b<0)return float.PositiveInfinity;
             return Mathf.Max(0,b-Mathf.Sqrt(d));
         }
+        readonly int[] hits=new int[Capacity];
+        readonly bool[] heads=new bool[Capacity];
         void Shoot(Pilot p)
         {
             var origin=p.Eye;int w=p.gun;
@@ -163,7 +163,7 @@ namespace Skybreak
             var aim=p.tap && p.press.gun==w ? p.press :
                 new Intent{yaw=p.yaw,pitch=p.pitch,focus=p.focus};
             int count=w==0?1:9;
-            int[] hits=new int[Capacity];bool[] heads=new bool[Capacity];
+            System.Array.Clear(hits,0,Capacity);System.Array.Clear(heads,0,Capacity);
             for(int i=0;i<count;i++){
                 float spread=w==1?(aim.focus?3.65f:5.55f):(aim.focus?.10f:.32f)+p.pace*.32f;
                 var ang=Random.insideUnitCircle*spread;

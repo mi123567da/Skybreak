@@ -10,18 +10,19 @@ namespace Skybreak
             bool end=phase==Phase.Podium;
             if(end || scores.IsPressed()){Board(end);return;}
             if(Event.current.type!=EventType.Repaint)return;
-            float hurt=Mathf.Max(0,damageFx*1.9f);
-            if(hurt>0||me.hp<=30&&me.Alive)Box(0,0,W,H,A(Rust,Mathf.Max(hurt*.64f,.16f)),edge);
+            float hurt=Mathf.Clamp01(damageFx*2);
+            if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
+                Box(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),edge);
             if(hurt>0){
                 for(int n=-2;n<=2;n++){
                     float ang=(hurtAngle+n*8)*Mathf.Deg2Rad;
                     var p=new Vector2(x+Mathf.Sin(ang)*124,y-Mathf.Cos(ang)*124);
                     Vector2 s=new Vector2(Mathf.Cos(ang),Mathf.Sin(ang))*9;
-                    Line(p-s,p+s,6,A(Rust,hurt));
+                    Line(p-s,p+s,6,A(Rust,hurt*.84f));
                 }
             }
             Color dark=A(Ink,.85f);
-            float top=32;
+            float top=23;
             int best=0;foreach(var p in roster)if(p!=me)best=Mathf.Max(best,p.kills);
             Box(x-153,top,306,55,dark);Box(x-153,top,76,4,Acid);Box(x+77,top,76,4,Rust);
             Txt(me.kills.ToString("00"),x-153,top+1,76,55,29,Acid,1,2);
@@ -31,8 +32,9 @@ namespace Skybreak
             Txt((sec/60).ToString("00")+":"+(sec%60).ToString("00"),x-78,top,156,55,31,sec<=30?Rust:Paper,1,1);
             Box(x-74,top+55,148,27,A(Ink,.72f));
             Txt("目标   "+goal+"   击杀",x-86,top+55,172,27,14,Paper,1,1);
-            Txt(hosting?"房主   /   "+localAddress:client?"联机   /   "+address:"单人练习    /    RELAY 09",36,29,650,32,17,Paper,0,1,true);
-            Txt("TAB   战绩     ·     ESC   菜单",36,62,400,25,14,Paper,0,0,true);
+            if(readyNotice>0 || hosting || client)
+                Txt(hosting?"房主   /   "+localAddress:client?"联机   /   "+address:"单人练习     ·     TAB   战绩     ·     ESC   菜单",36,28,650,32,16,Paper,0,1,true);
+            DrawVideoStats();
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
                 if(Time.time-f.time>5)continue;
@@ -43,11 +45,13 @@ namespace Skybreak
                 Txt(f.b,W-161,py,121,32,15,f.b==me.name?Rust:Paper,0,1);
             }
             if(!me.Alive){
-                Box(0,0,W,H,A(Ink,.39f));
+                float shade=Mathf.Clamp01((2.5f-me.respawn)*5)*.38f+Mathf.Clamp01(1-me.respawn/.22f)*.38f;
+                Box(0,0,W,H,A(Ink,shade));
                 Txt("被  "+killer+"  击倒",0,y+30,W,70,30,Paper,1,1,true);
                 Txt("重新部署    "+Mathf.Max(0,me.respawn).ToString("0.0")+" s",0,y+100,W,48,21,Acid,1,1,true);
                 return;
             }
+            if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
             Box(36,by,264,81,dark);
             Box(52,by+26,24,7,me.hp>30?Acid:Rust);Box(60.5f,by+17.5f,7,24,me.hp>30?Acid:Rust);
@@ -85,7 +89,7 @@ namespace Skybreak
                     var a=new Vector2(x,y)+dir*dist;var b=a+dir*8;
                     Line(a,b,4,A(Ink,.66f));Line(a,b,2,Paper);
                 }
-                Box(x-1.5f,y-1.5f,3,3,Paper);
+                Box(x-2.5f,y-2.5f,5,5,A(Ink,.7f));Box(x-1.5f,y-1.5f,3,3,Paper);
             }
             if(hitFx>0){
                 for(int i=0;i<4;i++){
