@@ -117,7 +117,10 @@ namespace Skybreak
             Bind();
             Home();
             StartupOptions();
+            StartTrack();
         }
+        partial void StartTrack();
+        partial void StopTrack();
         void Bind()
         {
             actions=new InputActionMap("Relay");
@@ -135,7 +138,7 @@ namespace Skybreak
         }
         void OnDestroy()
         {
-            Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
+            StopTrack(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
         }
         void OnApplicationFocus(bool focused)
         {

@@ -1,0 +1,127 @@
+using System;
+using System.IO;
+using System.Diagnostics;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.Rendering.Universal;
+using Debug = UnityEngine.Debug;
+
+namespace Skybreak
+{
+    // Local benchmark only. Input is queued on isolated Unity devices and never injected into Windows.
+    public sealed partial class Relay
+    {
+        class Track
+        {
+            internal Keyboard keys;
+            internal Mouse pointer;
+            internal float delay, lastAngle, lastPitch, until;
+            internal int count, startGC, shot, foreground;
+            internal bool images, measuring;
+            internal double last;
+            internal string mode;
+            internal float[] ms = new float[64000];
+            internal float maxRoll, maxOffset, maxZoom, viewError, pace;
+            internal bool ads, secondary, loaded, jumping, fired, sprinting;
+        }
+        Track track;
+        partial void StartTrack()
+        {
+            string mode=Option("-skyTrack");
+            if(!string.IsNullOrEmpty(scenario) || !(mode=="default" || mode=="raw" || mode=="photos" || mode=="inspect"))return;
+            testing=true;playerName="ECHO";AudioListener.volume=0;
+            practiceBots=3;difficulty=1;sensitivity=.105f;baseFov=68;
+            if(Option("-crowd")=="7")practiceBots=7;
+            rng=new System.Random(1729);UnityEngine.Random.InitState(1729);
+            var b=track=new Track{mode=mode,images=mode=="photos"||mode=="inspect"};
+            if(!int.TryParse(Option("-duration","13"),out var duration))duration=13;
+            b.until=Mathf.Clamp(duration,7,60);
+            if(mode=="raw"){Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;}
+            var pipe=UniversalRenderPipeline.asset;
+            string change=Option("-isolate");
+            if(change=="ao"||change=="buffers"||change=="shadows"||change=="aa"){
+                foreach(var feat in pipe.rendererDataList[0].rendererFeatures)if(feat)feat.SetActive(false);
+            }
+            if(change=="buffers"||change=="shadows"||change=="aa"){
+                pipe.supportsHDR=false;pipe.supportsCameraDepthTexture=false;pipe.supportsCameraOpaqueTexture=false;
+                view.allowHDR=false;gunCam.allowHDR=false;
+            }
+            if(change=="shadows"||change=="aa"){pipe.mainLightShadowmapResolution=2048;pipe.shadowDistance=45;pipe.shadowCascadeCount=2;}
+            if(change=="aa")pipe.msaaSampleCount=2;
+            Debug.Log($"[TRACK] {mode} {change} screen={Screen.width}x{Screen.height} api={SystemInfo.graphicsDeviceType} Hz={Screen.currentResolution.refreshRateRatio.value:F1} vSync={QualitySettings.vSyncCount} fpsLimit={Application.targetFrameRate} Quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} URP={pipe.name} HDR={pipe.supportsHDR} scale={pipe.renderScale} MSAA={pipe.msaaSampleCount} depth={pipe.supportsCameraDepthTexture} opaque={pipe.supportsCameraOpaqueTexture} shadow={pipe.mainLightShadowmapResolution}x{pipe.shadowCascadeCount}@{pipe.shadowDistance} features={pipe.rendererDataList[0].rendererFeatures.FindAll(f=>f && f.isActive).Count}");
+            b.keys=InputSystem.AddDevice<Keyboard>();b.pointer=InputSystem.AddDevice<Mouse>();
+            actions.devices = new UnityEngine.InputSystem.InputDevice[]{b.keys,b.pointer};
+            InputSystem.onBeforeUpdate+=FeedControls;
+            b.delay=Time.unscaledTime;
+            // Start the same practice lobby directly so shader warmup cannot swallow a short key press.
+            Begin(false);
+            b.delay=Time.realtimeSinceStartup+.40f;
+        }
+        partial void StopTrack()
+        {
+            if(track==null)return;
+            InputSystem.onBeforeUpdate-=FeedControls;
+            InputSystem.RemoveDevice(track.keys);InputSystem.RemoveDevice(track.pointer);track=null;
+        }
+        void FeedControls()
+        {
+            if(InputState.currentUpdateType!=InputUpdateType.Dynamic || track==null)return;
+            Track b=track;
+            float t=Time.realtimeSinceStartup-b.delay;
+            var key=new KeyboardState();var mouse=new MouseState();
+
+            if(t>.4f){
+                float z=(t-.4f)%12;
+                key.Set(Key.W,z<1.5f || z>=5.4f&&z<7.0f || z>=9);
+                key.Set(Key.LeftShift,z<1.16f || z>=9 && z<10.4f);
+                key.Set(Key.A,z>=1.5f&&z<3.1f || z>=7 && z<8);
+                key.Set(Key.D,z>=3.1f&&z<4.8f || z>=8&&z<9);
+                key.Set(Key.S,z>=4.8f&&z<5.4f);
+                key.Set(Key.Space,z>.88f&&z<1.01f || z>5.7f&&z<5.85f);
+                key.Set(Key.Digit2,z>6&&z<6.18f || z>7.68f&&z<7.9f);
+                key.Set(Key.Digit1,z>9&&z<9.25f);
+                key.Set(Key.R,z>3.45f&&z<3.7f);
+                float a=Mathf.Sin(z*Mathf.PI/3)*26 + 18*(1-Mathf.Cos(z*Mathf.PI/6));
+                float v=Mathf.Sin(z*Mathf.PI/2)*4;
+                mouse.delta=new Vector2(a-b.lastAngle,v-b.lastPitch)/sensitivity;
+                b.lastAngle=a;b.lastPitch=v;
+                mouse=mouse.WithButton(MouseButton.Right,z>=1.5f&&z<3.25f || z>=7.5f&&z<8.6f)
+                    .WithButton(MouseButton.Left,z>1.8f&&z<3.28f || z>=6.45f&&z<8.6f || z>10.55f);
+            }
+            InputSystem.QueueStateEvent(b.keys,key);InputSystem.QueueStateEvent(b.pointer,mouse);
+        }
+        void LateUpdate()
+        {
+            Track b=track;if(b==null)return;
+            float t=Time.realtimeSinceStartup-b.delay;
+            double now=(double)Stopwatch.GetTimestamp()/Stopwatch.Frequency;
+            if(t>=1.5f){
+                if(Application.isFocused)b.foreground++;
+                if(!b.measuring){b.measuring=true;b.startGC=GC.CollectionCount(0);}
+                else if(b.count<b.ms.Length) b.ms[b.count++]=(float)((now-b.last)*1000);
+            }
+            b.last=now;
+            if(me!=null && me.Alive && phase==Phase.Match){
+                b.maxRoll=Mathf.Max(b.maxRoll,Mathf.Abs(Mathf.DeltaAngle(view.transform.eulerAngles.z,0)));
+                b.maxOffset=Mathf.Max(b.maxOffset,Vector3.Distance(view.transform.position,me.Eye));
+                b.maxZoom=Mathf.Max(b.maxZoom,view.fieldOfView-baseFov);
+                b.viewError=Mathf.Max(b.viewError,Vector3.Angle(view.transform.forward,me.Aim));
+                b.pace=Mathf.Max(b.pace,me.pace);b.ads|=me.focus;b.sprinting|=me.sprint;b.fired|=me.clip[0]<30;
+                b.secondary|=me.gun==1;b.loaded|=me.reload>0;b.jumping|=me.fall>1;
+            }
+            if(b.images && t>=.85f+b.shot*.38f && t<b.until-.2f){
+                ScreenCapture.CaptureScreenshot(Path.Combine(Directory.GetCurrentDirectory(),"frame-"+(++b.shot).ToString("D2")+".png"));
+            }
+            if(t<b.until)return;
+            int n=b.count;
+            if(n>0){
+                Array.Sort(b.ms,0,n);
+                double sum=0,slow=0;int h=0,j=0,nt=Math.Max(1,(int)Math.Ceiling(n*.01));
+                for(int i=0;i<n;i++){sum+=b.ms[i];if(i>=n-nt)slow+=b.ms[i];if(b.ms[i]>16.667f)h++;if(b.ms[i]>33.333f)j++;}
+                Debug.Log(FormattableString.Invariant($"[METRICS] n={n} active={b.foreground} fps={1000*n/sum:F1} low1={1000*nt/slow:F1} ms50={b.ms[n/2]:F2} ms95={b.ms[(int)(n*.95)]:F2} ms99={b.ms[(int)(n*.99)]:F2} worst={b.ms[n-1]:F2} over16={h} over33={j} GC={GC.CollectionCount(0)-b.startGC} roll={b.maxRoll:F3} offset={b.maxOffset:F4} fovExtra={b.maxZoom:F2} viewErr={b.viewError:F2} sprint={b.sprinting} ads={b.ads} shot={b.fired} jump={b.jumping} secondary={b.secondary} reload={b.loaded} phase={phase}"));
+            }
+            StopTrack();Application.Quit();
+        }
+    }
+}

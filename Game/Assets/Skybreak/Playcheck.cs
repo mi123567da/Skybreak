@@ -71,7 +71,7 @@ namespace Skybreak
         }
         void ProofTick()
         {
-            if(!testing)return;
+            if(!testing || scenario=="")return;
             float t=Time.realtimeSinceStartup-boot;
             frames++;
             if(me!=null){
