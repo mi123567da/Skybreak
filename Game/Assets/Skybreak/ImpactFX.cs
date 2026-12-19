@@ -124,6 +124,7 @@ namespace Skybreak
         {
             if (!isActiveAndEnabled) return;
             float now = Clock();
+            if ((uint)weapon >= 4) weapon = 0;
             bool pellet = weapon == 1;
             bool solid = !flesh && normal.sqrMagnitude > .000001f;
             Vector3 ray = end - muzzle;
@@ -159,7 +160,7 @@ namespace Skybreak
                 }
             }
             else trace = false;
-            fx.Shot(muzzle, end, normal, flesh, pellet, mine, now, trace, stamp);
+            fx.Shot(muzzle, end, normal, flesh, weapon, mine, now, trace, stamp);
         }
 
         public void Eliminate(Vector3 feet)
@@ -235,14 +236,15 @@ namespace Skybreak
         {
             public Vector3 muzzle, dir;
             public float born, life, start, stop, length;
-            public bool mine, pellet;
+            public int weapon;
+            public bool mine;
         }
 
         struct Contact
         {
             public Vector3 p, normal, x, y;
             public float born, life, radius;
-            public bool armor, pellet;
+            public bool armor, light;
         }
 
         struct Bit
@@ -344,7 +346,7 @@ namespace Skybreak
                 for (int i = traces.count - 1; i >= 0; --i)
                 {
                     ref Trace r = ref traces.items[i];
-                    if (r.pellet && now - r.born < .03f && (r.muzzle - muzzle).sqrMagnitude < .0064f &&
+                    if (r.weapon == 1 && now - r.born < .03f && (r.muzzle - muzzle).sqrMagnitude < .0064f &&
                         ++count == 2) return false;
                 }
                 return true;
@@ -362,22 +364,26 @@ namespace Skybreak
             static Vector3 Radial(Vector3 x, Vector3 y, float angle) =>
                 x * Mathf.Cos(angle) + y * Mathf.Sin(angle);
 
-            public void Shot(Vector3 muzzle, Vector3 end, Vector3 normal, bool armor, bool pellet,
+            public void Shot(Vector3 muzzle, Vector3 end, Vector3 normal, bool armor, int weapon,
                 bool mine, float now, bool trace, bool stamp)
             {
+                bool pellet = weapon == 1, compact = weapon == 2, precision = weapon == 3;
                 Vector3 ray = end - muzzle;
                 float distance = ray.magnitude;
                 Vector3 dir = distance > .0001f ? ray / distance : Vector3.zero;
                 if (trace && distance > (mine ? 1.7f : .9f))
                 {
                     float skip = mine ? .96f : .29f;
-                    float stop = Mathf.Min(distance - .085f, mine ? 16f : 22f);
-                    float span = Mathf.Min((stop - skip) * .36f, (mine ? 1.6f : 3.3f) * (pellet ? .55f : 1));
+                    // VX finishes before its 69 ms repeat. The suppressed MR
+                    // carries a finer streak farther downrange without extra light.
+                    float stop = Mathf.Min(distance - .085f, precision ? 31f : compact ? 12f : mine ? 16f : 22f);
+                    float stretch = pellet ? .55f : compact ? .62f : precision ? 1.19f : 1f;
+                    float span = Mathf.Min((stop - skip) * .36f, (mine ? 1.6f : 3.3f) * stretch);
                     traces.Add(new Trace
                     {
-                        muzzle = muzzle, dir = dir, born = now, life = pellet ? .059f : .076f,
+                        muzzle = muzzle, dir = dir, born = now, life = pellet ? .059f : compact ? .048f : precision ? .085f : .076f,
                         start = skip + span + Range(.04f, .24f) * (stop - skip),
-                        stop = stop, length = span, mine = mine, pellet = pellet
+                        stop = stop, length = span, mine = mine, weapon = weapon
                     });
                 }
                 if (normal.sqrMagnitude < .000001f) return;
@@ -403,26 +409,27 @@ namespace Skybreak
                 y = Vector3.Cross(n, x);
                 hits.Add(new Contact
                 {
-                    p = end, normal = n, x = x, y = y, born = now, armor = armor, pellet = pellet,
-                    life = armor ? .155f : stamp ? Range(1.12f, 1.63f) : .03f,
-                    radius = stamp ? (pellet ? .013f : Range(.016f, .021f)) : 0
+                    p = end, normal = n, x = x, y = y, born = now, armor = armor, light = pellet || compact,
+                    life = armor ? (compact ? .108f : .155f) :
+                        !stamp ? .03f : compact ? Range(.63f, .88f) : Range(1.12f, 1.63f),
+                    radius = !stamp ? 0 : pellet ? .013f : compact ? .014f : precision ? .021f : Range(.016f, .021f)
                 });
 
-                int sparks = pellet ? 2 : (armor ? 5 : 4);
-                int chips = pellet ? 1 : (armor ? 3 : 2);
+                int sparks = pellet || compact ? 2 : (armor ? 5 : 4);
+                int chips = pellet || compact ? 1 : (armor ? 3 : 2);
                 float phase = Range(0, Tau);
                 for (int i = 0; i < sparks + chips; ++i)
                 {
                     bool spark = i < sparks;
-                    Vector3 outDir = Radial(x, y, phase + i * 2.4f) * Range(.45f, 1f)
+                    Vector3 outDir = Radial(x, y, phase + i * 2.4f) * Range(.45f, 1f) * (precision ? .62f : 1f)
                         + n * Range(.42f, 1.1f) + tangent * .62f;
                     Ink ink = armor ? Ink.Teal : Ink.Copper;
-                    if (spark && i == 0) ink = armor ? Ink.Mint : Ink.Honey;
+                    if (spark && i == 0 && !compact) ink = armor ? Ink.Mint : Ink.Honey;
                     if (!spark && !armor) ink = Ink.Nickel;
                     Emit(spark ? Kind.Spark : Kind.Chip, ink, end, end + n * .006f,
                         outDir.normalized * (spark ? Range(2.7f, 5.8f) : Range(1.1f, 2.8f)),
-                        spark ? Range(.104f, .18f) : Range(.18f, .34f),
-                        (spark ? Range(.006f, .009f) : Range(.012f, .021f)) * (pellet ? .76f : 1f), now);
+                        (spark ? Range(.104f, .18f) : Range(.18f, .34f)) * (compact ? .69f : 1f),
+                        (spark ? Range(.006f, .009f) : Range(.012f, .021f)) * (pellet || compact ? .76f : 1f), now);
                 }
             }
 
@@ -563,7 +570,7 @@ namespace Skybreak
                 if (h.armor)
                 {
                     float t = age / h.life;
-                    float strength = alpha * (h.pellet ? .43f : .67f) * (.73f + .27f * flash);
+                    float strength = alpha * (h.light ? .43f : .67f) * (.73f + .27f * flash);
                     float r = Mathf.Min(.052f + .087f * t, .044f * z * tanY);
                     Band(h.p + h.normal * .004f, h.x, h.y, r, r * .145f, .28f * t,
                         Ink.Teal, strength * (1 - Ease(t)), 1);
@@ -584,7 +591,7 @@ namespace Skybreak
                     Ink.Nickel, .05f * alpha, .51f * alpha, .4f * alpha, .07f * alpha);
                 if (age < .12f && flash > 0)
                 {
-                    float heat = (1 - Ease(age / .12f)) * flash * alpha * .68f;
+                    float heat = (1 - Ease(age / .12f)) * flash * alpha * (h.light ? .36f : .68f);
                     Quad(p - y * .26f, p + x * .82f, p + x * .5f + y * .46f, p + y * .32f,
                         Ink.Copper, 0, heat, heat * .72f, 0);
                 }
@@ -704,7 +711,8 @@ namespace Skybreak
                 // Limit projected length as well as world length. The perspective
                 // correction keeps a passing round on its ray even at high zoom.
                 float span = (va / za - vb / zb).magnitude;
-                float limit = tanY * (r.mine ? .084f : .16f) * (r.pellet ? .64f : 1);
+                bool light = r.weapon == 1 || r.weapon == 2;
+                float limit = tanY * (r.mine ? .084f : .16f) * (light ? .64f : 1);
                 if (span > limit)
                 {
                     float k = limit / span;
@@ -717,10 +725,11 @@ namespace Skybreak
                 float fade = Ease((span / tanY - .0012f) * 190f) * Ease((depth - .55f) * 1.6f) *
                     (.58f + .42f * Ease(t * 6f)) * (1f - Ease((t - .23f) * 1.3f));
                 if (fade < .005f) return;
-                float alpha = fade * (r.pellet ? .53f : .78f) * (.64f + .36f * flash);
+                float opacity = r.weapon == 2 ? .46f : r.weapon == 1 ? .53f : r.weapon == 3 ? .7f : .78f;
+                float alpha = fade * opacity * (.64f + .36f * flash);
                 Vector3 side = Vector3.Cross(r.dir, va).normalized;
                 float halfWidth = Mathf.Min(.015f, (.3f * za + .7f * zb) * tanY * .00155f);
-                Vector3 wide = side * (halfWidth * (r.pellet ? .77f : 1));
+                Vector3 wide = side * (halfWidth * (light ? .77f : r.weapon == 3 ? .84f : 1));
                 Vector3 waist = Vector3.LerpUnclamped(a, b, .7f);
                 Ink tint = r.mine ? Ink.Copper : Ink.Teal;
                 Quad(a - wide * .09f, waist - wide, waist + wide, a + wide * .09f,

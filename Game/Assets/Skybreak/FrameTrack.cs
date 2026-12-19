@@ -21,7 +21,7 @@ namespace Skybreak
             internal float peak;
             internal readonly int[] markers=new int[64];
             internal readonly Vector4[] spikes=new Vector4[64];
-            internal bool images, measuring, noUI, noText;
+            internal bool armory, images, measuring, noUI, noText;
             internal double last;
             internal string mode;
             internal float[] ms = new float[64000];
@@ -38,6 +38,8 @@ namespace Skybreak
             if(Option("-crowd")=="7")practiceBots=7;
             rng=new System.Random(1729);UnityEngine.Random.InitState(1729);
             var b=track=new Track{mode=mode,images=mode=="photos"||mode=="inspect"};
+            b.armory=Option("-armory")=="yes";
+            if(b.armory)practiceBots=0;
             if(!int.TryParse(Option("-duration","13"),out var duration))duration=13;
             b.until=Mathf.Clamp(duration,7,60);
             if(mode=="raw"){Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;}
@@ -74,7 +76,14 @@ namespace Skybreak
             float t=Time.realtimeSinceStartup-b.delay;
             var key=new KeyboardState();var mouse=new MouseState();
 
-            if(t>.4f){
+            if(b.armory && t>.25f){
+                float local=(t-.25f)%3.6f;
+                int slot=Mathf.FloorToInt((t-.25f)/3.6f)%Weapons;
+                if(local<.24f)key.Set((Key)((int)Key.Digit1+slot),true);
+                key.Set(Key.R,local>=1.96f && local<2.13f);
+                mouse=mouse.WithButton(MouseButton.Right,local>=.8f && local<1.90f)
+                    .WithButton(MouseButton.Left,local>=1.21f && local<1.87f);
+            }else if(t>.4f){
                 float z=(t-.4f)%12;
                 key.Set(Key.W,z<1.5f || z>=5.4f&&z<7.0f || z>=9);
                 key.Set(Key.LeftShift,z<1.16f || z>=9 && z<10.4f);
@@ -96,6 +105,7 @@ namespace Skybreak
         }
         void LateUpdate()
         {
+            UpdateCockpit();
             Track b=track;if(b==null)return;
             float t=Time.realtimeSinceStartup-b.delay;
             double now=(double)Stopwatch.GetTimestamp()/Stopwatch.Frequency;
@@ -123,6 +133,8 @@ namespace Skybreak
                 b.secondary|=me.gun==1;b.loaded|=me.reload>0;b.jumping|=me.fall>1;
             }
             if(b.images && t>=.85f+b.shot*.38f && t<b.until-.2f){
+                if(b.armory && me!=null)
+                    Debug.Log($"[ARMORY] t={t:F2} gun={me.gun} ammo={me.clip[me.gun]} ads={me.focus} reload={me.reload:F2}");
                 ScreenCapture.CaptureScreenshot(Path.Combine(Directory.GetCurrentDirectory(),"frame-"+(++b.shot).ToString("D2")+".png"));
             }
             if(t<b.until)return;

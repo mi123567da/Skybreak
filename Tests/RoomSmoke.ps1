@@ -2,6 +2,7 @@
 param(
     [string]$Binary = (Join-Path $PSScriptRoot '..\Builds\Windows\Skybreak.exe'),
     [ValidateSet('squad','full','duel')][string]$Scenario='duel',
+    [ValidateRange(0,4)][int]$Stage=0,
     [ValidateRange(20,120)][int]$Seconds=35,
     [string]$Results = (Join-Path $PSScriptRoot ('..\Local\LAN-'+[guid]::NewGuid().ToString('N')))
 )
@@ -18,6 +19,7 @@ function Start-CheckPlayer([string]$name,[string]$mode,[int]$duration,[bool]$slo
     if(Test-Path -LiteralPath $log){throw "Choose an unused log directory. $log exists."}
     $options=@('-force-d3d11','-screen-fullscreen',0,'-screen-width',640,'-screen-height',360,'-popupwindow','-logFile',('"'+$log+'"'),
         '-skyProbe',$mode,'-skySeconds',$duration,'-skyNoCapture','yes')
+    if($name -eq 'server'){$options+=@('-stage',$Stage)}
     if($slow){$options+=@('-skyLow','yes')}
     $players[$name]=Start-Process -FilePath $exe -ArgumentList $options -WorkingDirectory $Results -WindowStyle Hidden -PassThru
     Write-Output ("{0} PID {1}" -f $name,$players[$name].Id)
@@ -50,6 +52,10 @@ foreach($name in $players.Keys){
     if($log -match 'Exception:|Assertion failed|Shader error|ArgumentException|IndexOutOfRangeException'){throw "$name logged an error"}
     $sample=@($log -match '^\[CHECK\].*phase=(Match|Podium).*self=\d+')
     if(!$sample -or !($sample -match 'shots=[1-9]') -or !($sample -match 'moved=[1-9]')){throw "$name failed to play"}
+    if($log -match '\[STAGE\] invalid' -or ($sample -match " stage=(?!$Stage )")){throw "$name on an invalid or inconsistent stage"}
+    if(!($sample -match " stage=$Stage ")){throw "$name never played on requested stage $Stage"}
+    if($name -ne 'server' -and !($log -match "Joined stage=$Stage")){throw "$name missed map sync"}
+    if($name -eq 'client1' -and !($log -match '\[CHECK\].*phase=Home .*stage=0 ')){throw 'Client map preference was overwritten'}
     if($name -ne 'server' -and !($sample -match 'snaps=[1-9]\d+')){throw "No snapshots for $name"}
     if($name -eq 'client1' -and !($log -match '\[CHECK\].*phase=Home')){throw 'Last client failed to return to menu'}
     if($Scenario -eq 'full' -and !($sample -match 'phase=Match round=2')){throw "$name failed to advance to round 2"}
@@ -59,5 +65,5 @@ foreach($name in $players.Keys){
     }
 }
 if(($names|Sort-Object -Unique).Count -ne ($count+1)){throw 'Missing or duplicated player slot'}
-"PASS $($count+1) players including host. Scenario $Scenario."
+"PASS $($count+1) players including host. Scenario $Scenario. Stage $Stage."
 

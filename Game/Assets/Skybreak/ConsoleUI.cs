@@ -12,7 +12,7 @@ namespace Skybreak
         static Color A(Color c,float alpha){c.a=alpha;return c;}
         GUIStyle label,field;
         Font display,body,digits;
-        Texture2D fade,edge;
+        Texture2D fade;
         float W,H,scale;
         static bool Cjk(string v)
         {
@@ -31,39 +31,18 @@ namespace Skybreak
             fade=new Texture2D(256,1,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
             for(int i=0;i<256;i++)fade.SetPixel(i,0,A(Ink,.98f*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.11f,.71f,i/255f)))));
             fade.Apply();
-            edge=new Texture2D(128,128,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
-            for(int y=0;y<128;y++)for(int x=0;x<128;x++){
-                float d=Mathf.Max(Mathf.Abs(x-63.5f),Mathf.Abs(y-63.5f))/63.5f;
-                edge.SetPixel(x,y,A(Color.white,Mathf.Pow(d,5)));
-            }
-            edge.Apply();
-            PrimeGlyphs();
-        }
-        // Request the common HUD glyphs before the first firefight, including the death overlay.
-        // New player names still use Unity's normal dynamic font fallback.
-        void PrimeGlyphs()
-        {
-            const string ascii="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz/ -_.+";
-            body.RequestCharactersInTexture("被击倒  "+ascii,30,FontStyle.Bold);
-            body.RequestCharactersInTexture("重新部署 0123456789.s",21,FontStyle.Bold);
-            body.RequestCharactersInTexture("击杀    +1"+ascii,20,FontStyle.Bold);
-            body.RequestCharactersInTexture("爆头 0123456789",19,FontStyle.Bold);
-            body.RequestCharactersInTexture("爆头›生命值重生保护",15,FontStyle.Bold);
-            body.RequestCharactersInTexture("换弹中 R单人练习·战绩菜单",16,FontStyle.Bold);
-            body.RequestCharactersInTexture("自动步枪霰弹枪",15,FontStyle.Normal);
-            digits.RequestCharactersInTexture(ascii,15,FontStyle.Bold);
-            digits.RequestCharactersInTexture("0123456789:",31,FontStyle.Bold);
-            digits.RequestCharactersInTexture("0123456789",19,FontStyle.Bold);
-            digits.RequestCharactersInTexture("/ 0123456789",20,FontStyle.Bold);
-            foreach(int size in new[]{29,36,45,24})display.RequestCharactersInTexture("AXSG-0123456789",size,FontStyle.Normal);
+
+
         }
         void Box(float x,float y,float w,float h,Color c,Texture2D tex=null)
         {
+            if(batching){HudPanel(x,y,w,h,c,tex!=null);return;}
             if(Event.current.type!=EventType.Repaint||w<=0||h<=0)return;
             GUI.color=c;GUI.DrawTexture(new Rect(x,y,w,h),tex??Texture2D.whiteTexture);GUI.color=Color.white;
         }
         void Line(Vector2 a,Vector2 b,float width,Color color)
         {
+            if(batching){HudLine(a,b,width,color);return;}
             if(Event.current.type!=EventType.Repaint)return;
             var old=GUI.matrix;var v=b-a;
             GUI.matrix=old*Matrix4x4.TRS(new Vector3(a.x,a.y,0),Quaternion.Euler(0,0,Mathf.Atan2(v.y,v.x)*Mathf.Rad2Deg),Vector3.one);
@@ -71,8 +50,9 @@ namespace Skybreak
         }
         void Txt(string text,float x,float y,float width,float height,int size,Color color,int align=0,int style=0,bool shadow=false)
         {
-            if(Event.current.type!=EventType.Repaint)return;
             if(track!=null && track.noText)return;
+            if(batching){HudText(text,x,y,width,height,size,color,align,shadow);return;}
+            if(Event.current.type!=EventType.Repaint)return;
             label.alignment=align==0?TextAnchor.MiddleLeft:align==1?TextAnchor.MiddleCenter:TextAnchor.MiddleRight;
             label.font=Cjk(text)?body:style>=2?display:digits;
             label.fontStyle=style==3?FontStyle.BoldAndItalic:style==1?FontStyle.Bold:FontStyle.Normal;
@@ -196,24 +176,25 @@ namespace Skybreak
             if(overlay)Box(0,0,W,H,A(Ink,.47f));
             float top=H*.5f-385;
             Logo(left+4,top+7,.69f);
-            Txt("SKYBREAK    /    09",left+57,top-4,290,42,18,Paper,0,2);
+            Txt("SKYBREAK    /    "+Sectors[stage].Substring(Sectors[stage].Length-2),left+57,top-4,290,42,18,Paper,0,2);
             if(!overlay){
                 Box(W-256,top-3,181,41,A(Ink,.76f));
                 Box(W-238,top+13,8,8,Acid);
-                Txt("RELAY 09   /   FFA",W-222,top-3,139,41,14,Paper,1,1);
+                Txt("FREE FOR ALL",W-222,top-3,139,41,14,Paper,1,1);
             }
             if(panel==Panel.Main&&!overlay){
                 Txt("SKYBREAK",left-8,y+3,744,134,98,Paper,0,3);
                 Box(left+4,y+140,53,5,Acid);
                 Txt("断   空",left+74,y+117,180,48,26,Paper,0,1);
-                Txt("高空中继站     /     自由混战",left+192,y+122,337,42,16,Muted);
-                float m=y+217;
-                if(Button("快速开战","VS  AI",left,m,w,74,true)){Begin(false);return;}
-                if(Button("创建房间","HOST",left,m+87,w,61))panel=Panel.Room;
-                if(Button("加入房间","JOIN",left,m+155,w,61))panel=Panel.Join;
-                if(Button("操作指南","KEYS",left,m+223,w,55))panel=Panel.Controls;
-                if(Button("游戏设置","SETTINGS",left,m+285,w,55))panel=Panel.Settings;
-                if(Button("退出游戏","EXIT",left,m+347,w,55)){Save();Application.Quit();}
+                Txt(Maps[stage]+"     /     自由混战",left+192,y+122,337,42,16,Muted);
+                float m=y+201;
+                if(Button("快速开战","VS  AI",left,m,w,70,true)){Begin(false);return;}
+                if(Button("切换地图",Sectors[choice]+"    /    M",left,m+80,w,57))panel=Panel.Maps;
+                if(Button("创建房间","HOST",left,m+144,w,54))panel=Panel.Room;
+                if(Button("加入房间","JOIN",left,m+205,w,54))panel=Panel.Join;
+                if(Button("操作指南","KEYS",left,m+266,w,50))panel=Panel.Controls;
+                if(Button("游戏设置","SETTINGS",left,m+323,w,50))panel=Panel.Settings;
+                if(Button("退出游戏","EXIT",left,m+380,w,50)){Save();Application.Quit();}
             }else if(panel==Panel.Main){
                 Txt("暂停菜单",left,y+31,w,86,52,Paper,0,1);
                 Txt(hosting||client?"联机对局仍在进行":"已暂停单人对局",left,y+129,w,36,19,Muted);
@@ -222,14 +203,23 @@ namespace Skybreak
                 if(Button("操作指南","KEYS",left,y+373,w,60))panel=Panel.Controls;
                 if(Button(hosting?"关闭房间":"返回大厅","LEAVE",left,y+473,w,60))Home();
             }else {
-                string title=panel==Panel.Room?"创建房间":panel==Panel.Join?"加入房间":panel==Panel.Controls?"操作指南":"游戏设置";
+                string title=panel==Panel.Maps?"选择地图":panel==Panel.Room?"创建房间":panel==Panel.Join?"加入房间":panel==Panel.Controls?"操作指南":"游戏设置";
                 Txt(title,left,y+5,w+100,82,48,Paper,0,1);Box(left,y+99,52,4,Acid);y+=133;
+                if(panel==Panel.Maps){
+                    for(int i=0;i<StageCount;i++){
+                        if(Button(Maps[i],Sectors[i],left,y+i*63,w,55,choice==i)){choice=i;Save();}
+                    }
+                    Txt("左右方向键预览    /    ESC 返回大厅",left,y+313,w,30,15,Muted);
+                    if(Button("快速开战","ENTER",left,y+354,w,66,true)){Begin(false);return;}
+                }
                 if(panel==Panel.Room){
                     playerName=Entry("你的代号",playerName,12,left,y,w);
                     Stepper("机器人",botCount+" 人",ref botCount,0,7,left,y+111,w);
                     Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,left,y+174,w);
-                    Txt("把本机局域网地址告诉好友",left,y+254,w,28,17,Muted);
-                    Txt(localAddress,left,y+284,w+300,36,19,Ice,0,1);
+                    int previous=choice;
+                    Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,y+237,w);
+                    if(previous!=choice)Save();
+                    Txt("房主 IP    "+localAddress,left,y+297,w+300,35,17,Ice,0,1);
                     if(Button("开启对局","TCP   27941",left,y+348,w,70,true)) {Begin(true);return;}
                 }
                 if(panel==Panel.Join){
@@ -242,7 +232,7 @@ namespace Skybreak
                 if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
                     string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
-                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1    2    /    滚轮","TAB","ESC","ALT  +  ENTER","F3"};
+                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC","ALT  +  ENTER","F3"};
                     for(int i=0;i<names.Length;i++){
                         Txt(names[i],left,y+45*i,w,45,18,Paper);
                         Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));
@@ -257,15 +247,15 @@ namespace Skybreak
             if(!overlay){
                 float x=W-373;
                 Box(x,H-153,300,97,A(Ink,.83f));Box(x,H-153,5,97,Acid);
-                Txt("RELAY  09",x+23,H-145,180,42,24,Paper,0,2);
-                Txt("中继站",x+180,H-142,96,40,17,Ice,2,1);
+                Txt(Sectors[stage],x+23,H-145,180,42,21,Paper,0,2);
+                Txt(Maps[stage],x+180,H-142,96,40,17,Ice,2,1);
                 Txt("5 分钟      /      率先击杀 12 人获胜",x+24,H-105,267,35,16,Paper);
             }
         }
         void OnGUI()
         {
             if(view==null || actions==null || track!=null && track.noUI)return;
-            if(phase==Phase.Match && !pause && Event.current.type!=EventType.Repaint)return;
+            if(phase==Phase.Match && !pause && !scores.IsPressed())return;
             EnsureUI();
             scale=Mathf.Min(Screen.width/1440f,Screen.height/900f);
             W=Screen.width/scale;H=Screen.height/scale;

@@ -9,10 +9,10 @@ namespace Skybreak
             float x=W*.5f,y=H*.5f;
             bool end=phase==Phase.Podium;
             if(end || scores.IsPressed()){Board(end);return;}
-            if(Event.current.type!=EventType.Repaint)return;
+            if(!batching)return;
             float hurt=Mathf.Clamp01(damageFx*2);
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
-                Box(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),edge);
+                HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),true);
             if(hurt>0){
                 for(int n=-2;n<=2;n++){
                     float ang=(hurtAngle+n*8)*Mathf.Deg2Rad;
@@ -64,11 +64,16 @@ namespace Skybreak
             int gunIndex=me.gun;bool empty=me.clip[gunIndex]<=Mag[gunIndex]*.24f;
             float bx=W-345;
             Box(bx,by,309,81,dark);
-            Txt(gunIndex==0?"AX-30":"SG-7",bx+17,by+7,124,35,24,Paper,0,2);
-            Txt(gunIndex==0?"自动步枪":"霰弹枪",bx+19,by+40,129,29,15,Muted,0,1);
+            Txt(Models[gunIndex],bx+17,by+7,124,35,24,Paper,0,2);
+            Txt(Classes[gunIndex],bx+19,by+40,129,29,15,Muted,0,1);
             Txt(me.clip[gunIndex].ToString("00"),bx+114,by+4,100,70,45,empty?Rust:Acid,2,2);
             Txt("/  "+me.stock[gunIndex],bx+225,by+21,80,43,20,Paper,0,1);
             Box(bx+139,by+69,149*me.clip[gunIndex]/Mag[gunIndex],3,empty?Rust:Acid);
+            for(int i=0;i<Weapons;i++){
+                float px=bx+i*79;
+                Box(px,by-27,72,23,A(Ink,gunIndex==i?.89f:.66f));
+                Txt((i+1)+"  "+Models[i],px,by-27,72,23,12,gunIndex==i?Acid:Muted,1,1);
+            }
             if(me.reload>0 || empty){
                 Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
                 if(me.reload>0){
@@ -83,7 +88,7 @@ namespace Skybreak
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
             if(ad<.82f){
-                float dist=6+(gunIndex==0?0:17)+aimBloom*11+me.pace*6;
+                float dist=6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6;
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
                     var a=new Vector2(x,y)+dir*dist;var b=a+dir*8;
@@ -105,7 +110,7 @@ namespace Skybreak
             float left=W*.5f-378,top=H*.5f-320;
             Box(left,top,756,621,A(Ink,.91f));Box(left,top,756,5,Acid);
             Txt(end?(winner=="平局"?"平局   /   DRAW":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
-            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":"RELAY 09     /     ROUND  "+round,left+37,top+83,660,32,17,Acid,0,1);
+            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     ROUND  "+round,left+37,top+83,660,32,17,Acid,0,1);
             string[] heads={"排名","玩家","击杀","阵亡"};
             float[] cols={36,131,515,635};
             for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,130,37,16,Muted);

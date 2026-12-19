@@ -13,18 +13,39 @@ namespace Skybreak
             "spawn", "victory", "hurt", "switch", "empty", "jump"
         };
 
-        readonly AudioClip[,] shots = new AudioClip[2, 3];
-        readonly AudioClip[] steps = new AudioClip[4];
-        readonly Dictionary<string, AudioClip> cues = new Dictionary<string, AudioClip>();
-        readonly List<AudioClip> owned = new List<AudioClip>(24);
-        AudioSource[] local, world, feedback;
+        const int Takes = 3, Weapons = 4;
+        const int WindFrames = 16 * Rate, ThemeFrames = 20 * Rate;
+        const int MenuBlock = 16384, QuietBlock = 4096; // Stereo frames, not interleaved sample indices.
+
+        readonly struct Sample
+        {
+            public readonly AudioClip clip;
+            public readonly double seconds;
+            public Sample(AudioClip clip, int frames) { this.clip = clip; seconds = (double)frames / Rate; }
+        }
+
+        struct Voice
+        {
+            public AudioSource source;
+            public double until;
+        }
+
+        readonly Sample[,] shots = new Sample[Weapons, Takes];
+        readonly Sample[,] field = new Sample[Weapons, Takes];
+        readonly Sample[] steps = new Sample[4];
+        readonly Dictionary<string, Sample> cues = new Dictionary<string, Sample>(12);
+        readonly List<AudioClip> owned = new List<AudioClip>(42);
+        readonly int[] next = new int[Weapons * 2];
+        Voice[] local, world, feedback;
         AudioSource air, score;
         GameObject rack;
-        Task<float[][]> beds;
+        Task beds;
+        float[] wind, theme;
+        int offset;
         bool menu;
         uint variation = 7109;
-        int foot, rifle, scatter;
-        double lastBlast = -1, lastContact = -1;
+        int foot, previousGun = -1;
+        double lastPlayer = -1, lastField = -1, lastContact = -1;
 
         public void Init()
         {
@@ -34,15 +55,33 @@ namespace Skybreak
             rack.SetActive(isActiveAndEnabled);
             air = Source("Ridge wind", false, 140);
             score = Source("Relay theme", false, 100);
-            local = Pool("Player", 10, false, 42);
-            world = Pool("Field", 12, true, 110);
-            feedback = Pool("Feedback", 8, false, 32);
+            local = Pool("Player", 8, false, 42);
+            world = Pool("Field", 16, true, 110);
+            feedback = Pool("Feedback", 6, false, 32);
 
-            // Long stereo renders run off the main thread. Only upload touches Unity.
-            beds = Task.Run(() => new[] { Synth.Wind(), Synth.Theme() });
-            for (int w = 0; w < 2; w++)
-                for (int v = 0; v < 3; v++)
-                    shots[w, v] = Upload(w == 0 ? "Rifle" : "Scatter", Synth.Gun(w == 1, v));
+            // Allocate both long clips and their staging storage at startup. The worker
+            // owns only the two arrays, never an AudioClip or a scene object.
+            air.clip = Create("Across the array", WindFrames, 2);
+            score.clip = Create("Daylink", ThemeFrames, 2);
+            air.loop = score.loop = true;
+            air.volume = score.volume = 0f;
+            var w = wind = new float[WindFrames * 2];
+            var m = theme = new float[ThemeFrames * 2];
+            beds = Task.Run(() => { Synth.Wind(w); Synth.Theme(m); });
+
+            // Every weapon and variation is playable when Init returns. Short field
+            // copies keep long local reflections out of crowded positional channels.
+            for (int gun = 0; gun < Weapons; gun++)
+            {
+                string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : "Rifle";
+                for (int v = 0; v < Takes; v++)
+                {
+                    float[] pcm = Synth.Gun(gun, v);
+                    shots[gun, v] = Upload(name, pcm);
+                    int frames = Synth.FieldCut(gun, pcm);
+                    field[gun, v] = Upload(name + " / field", pcm.AsSpan(0, frames));
+                }
+            }
             for (int v = 0; v < steps.Length; v++)
                 steps[v] = Upload("Deck", Synth.Boot(v));
             foreach (string id in Ids)
@@ -69,93 +108,184 @@ namespace Skybreak
             return s;
         }
 
-        AudioSource[] Pool(string label, int count, bool positional, int priority)
+        Voice[] Pool(string label, int count, bool positional, int priority)
         {
-            var pool = new AudioSource[count];
-            for (int i = 0; i < count; i++) pool[i] = Source(label, positional, priority);
+            var pool = new Voice[count];
+            for (int i = 0; i < count; i++) pool[i].source = Source(label, positional, priority);
             return pool;
         }
 
-        AudioClip Upload(string label, float[] data, int channels = 1)
+        AudioClip Create(string label, int frames, int channels)
         {
-            var clip = AudioClip.Create(label, data.Length / channels, channels, Rate, false);
-            clip.SetData(data, 0);
+            var clip = AudioClip.Create(label, frames, channels, Rate, false);
             owned.Add(clip);
             return clip;
         }
 
-        public void Menu(bool on) => menu = on;
-
-        void Update()
+        Sample Upload(string label, ReadOnlySpan<float> data)
         {
-            if (rack == null) return;
-            if (beds != null && beds.IsCompleted)
-            {
-                var done = beds;
-                beds = null;
-                if (done.IsFaulted) Debug.LogException(done.Exception, this);
-                else
-                {
-                    air.clip = Upload("Across the array", done.Result[0], 2);
-                    score.clip = Upload("Daylink", done.Result[1], 2);
-                    air.loop = score.loop = true;
-                    air.volume = score.volume = 0f;
-                }
-            }
-            if (air.clip == null) return;
-            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
-            if (!air.isPlaying) air.Play();
-            air.volume = Mathf.MoveTowards(air.volume, menu ? .038f : .068f, dt * .065f);
-            if (menu && !score.isPlaying) score.Play();
-            score.volume = Mathf.MoveTowards(score.volume, menu ? .225f : 0f, dt * (menu ? .23f : .55f));
-            if (!menu && score.isPlaying && score.volume <= 0f) score.Stop();
+            var clip = Create(label, data.Length, 1);
+            if (!clip.SetData(data, 0)) Debug.LogError("Could not upload " + label, this);
+            return new Sample(clip, data.Length);
         }
 
-        void Play(AudioSource[] pool, AudioClip clip, Vector3 pos, float volume, float pitchRange)
+        public void Menu(bool on)
         {
-            // Leave active tails intact. Reduce the gain of dense bursts before playback.
-            int busy = 0;
-            AudioSource free = null;
-            foreach (var source in pool)
+            if (on && !menu && rack != null) ResetVoices();
+            menu = on;
+        }
+
+        void ResetVoices()
+        {
+            Stop(local);
+            Stop(world);
+            Stop(feedback);
+            lastPlayer = lastField = lastContact = -1;
+            previousGun = -1;
+        }
+
+        static void Stop(Voice[] pool)
+        {
+            for (int i = 0; i < pool.Length; i++)
             {
-                if (source.isPlaying) busy++;
-                else if (free == null) free = source;
+                if (pool[i].until > 0) pool[i].source.Stop();
+                pool[i].until = 0;
             }
-            if (free == null) return;
-            if (pool == world) free.transform.position = pos;
+        }
+
+        void UploadBlock(AudioSource source, ref float[] data, int frames)
+        {
+#if ENABLE_PROFILER
+            using var scope = BackgroundUpload.Auto();
+#endif
+            int n = Math.Min(frames, data.Length / 2 - offset);
+            if (!source.clip.SetData(data.AsSpan(offset * 2, n * 2), offset))
+            {
+                Debug.LogError("Could not upload background audio", this);
+                source.clip = null;
+                data = null;
+                offset = 0;
+                return;
+            }
+            offset += n;
+            if (offset == data.Length / 2)
+            {
+                data = null;
+                offset = 0;
+            }
+        }
+
+#if ENABLE_PROFILER
+        static readonly Unity.Profiling.ProfilerMarker BackgroundUpload =
+            new Unity.Profiling.ProfilerMarker("Soundscape.BackgroundUpload");
+#endif
+
+        // After Relay.Update has sent this frame's shots. Never wait, synthesize,
+        // allocate a clip, or copy a full stereo track on the combat path.
+        void LateUpdate()
+        {
+            if (rack == null) return;
+            if (beds != null)
+            {
+                if (!beds.IsCompleted) return;
+                var done = beds;
+                beds = null;
+                if (done.IsFaulted || done.IsCanceled)
+                {
+                    if (done.IsFaulted) Debug.LogException(done.Exception, this);
+                    wind = theme = null;
+                    air.clip = score.clip = null;
+                    return;
+                }
+            }
+            if (wind != null)
+            {
+                if (!menu && AudioSettings.dspTime - Math.Max(lastPlayer, lastField) < .35) return;
+                UploadBlock(air, ref wind, menu ? MenuBlock : QuietBlock);
+                if (wind != null) return;
+            }
+            else if (theme != null && menu) UploadBlock(score, ref theme, MenuBlock);
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+            if (air.clip != null)
+            {
+                if (!air.isPlaying) air.Play();
+                float goal = menu ? .038f : .068f;
+                if (air.volume != goal) air.volume = Mathf.MoveTowards(air.volume, goal, dt * .065f);
+            }
+            if (theme != null || score.clip == null) return;
+            if (menu && !score.isPlaying) score.Play();
+            if (menu || score.volume > 0f)
+            {
+                score.volume = Mathf.MoveTowards(score.volume, menu ? .225f : 0f, dt * (menu ? .23f : .55f));
+                if (!menu && score.volume <= 0f) score.Stop();
+            }
+        }
+
+        void Play(Voice[] pool, Sample sample, Vector3 pos, float volume, float pitchRange, double now)
+        {
+            // Durations are known for these non-streamed one-shots. Scan managed
+            // deadlines rather than querying every native voice for every trigger.
+            int busy = 0, slot = -1;
+            for (int i = 0; i < pool.Length; i++)
+            {
+                if (pool[i].until > now) busy++;
+                else if (slot < 0) slot = i;
+            }
+            if (slot < 0) return;
+            ref Voice voice = ref pool[slot];
+            AudioSource source = voice.source;
+            if (pool == world) source.transform.position = pos;
             variation = unchecked(variation * 1664525u + 1013904223u);
-            free.pitch = 1f + ((variation >> 16) / 32768f - 1f) * pitchRange;
-            free.volume = volume / (1f + busy * (pool == world ? .19f : .075f));
-            free.clip = clip;
-            free.Play();
+            float pitch = 1f + ((variation >> 16) / 32768f - 1f) * pitchRange;
+            source.pitch = pitch;
+            source.volume = volume / (1f + busy * (pool == world ? .112f : .075f));
+            source.clip = sample.clip;
+            voice.until = now + sample.seconds / pitch + .009;
+            source.Play();
+        }
+
+        static float GunGain(int gun, bool mine, double gap, bool same)
+        {
+            if (!mine)
+            {
+                float gain = gun == 1 ? .25f : gun == 2 ? .142f : gun == 3 ? .153f : .2f;
+                return gap < .026 ? gain * .62f : gain;
+            }
+            if (gun == 2) return same && gap < .115 ? .275f : .347f;
+            float localGain = gun == 1 ? .54f : gun == 3 ? .433f : .46f;
+            return gap < .034 ? localGain * .83f : localGain;
         }
 
         public void Shot(Vector3 pos, int weapon, bool mine)
         {
             if (rack == null || !isActiveAndEnabled) return;
-            bool heavy = weapon == 1;
-            int take = heavy ? scatter++ % 3 : rifle++ % 3;
+            if ((uint)weapon >= Weapons) weapon = 0;
+            int bank = weapon + (mine ? 0 : Weapons);
+            int take = next[bank];
+            next[bank] = (take + 1) % Takes;
             double now = AudioSettings.dspTime;
-            float gain = mine ? (heavy ? .54f : .46f) : (heavy ? .25f : .2f);
-            if (now - lastBlast < .034) gain *= mine ? .83f : .46f;
-            lastBlast = now;
-            Play(mine ? local : world, shots[heavy ? 1 : 0, take], pos, gain, .037f);
+            float gain = GunGain(weapon, mine, now - (mine ? lastPlayer : lastField), weapon == previousGun);
+            if (mine) { lastPlayer = now; previousGun = weapon; }
+            else lastField = now;
+            float spread = weapon == 2 ? .025f : weapon == 3 ? .017f : .037f;
+            Play(mine ? local : world, mine ? shots[weapon, take] : field[weapon, take], pos, gain, spread, now);
         }
 
         public void Step(Vector3 pos, bool mine)
         {
             if (rack == null || !isActiveAndEnabled) return;
-            Play(mine ? local : world, steps[foot++ & 3], pos, mine ? .123f : .15f, .085f);
+            Play(mine ? local : world, steps[foot++ & 3], pos, mine ? .123f : .15f, .085f, AudioSettings.dspTime);
         }
 
         public void Cue(string id)
         {
             if (rack == null || !isActiveAndEnabled || id == null || !cues.TryGetValue(id, out var clip)) return;
             float gain = .16f;
+            double now = AudioSettings.dspTime;
             switch (id)
             {
                 case "hit": case "head":
-                    double now = AudioSettings.dspTime;
                     if (id == "hit" && now - lastContact < .035) return;
                     lastContact = now;
                     gain = id == "head" ? .235f : .19f;
@@ -164,12 +294,14 @@ namespace Skybreak
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
-            Play(feedback, clip, Vector3.zero, gain, 0f);
+            Play(feedback, clip, Vector3.zero, gain, 0f, now);
         }
 
         void OnDisable()
         {
-            if (rack != null) rack.SetActive(false);
+            if (rack == null) return;
+            ResetVoices();
+            rack.SetActive(false);
         }
 
         void OnEnable()
@@ -194,10 +326,17 @@ namespace Skybreak
             readonly int channels;
             uint seed;
 
-            Synth(double duration, uint seed, bool stereo = false)
+            Synth(float[] stereo, uint seed)
             {
                 this.seed = seed;
-                channels = stereo ? 2 : 1;
+                channels = 2;
+                samples = stereo;
+            }
+
+            Synth(double duration, uint seed)
+            {
+                this.seed = seed;
+                channels = 1;
                 samples = new float[(int)Math.Round(duration * Rate) * channels];
             }
 
@@ -287,8 +426,71 @@ namespace Skybreak
                 return samples;
             }
 
-            public static float[] Gun(bool heavy, int take)
+            // The full local take has already been copied into its clip. Reuse
+            // its buffer to taper distant reflections without allocating another.
+            public static int FieldCut(int gun, float[] pcm)
             {
+                int end = gun == 1 ? 5856 : gun == 2 ? 2544 : gun == 3 ? 5712 : 4248;
+                int fade = gun == 2 ? 624 : 1152;
+                for (int i = 0; i < fade; i++)
+                {
+                    float t = i / (float)(fade - 1);
+                    pcm[end - 1 - i] *= t * t * (3f - 2f * t);
+                }
+                return end;
+            }
+
+            static float[] Compact(int take)
+            {
+                // VX-45. A short bright vent, light chamber snap and heel of the
+                // slide return inside one 69 ms cycle. No second sharp report.
+                var s = new Synth(.153, (uint)(81991 + 1543 * take));
+                double tune = 1 + (take - 1) * .041;
+                s.Dust(0, .022, 1450, 5750, 1.26f, .00085, 5.3);
+                s.Dust(.0008, .055, 430, 3400, 1.74f, .0011, 4.9);
+                s.Tone(.0006, .023, 1260 * tune, 496, .39f, .0009, 5.6);
+                s.Tone(.0016, .057, 407 * tune, 162 * tune, .69f, .0017, 4.7);
+                s.Tone(.003, .079, 226, 105 * tune, .52f, .0021, 5.2);
+                s.Dust(.009, .056, 135, 1640, 1.22f, .002, 4.1);
+                double click = .021 + .0014 * take;
+                s.Dust(click, .023, 790, 4370, .34f, .001, 5.3);
+                s.Tone(click + .0005, .022, 1680 * tune, 1090, .101f, .00065, 5.6);
+                s.Dust(.038, .029, 390, 2260, .34f, .002, 4.6);
+                s.Tone(.04, .029, 580 * tune, 253, .082f, .0015, 5);
+                s.Dust(.050, .101, 170, 1250, .37f, .009, 5);
+                return s.Finish(.6f);
+            }
+
+            static float[] Precision(int take)
+            {
+                // MR-12. Low filtered pressure and a pair of delayed, offset
+                // metal contacts. Keep the return audible between 310 ms shots.
+                var s = new Synth(.452, (uint)(115399 + 2347 * take));
+                double tune = 1 + (take - 1) * .023;
+                s.Dust(0, .039, 750, 2450, .59f, .0015, 5.4);
+                s.Dust(.0008, .093, 168, 1410, 2.13f, .0021, 5.3);
+                s.Dust(.004, .208, 58, 631, 2.49f, .0054, 5.2);
+                s.Tone(.001, .052, 521 * tune, 187, .31f, .0013, 6);
+                s.Tone(.0024, .174, 191 * tune, 66 * tune, .86f, .0037, 5.5);
+                s.Tone(.005, .235, 117 * tune, 46, .47f, .0058, 5.3);
+                s.Dust(.021, .087, 453, 2040, .57f, .005, 4.6);
+                double unlock = .048 + .002 * take;
+                s.Latch(unlock, .33f, .66 * tune);
+                s.Tone(unlock, .095, 277 * tune, 121, .29f, .0023, 4.8);
+                s.Dust(unlock + .017, .119, 267, 1520, .52f, .017, 3.9);
+                s.Dust(.117, .086, 143, 1840, .89f, .0024, 5.3);
+                s.Tone(.119, .074, 414 * tune, 193, .194f, .0012, 5.4);
+                s.Latch(.133, .215f, .85 * tune);
+                s.Dust(.078, .174, 157, 1020, .66f, .018, 4.6);
+                s.Dust(.142, .302, 89, 735, .55f, .034, 4.4);
+                return s.Finish(.64f);
+            }
+
+            public static float[] Gun(int weapon, int take)
+            {
+                if (weapon == 2) return Compact(take);
+                if (weapon == 3) return Precision(take);
+                bool heavy = weapon == 1;
                 var s = new Synth(heavy ? .88 : .55, (uint)(56017 + take * 2719));
                 double tune = 1 + (take - 1) * .032;
                 // Gas jet, chamber crack, barrel resonance and pressure wave.
@@ -417,9 +619,9 @@ namespace Skybreak
                 return s.Finish();
             }
 
-            public static float[] Wind()
+            public static void Wind(float[] pcm)
             {
-                var s = new Synth(16, 93143, true);
+                var s = new Synth(pcm, 93143);
                 // Crossfading gusts, panel-edge whistles and a distant transponder.
                 for (int i = 0; i < 8; i++)
                 {
@@ -432,14 +634,14 @@ namespace Skybreak
                 }
                 s.Bell(4.52, 880, .008f, 1.4, -.7f);
                 s.Bell(4.79, 659.25, .007f, 1.8, -.62f);
-                return s.Finish();
+                s.Finish();
             }
 
-            public static float[] Theme()
+            public static void Theme(float[] pcm)
             {
                 // Daylink, 96 BPM. Dm9 / Bbmaj9 / Fmaj9 / C6/9.
                 const double beat = .625;
-                var s = new Synth(32 * beat, 74071, true);
+                var s = new Synth(pcm, 74071);
                 double[] bass = { 73.416, 58.27, 43.654, 65.406 };
                 double[,] chords = {
                     { 174.61, 220, 261.63, 329.63 },
@@ -488,7 +690,7 @@ namespace Skybreak
                     if (bar != 7)
                         s.Bell(t + 2.5 * beat, chords[c, melody[7 - bar]] * 2, .079f, 1.35, .36f);
                 }
-                return s.Finish(.48f);
+                s.Finish(.48f);
             }
         }
     }

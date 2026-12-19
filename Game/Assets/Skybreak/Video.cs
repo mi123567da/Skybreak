@@ -40,6 +40,10 @@ namespace Skybreak
             Application.SetStackTraceLogType(LogType.Log,StackTraceLogType.None);
         }
 
+        partial void SettingsPage()
+        {
+            if(int.TryParse(Option("-page"),out int section))page=Mathf.Clamp(section,0,2);
+        }
         void SetPacing()
         {
             QualitySettings.vSyncCount=limit==0 && !unfocused ? 1:0;

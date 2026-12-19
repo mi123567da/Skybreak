@@ -80,6 +80,8 @@ namespace Skybreak.Editor
         public static void Windows()
         {
             Prepare();
+            if(Application.isBatchMode)EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);
+            StageBaker.BakeAll();
             var dest = Path.GetFullPath("../Builds/Windows/Skybreak.exe");
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {

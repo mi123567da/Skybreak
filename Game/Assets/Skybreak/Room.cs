@@ -10,7 +10,7 @@ namespace Skybreak
 {
     public sealed partial class Relay
     {
-        enum Msg : byte { Hello=1, Input, Snapshot, Shot, Damage }
+        enum Msg : byte { Hello=11, Input, Snapshot, Shot, Damage }
         LanWire wire;
         readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
@@ -126,14 +126,14 @@ namespace Skybreak
             foreach(var recipient in roster){
                 if(recipient.peer<0)continue;
                 wire.Send(recipient.peer,Packet(Msg.Snapshot,w=>{
-                    w.Write(recipient.id);w.Write(round);w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
+                    w.Write(recipient.id);w.Write(round);w.Write((byte)stage);w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
                     w.Write(winner);w.Write((byte)roster.Count);
                     foreach(var p in roster){
                         w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
                         w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
                         w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
-                        for(int n=0;n<2;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
+                        for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
                 }));
             }
@@ -198,7 +198,7 @@ namespace Skybreak
             var c=new Intent{axis=Vector2.ClampMagnitude(new Vector2(Read(r,1.01f),Read(r,1.01f)),1),
                 yaw=Read(r,10000),pitch=Read(r,85.01f),gun=r.ReadByte(),sprint=r.ReadBoolean(),focus=r.ReadBoolean(),
                 jump=r.ReadBoolean(),attack=r.ReadBoolean(),reload=r.ReadBoolean()};
-            if(c.gun>1)throw new InvalidDataException();
+            if(c.gun>=Weapons)throw new InvalidDataException();
             c.jump|=p.command.jump;c.reload|=p.command.reload;
             if(c.attack && !p.command.attack){p.press=c;p.tap=true;}
             p.command=c;p.lastPacket=Time.unscaledTime;
@@ -206,7 +206,7 @@ namespace Skybreak
         void ReadHost(Msg msg,BinaryReader r)
         {
             if(msg==Msg.Snapshot){ReceiveSnapshot(r);return;}
-            if(!playing)return;
+            if(!playing)throw new InvalidDataException();
             var a=ById(r.ReadInt32()); if(a==null)return;
             if(msg==Msg.Shot)ShowShot(a,ReadVec(r),ReadVec(r),r.ReadBoolean(),r.ReadBoolean());
             else if(msg==Msg.Damage){
@@ -219,6 +219,9 @@ namespace Skybreak
             bool first=phase==Phase.Connect, newRound=round!=epoch||first;
             // Only a fresh connection may acquire a different local slot.
             if(!first && (me==null || mine!=me.id))throw new InvalidDataException();
+            int field=r.ReadByte();
+            if(field>=StageCount || !first && stage!=field)throw new InvalidDataException();
+            if(first){SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
             round=epoch;remaining=Read(r);goal=r.ReadInt32();
             bool ended=r.ReadBoolean();winner=ended?CleanName(r.ReadString()):r.ReadString();int count=r.ReadByte();
             if(count>Capacity || count<1 || goal<1 || goal>100)throw new InvalidDataException();
@@ -236,10 +239,10 @@ namespace Skybreak
                 p.targetYaw=Read(r,10000);p.targetPitch=Read(r,90);p.pace=Read(r,2);
                 p.hp=r.ReadInt32();p.kills=r.ReadInt32();p.deaths=r.ReadInt32();
                 var oldGun=p.gun;float oldReload=p.reload;
-                p.gun=r.ReadInt32();if(p.gun<0||p.gun>1)throw new InvalidDataException();
+                p.gun=r.ReadInt32();if(p.gun<0||p.gun>=Weapons)throw new InvalidDataException();
                 p.shield=Read(r);p.respawn=Read(r);p.sprint=r.ReadBoolean();p.focus=r.ReadBoolean();
                 p.reload=Read(r);p.cool=Read(r);
-                for(int n=0;n<2;n++){p.clip[n]=r.ReadInt32();p.stock[n]=r.ReadInt32();}
+                for(int n=0;n<Weapons;n++){p.clip[n]=r.ReadInt32();p.stock[n]=r.ReadInt32();}
                 if(born){
                     p.grounded=false;p.Place(at);p.yaw=p.targetYaw;p.pitch=p.targetPitch;p.fall=0;p.move=Vector3.zero;
                     if(id==mine)FreshLife(p);else p.motor.enabled=false;

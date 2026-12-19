@@ -61,7 +61,10 @@ namespace Skybreak
                 input.attack=now>brain.react && now<brain.burst && Vector3.Angle(delta,p.Aim)<9f;
                 if(p.gun==1 && distance>17)input.gun=0;
                 else if(p.id%3==0 && distance<7)input.gun=1;
-                float desired=p.gun==0?10:5;
+                else if(p.gun==3 && distance<8)input.gun=2;
+                else if(p.id%4==1 && distance>19)input.gun=3;
+                if(p.gun==3){input.focus=true;input.attack&=!p.held && p.cool<=dt;}
+                float desired=p.gun==0?10:p.gun==3?16:p.gun==2?7:5;
                 Vector3 flank=Vector3.Cross(Vector3.up,delta.normalized)*brain.sign;
                 stride=distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,brain.goal)+flank*.28f :
                     (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*.72f;
@@ -91,13 +94,15 @@ namespace Skybreak
         {
             p.command=i;
             predictedShot-=dt;
-            if(i.attack && p.reload<=0 && p.cool<=.05f && p.clip[p.gun]>0 && predictedShot<=0 && p.gun==i.gun) {
+            bool trigger=i.attack && (p.gun!=3 || !p.held);
+            p.held=i.attack;
+            if(trigger && p.reload<=0 && p.cool<=.05f && p.clip[p.gun]>0 && predictedShot<=0 && p.gun==i.gun) {
                 predictedShot=Delay[p.gun]; Kick(p);
             }
         }
         void Kick(Pilot p)
         {
-            float factor=p.gun==0 ? 1:2.15f;
+            float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.72f:1.55f;
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
@@ -115,6 +120,8 @@ namespace Skybreak
         void Simulate(Pilot p,Intent input,float dt)
         {
             p.shield=Mathf.Max(0,p.shield-dt);
+            bool trigger=input.attack && (input.gun!=3 || !p.held || p.tap);
+            p.held=input.attack;
             float carry=TickWeaponTimer(ref p.cool,dt);
             p.sinceHurt+=dt;
             if(p.sinceHurt>=5 && p.hp<100){
@@ -142,7 +149,7 @@ namespace Skybreak
                 if(p==me)sound.Cue("reload");
                 return;
             }
-            if(!input.attack || p.cool>0 || p.clip[w]<=0)return;
+            if(!trigger || p.cool>0 || p.clip[w]<=0)return;
             p.shield=0;p.clip[w]--;p.cool=Delay[w]-carry;Shoot(p);
         }
         // Analytical hit zones match the rig and ignore the shooter's own controller.
@@ -165,7 +172,9 @@ namespace Skybreak
             int count=w==0?1:9;
             System.Array.Clear(hits,0,Capacity);System.Array.Clear(heads,0,Capacity);
             for(int i=0;i<count;i++){
-                float spread=w==1?(aim.focus?3.65f:5.55f):(aim.focus?.10f:.32f)+p.pace*.32f;
+                float spread=w==1?(aim.focus?3.65f:5.55f):
+                    w==2?(aim.focus?.32f:.82f)+p.pace*.51f:
+                    w==3?(aim.focus?0:1.42f)+p.pace*.18f:(aim.focus?.10f:.32f)+p.pace*.32f;
                 var ang=Random.insideUnitCircle*spread;
                 if(i==0&&w==1)ang=Vector2.zero;
                 var ray=Quaternion.Euler(aim.pitch+ang.y,aim.yaw+ang.x,0)*Vector3.forward;
@@ -185,7 +194,9 @@ namespace Skybreak
                     distance=Mathf.Min(h,body);index=k;head=h<=body;normal=-ray;
                 }
                 if(index>=0) {
-                    int raw=w==0?(head?48:24):(head?25:17);
+                    int raw=w==0?(head?48:24):w==1?(head?25:17):
+                        w==2?(head?27:16):(head?108:56);
+                    if(w==2 && distance>14)raw=Mathf.RoundToInt(raw*Mathf.Lerp(1,.62f,(distance-14)/18));
                     hits[index]+=Mathf.RoundToInt(raw*(p.bot?(.64f+.12f*matchDifficulty):1));
                     heads[index]|=head;
                 }

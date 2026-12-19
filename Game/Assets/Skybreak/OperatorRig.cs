@@ -9,6 +9,7 @@ namespace Skybreak
     public sealed class OperatorRig : MonoBehaviour
     {
         const float RifleTip = .852f, ShotgunTip = .744f;
+        const float CompactTip = .572f, MarksmanTip = 1.125f;
         const float Thigh = .45f, Shin = .445f, Arm = .305f, Forearm = .275f;
         const float Cycle = 2f * Mathf.PI;
         enum Joint { Hips, Chest, Helmet, LThigh, LShin, LFoot, RThigh, RShin, RFoot,
@@ -25,7 +26,8 @@ namespace Skybreak
         MeshFilter weaponMesh, numberPlate;
         Mesh digits;
         Material coating;
-        bool alive, shotgun, protectedSpawn, distant, muzzleLit, pending, fresh;
+        WeaponModel equipped;
+        bool alive, protectedSpawn, distant, muzzleLit, pending, fresh;
         int unit, lastFrame, stretched;
         float pitch, spinePitch, fired, struck, flinchSide, lastSolve, lastSample;
         float gait, speedMps, phase, strideLength, lift, flightTime;
@@ -43,7 +45,7 @@ namespace Skybreak
             public bool planted;
         }
 
-        float Tip => shotgun ? ShotgunTip : RifleTip;
+        float Tip => equipped.tip;
         public Vector3 Muzzle => gun == null ? transform.position :
             gun.TransformPoint(new Vector3(0f, 0f, Tip));
 
@@ -73,7 +75,8 @@ namespace Skybreak
                 Transform serial = Child(joints[(int)Joint.Chest], "Serial");
                 numberPlate = Attach(serial, null, parts.paint, out serialRenderer);
                 gun = Child(visual, "Weapon");
-                weaponMesh = Attach(gun, parts.rifle, parts.paint, out _);
+                equipped = parts.weapons[0];
+                weaponMesh = Attach(gun, equipped.near, parts.paint, out _);
                 flare = Child(gun, "Ignition");
                 Attach(flare, parts.flash, parts.lights, out _);
                 field = Child(visual, "Spawn field");
@@ -177,7 +180,8 @@ namespace Skybreak
             }
 
             bool far = parts.UseDistanceMesh(position, frame, distant);
-            bool changed = shotgun != (weapon == 1);
+            WeaponModel next = parts.weapons[(uint)weapon < (uint)parts.weapons.Length ? weapon : 0];
+            bool changed = equipped != next;
             if (far != distant || changed)
             {
                 if (far != distant)
@@ -187,9 +191,8 @@ namespace Skybreak
                     body.localBounds = SuitBounds;
                     serialRenderer.enabled = !far;
                 }
-                shotgun = weapon == 1;
-                weaponMesh.sharedMesh = shotgun ? (far ? parts.farShotgun : parts.shotgun)
-                                                : (far ? parts.farRifle : parts.rifle);
+                equipped = next;
+                weaponMesh.sharedMesh = far ? equipped.far : equipped.near;
                 if (changed) { fired = -100f; LightMuzzle(false); }
                 fresh = true;
             }
@@ -244,14 +247,14 @@ namespace Skybreak
 
         Vector3 SetWeapon(float age)
         {
-            float kick = Mathf.Clamp01(1f - age / (shotgun ? .185f : .104f));
-            Vector3 breech = restBreech - bore * new Vector3(0f, 0f, (shotgun ? .045f : .023f) * kick * kick);
+            float kick = Mathf.Clamp01(1f - age / equipped.recovery);
+            Vector3 breech = restBreech - bore * new Vector3(0f, 0f, equipped.recoil * kick * kick);
             gun.SetLocalPositionAndRotation(breech, bore);
             if (muzzleLit)
             {
-                float life = 1f - age / (shotgun ? .054f : .038f);
+                float life = 1f - age / equipped.burn;
                 if (life <= 0f) LightMuzzle(false);
-                else flare.localScale = Vector3.one * ((shotgun ? .85f : .63f) * Mathf.Sqrt(life));
+                else flare.localScale = Vector3.one * (equipped.flashScale * Mathf.Sqrt(life));
             }
             return breech;
         }
@@ -337,7 +340,7 @@ namespace Skybreak
 
             Vector3 left = waist + chest * new Vector3(-.216f, .375f, 0f);
             Sleeve(true, right, breech + bore * new Vector3(.014f, -.088f, .184f));
-            Sleeve(false, left, breech + bore * new Vector3(-.036f, -.062f, shotgun ? .385f : .426f));
+            Sleeve(false, left, breech + bore * new Vector3(-.036f, -.062f, equipped.support));
         }
 
         void Place(Joint joint, Vector3 p, Quaternion q) => joints[(int)joint].SetLocalPositionAndRotation(p, q);
@@ -435,13 +438,41 @@ namespace Skybreak
         enum Ink
         {
             Black, Rubber, Blue, Slate, Edge, Silver, Ivory, Oxblood, Red, Orange, Brass,
-            Signal, Fire, Amber, White, Teal, Mint, Ice
+            Signal, Fire, Amber, White, Teal, Mint, Ice, Sand
+        }
+
+        enum Pattern { Carbine, Scatter, VX45, MR12 }
+
+        // Held geometry, IK and the world-space muzzle use the same sockets at both LODs.
+        // Construct the eight meshes once per team. Switching only rebinds the filter.
+        sealed class WeaponModel
+        {
+            internal readonly Pattern kind;
+            internal readonly Ink colour;
+            internal readonly float tip, support, recoil, recovery, burn, flashScale;
+            internal readonly Mesh near, far;
+
+            internal WeaponModel(Pattern kind, string name, Ink colour, float tip, float support,
+                                 float recoil, float recovery, float burn, float flashScale)
+            {
+                this.kind = kind;
+                this.colour = colour;
+                this.tip = tip;
+                this.support = support;
+                this.recoil = recoil;
+                this.recovery = recovery;
+                this.burn = burn;
+                this.flashScale = flashScale;
+                near = Forge.Weapon(this, name, false);
+                far = Forge.Weapon(this, name + " LOD", true);
+            }
         }
 
         sealed class Parts
         {
             internal int users;
-            internal readonly Mesh suit, farSuit, rifle, farRifle, shotgun, farShotgun, flash, shield;
+            internal readonly Mesh suit, farSuit, flash, shield;
+            internal readonly WeaponModel[] weapons;
             internal readonly Material paint, guard, lights, hit;
             readonly Texture2D palette, contact, protection;
             int viewFrame = -1;
@@ -470,25 +501,9 @@ namespace Skybreak
             {
                 // SDR albedos. Red oxide shoulders and a smoked copper visor keep
                 // faction and facing readable without a permanent luminous outline.
-                int[] rgb =
-                {
-                    0x131920, 0x212932, 0x2e3e4b, 0x485967, 0x62737b, 0x9aa6a5,
-                    0xd7cfb8, 0x602d2d, 0xae3732, 0xcc642d, 0xad8554,
-                    0xe34736, 0xd45a23, 0xee9742, 0xf1c98a, 0x42877e, 0x74bcac, 0x95c6bd
-                };
-                palette = Swatches("Enamels", rgb);
-                // Only local inserts change on impact. Most of the body keeps
-                // its original lighting, texture, depth and shadow silhouette.
-                rgb[(int)Ink.Red] = 0xca5336;
-                rgb[(int)Ink.Signal] = 0xf2995e;
-                rgb[(int)Ink.Teal] = 0xc18853;
-                rgb[(int)Ink.Mint] = 0xe2b983;
-                contact = Swatches("Heat", rgb);
-                rgb[(int)Ink.Red] = 0x376d71;
-                rgb[(int)Ink.Signal] = 0x85c6bd;
-                rgb[(int)Ink.Teal] = 0x548f93;
-                rgb[(int)Ink.Mint] = 0xa1cbc1;
-                protection = Swatches("Insulation", rgb);
+                palette = Resources.Load<Texture2D>("SuitFinish");
+                contact = Resources.Load<Texture2D>("SuitHit");
+                protection = Resources.Load<Texture2D>("SuitGuard");
                 var lit = Shader.Find("Universal Render Pipeline/Lit");
                 paint = Enamel(lit, palette);
                 hit = Enamel(lit, contact);
@@ -497,10 +512,13 @@ namespace Skybreak
                 lights.SetTexture("_BaseMap", palette);
                 suit = Forge.Armour(false);
                 farSuit = Forge.Armour(true);
-                rifle = Forge.Weapon(false, false);
-                farRifle = Forge.Weapon(false, true);
-                shotgun = Forge.Weapon(true, false);
-                farShotgun = Forge.Weapon(true, true);
+                weapons = new[]
+                {
+                    new WeaponModel(Pattern.Carbine, "Carbine", Ink.Ivory, RifleTip, .426f, .023f, .104f, .038f, .63f),
+                    new WeaponModel(Pattern.Scatter, "Scatter", Ink.Orange, ShotgunTip, .385f, .045f, .185f, .054f, .85f),
+                    new WeaponModel(Pattern.VX45, "VX-45", Ink.Teal, CompactTip, .379f, .014f, .074f, .029f, .44f),
+                    new WeaponModel(Pattern.MR12, "MR-12", Ink.Sand, MarksmanTip, .442f, .034f, .165f, .022f, .19f)
+                };
                 flash = Forge.Ignition();
                 shield = Forge.Shield();
             }
@@ -514,30 +532,15 @@ namespace Skybreak
                 return material;
             }
 
-            static Texture2D Swatches(string label, int[] rgb)
-            {
-                var pixels = new Color32[32];
-                for (int i = 0; i < rgb.Length; ++i)
-                    pixels[i] = new Color32((byte)(rgb[i] >> 16), (byte)(rgb[i] >> 8), (byte)rgb[i], 255);
-                var texture = new Texture2D(32, 1, TextureFormat.RGBA32, false, false)
-                {
-                    name = "Relay / " + label, filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
-                };
-                texture.SetPixels32(pixels);
-                texture.Apply(false, true);
-                return texture;
-            }
-
             internal void Release()
             {
-                Destroy(suit); Destroy(farSuit); Destroy(rifle); Destroy(farRifle);
-                Destroy(shotgun); Destroy(farShotgun); Destroy(flash); Destroy(shield);
+                Destroy(suit); Destroy(farSuit); Destroy(flash); Destroy(shield);
+                foreach (WeaponModel model in weapons) { Destroy(model.near); Destroy(model.far); }
                 Destroy(paint); Destroy(hit); Destroy(guard); Destroy(lights);
-                Destroy(palette); Destroy(contact); Destroy(protection);
             }
         }
 
-        // One opaque submesh per piece. All faces sample the centres of palette texels.
+        // One opaque submesh per piece. Distant parts use constant texels to avoid shimmer.
         sealed class Forge
         {
             readonly bool distant;
@@ -548,14 +551,22 @@ namespace Skybreak
             readonly List<BoneWeight> skin = new List<BoneWeight>();
             Joint bone = Joint.Count;
 
-            Forge(bool distant = false) { this.distant = distant; }
+            Forge(bool distant = false, int capacity = 64, bool skinned = false)
+            {
+                this.distant = distant;
+                vertices.Capacity = normals.Capacity = uv.Capacity = capacity;
+                panels.Capacity = 2 * capacity;
+                if (skinned) skin.Capacity = capacity;
+            }
 
             Mesh Finish(string name)
             {
                 var m = new Mesh { name = "Relay / " + name };
                 m.SetVertices(vertices);
                 m.SetNormals(normals);
+                SuitFinish.Remap(vertices, normals, uv, panels, name.EndsWith(" LOD", System.StringComparison.Ordinal));
                 m.SetUVs(0, uv);
+                m.subMeshCount = 1;
                 m.SetTriangles(panels, 0);
                 if (skin.Count != 0)
                 {
@@ -725,7 +736,7 @@ namespace Skybreak
 
             internal static Mesh Armour(bool distant)
             {
-                var f = new Forge(distant);
+                var f = new Forge(distant, distant ? 4300 : 10600, true);
                 f.Belt();
                 f.Torso();
                 f.Reactor();
@@ -1032,58 +1043,83 @@ namespace Skybreak
                 Box(Ink.Black, 0f,-.219f,0f, .119f,.055f,.126f);
             }
 
-            internal static Mesh Weapon(bool scatter, bool distant)
+            internal static Mesh Weapon(WeaponModel model, string name, bool distant)
             {
-                var f = new Forge();
+                var f = new Forge(capacity: distant ? 480 : 2700);
                 if (distant)
                 {
                     f.Box(Ink.Blue, 0f,-.01f,.041f, .079f,.117f,.168f);
                     f.Box(Ink.Black, 0f,-.078f,.184f, .079f,.152f,.071f);
                     f.Box(Ink.Slate, 0f,0f,.251f, .105f,.13f,.291f);
-                    f.Box(scatter ? Ink.Orange : Ink.Ivory, 0f,.023f,.241f, .11f,.074f,.241f);
-                    f.Box(Ink.Black, 0f,.092f,.218f, .059f,.076f,.089f);
-                    f.Box(Ink.Blue, 0f,-.013f,.494f, .105f,.133f,.254f);
-                    f.Box(Ink.Rubber, -.018f,-.065f,scatter ? .385f : .426f, .15f,.128f,.121f);
-                    if (scatter)
-                    {
-                        f.Tube(Ink.Black, 0f,-.065f,.528f, .051f,.263f, 6);
-                        f.Tube(Ink.Slate, 0f,0f,ShotgunTip-.081f, .061f,.162f, 8);
-                    }
+                    f.Box(model.colour, 0f,.023f,.241f, .11f,.074f,.241f);
+                    if (model.kind != Pattern.MR12)
+                        f.Box(Ink.Black, 0f,.092f,.218f, .059f,.076f,.089f);
+                    if (model.kind == Pattern.Carbine || model.kind == Pattern.Scatter)
+                        f.Box(Ink.Blue, 0f,-.013f,.494f, .105f,.133f,.254f);
+                    f.Box(Ink.Rubber, -.018f,-.065f,model.support, .15f,.128f,.121f);
+                    if (model.kind == Pattern.VX45) f.Compact(true);
+                    else if (model.kind == Pattern.MR12) f.Marksman(true);
                     else
                     {
-                        f.Box(Ink.Blue, 0f,-.116f,.318f, .067f,.213f,.089f, -12f);
-                        f.Tube(Ink.Black, 0f,0f,RifleTip-.123f, .033f,.246f, 6);
-                        f.Tube(Ink.Blue, 0f,0f,RifleTip-.044f, .043f,.088f, 6);
+                        if (model.kind == Pattern.Scatter)
+                        {
+                            f.Tube(Ink.Black, 0f,-.065f,.528f, .051f,.263f, 6);
+                            f.Tube(Ink.Slate, 0f,0f,ShotgunTip-.081f, .061f,.162f, 8);
+                        }
+                        else
+                        {
+                            f.Box(Ink.Blue, 0f,-.116f,.318f, .067f,.213f,.089f, -12f);
+                            f.Tube(Ink.Black, 0f,0f,RifleTip-.123f, .033f,.246f, 6);
+                            f.Tube(Ink.Blue, 0f,0f,RifleTip-.044f, .043f,.088f, 6);
+                        }
+                        f.Box(Ink.Orange, 0f,0f,.614f, .108f,.136f,.032f);
                     }
-                    f.Box(Ink.Orange, 0f,0f,.614f, .108f,.136f,.032f);
-                    return f.Finish(scatter ? "Scatter LOD" : "Carbine LOD");
                 }
-                f.Receiver(scatter);
-                if (scatter) f.Shotgun();
-                else f.Rifle();
-                f.Gloves(scatter ? .385f : .426f);
-                return f.Finish(scatter ? "Scatter" : "Carbine");
+                else
+                {
+                    f.Receiver(model);
+                    switch (model.kind)
+                    {
+                        case Pattern.Carbine: f.Rifle(); break;
+                        case Pattern.Scatter: f.Shotgun(); break;
+                        case Pattern.VX45: f.Compact(false); break;
+                        case Pattern.MR12: f.Marksman(false); break;
+                    }
+                    f.Gloves(model.support);
+                }
+                return f.Finish(name);
             }
 
-            void Receiver(bool scatter)
+            void Receiver(WeaponModel model)
             {
-                // Stock, cheek pad, trigger frame and a common reflex sight.
-                Plate(Ink.Black, 0f,-.018f,-.028f, .082f,.157f,.051f, 5f);
-                Plate(Ink.Slate, 0f,.004f,.051f, .074f,.078f,.15f);
-                Box(Ink.Blue, 0f,-.053f,.043f, .042f,.031f,.159f, -16f);
+                if (model.kind == Pattern.VX45)
+                {
+                    Plate(Ink.Black, 0f,-.014f,.011f, .065f,.124f,.039f, 4f);
+                    for (int s = -1; s <= 1; s += 2)
+                        Box(Ink.Edge, s*.028f,-.008f,.078f, .018f,.025f,.13f);
+                    Box(Ink.Teal, 0f,-.055f,.038f, .072f,.027f,.086f, -14f);
+                }
+                else
+                {
+                    Plate(Ink.Black, 0f,-.018f,-.028f, .082f,.157f,.051f, 5f);
+                    Plate(Ink.Slate, 0f,.004f,.051f, .074f,.078f,.15f);
+                    Box(Ink.Blue, 0f,-.053f,.043f, .042f,.031f,.159f, -16f);
+                }
                 Plate(Ink.Black, 0f,-.093f,.177f, .048f,.163f,.059f, 16f);
                 Box(Ink.Edge, 0f,-.048f,.215f, .022f,.06f,.014f, 9f);
                 Box(Ink.Blue, 0f,-.081f,.23f, .024f,.014f,.089f);
                 Plate(Ink.Blue, 0f,0f,.237f, .104f,.125f,.266f);
-                Plate(scatter ? Ink.Orange : Ink.Ivory, 0f,.023f,.239f, .108f,.074f,.24f);
+                Plate(model.colour, 0f,.023f,.239f, .108f,.074f,.24f);
                 Box(Ink.Black, 0f,.067f,.234f, .061f,.02f,.31f);
                 for (int s = -1; s <= 1; s += 2)
                 {
                     Box(Ink.Black, s*.054f,.021f,.235f, .009f,.027f,.126f);
                     Box(Ink.Silver, s*.06f,.022f,.262f, .007f,.017f,.054f);
                     Box(Ink.Teal, s*.059f,.019f,.141f, .011f,.013f,.024f);
-                    Box(Ink.Slate, s*.029f,.099f,.214f, .013f,.05f,.075f, 0f,0f,s*10f);
+                    if (model.kind != Pattern.MR12)
+                        Box(Ink.Slate, s*.029f,.099f,.214f, .013f,.05f,.075f, 0f,0f,s*10f);
                 }
+                if (model.kind == Pattern.MR12) return;
                 Box(Ink.Blue, 0f,.124f,.214f, .06f,.014f,.074f);
                 Box(Ink.Fire, 0f,.098f,.201f, .043f,.034f,.008f);
             }
@@ -1129,6 +1165,82 @@ namespace Skybreak
                 Tube(Ink.Orange, 0f,0f,.689f, .065f,.024f, 12);
                 Tube(Ink.Black, 0f,0f,ShotgunTip-.005f, .047f,.008f, 12);
                 Tube(Ink.Fire, 0f,0f,ShotgunTip-.0025f, .027f,.005f, 12);
+            }
+
+            void Compact(bool far)
+            {
+                // Swept magazine. A shared octagonal contour retains the curved
+                // silhouette under the support glove even in the distant mesh.
+                Shell(Ink.Blue, 0f,0f,.282f,
+                    new Slice(-.242f,.057f,.069f,.072f),
+                    new Slice(-.188f,.058f,.071f,.033f),
+                    new Slice(-.121f,.06f,.074f,.009f),
+                    new Slice(-.042f,.061f,.074f));
+                Box(Ink.Teal, 0f,-.238f,.353f, .072f,.033f,.084f, -32f);
+                if (far)
+                {
+                    Box(Ink.Teal, 0f,0f,.417f, .111f,.119f,.145f);
+                    Tube(Ink.Teal, 0f,0f,CompactTip-.053f, .043f,.106f, 8);
+                    return;
+                }
+                Box(Ink.Black, 0f,-.066f,.282f, .073f,.042f,.09f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Box(Ink.Edge, s*.031f,-.137f,.299f, .007f,.094f,.023f, -16f);
+                    Box(Ink.Edge, s*.031f,-.201f,.326f, .007f,.05f,.023f, -34f);
+                }
+                Plate(Ink.Teal, 0f,0f,.418f, .112f,.119f,.148f);
+                Box(Ink.Black, 0f,.063f,.426f, .051f,.019f,.105f);
+                for (int i = 0; i < 3; ++i)
+                    Box(Ink.Blue, 0f,.02f,.382f+i*.033f, .116f,.043f,.015f, -25f);
+                Tube(Ink.Rubber, 0f,0f,.496f, .04f,.063f, 8);
+                Tube(Ink.Teal, 0f,0f,.535f, .046f,.064f, 10);
+                Tube(Ink.Mint, 0f,0f,.552f, .048f,.009f, 10);
+                Tube(Ink.Black, 0f,0f,CompactTip-.004f, .035f,.008f, 10);
+            }
+
+            void Marksman(bool far)
+            {
+                const float lensY = .14f;
+                Box(Ink.Blue, 0f,-.102f,.302f, .081f,.15f,.111f, -5f);
+                Box(Ink.Black, 0f,.082f,.348f, .064f,.058f,.21f);
+                if (far)
+                {
+                    Box(Ink.Sand, 0f,0f,.536f, .105f,.119f,.383f);
+                    Tube(Ink.Blue, 0f,0f,.805f, .03f,.178f, 6);
+                    Tube(Ink.Rubber, 0f,0f,MarksmanTip-.128f, .048f,.256f, 8);
+                    Tube(Ink.Rubber, 0f,lensY,.317f, .048f,.337f, 8);
+                    Tube(Ink.Black, 0f,lensY,.479f, .064f,.117f, 8);
+                    return;
+                }
+
+                Plate(Ink.Black, 0f,-.169f,.307f, .091f,.03f,.121f, -5f);
+                Plate(Ink.Sand, 0f,0f,.536f, .106f,.122f,.385f);
+                Box(Ink.Blue, 0f,.066f,.548f, .057f,.019f,.331f);
+                Box(Ink.Brass, 0f,-.051f,.584f, .082f,.029f,.272f);
+                for (int i = 0; i < 4; ++i)
+                    Box(Ink.Rubber, 0f,.016f,.489f+i*.057f, .109f,.022f,.037f, -14f);
+                Tube(Ink.Blue, 0f,0f,.81f, .029f,.203f, 10);
+                Tube(Ink.Brass, 0f,0f,.743f, .044f,.042f, 10);
+                Tube(Ink.Black, 0f,0f,.876f, .04f,.065f, 10);
+                Tube(Ink.Rubber, 0f,0f,MarksmanTip-.13f, .048f,.252f, 12);
+                Tube(Ink.Slate, 0f,0f,.904f, .05f,.029f, 12);
+                Tube(Ink.Slate, 0f,0f,MarksmanTip-.021f, .05f,.03f, 12);
+                Tube(Ink.Black, 0f,0f,MarksmanTip-.004f, .032f,.008f, 12);
+
+                // Oversize objective bell, separate eyepiece, bridged rings and
+                // a recessed blue-green lens. The scope stays on the same opaque mesh.
+                Tube(Ink.Blue, 0f,lensY,.328f, .037f,.296f, 10);
+                Tube(Ink.Black, 0f,lensY,.193f, .052f,.091f, 12);
+                Tube(Ink.Slate, 0f,lensY,.167f, .054f,.019f, 12);
+                for (int i = 0; i < 2; ++i)
+                    Tube(Ink.Sand, 0f,lensY,.264f+i*.132f, .046f,.029f, 10);
+                Tube(Ink.Black, 0f,.18f,.332f, .032f,.054f, 8,90f);
+                Tube(Ink.Slate, .038f,lensY,.332f, .028f,.042f, 8,0f,90f);
+                Tube(Ink.Rubber, 0f,lensY,.481f, .063f,.107f, 12);
+                Tube(Ink.Brass, 0f,lensY,.505f, .065f,.013f, 12);
+                Tube(Ink.Black, 0f,lensY,.535f, .054f,.012f, 12);
+                Tube(Ink.Teal, 0f,lensY,.541f, .042f,.006f, 12);
             }
 
             void Gloves(float support)
@@ -1182,4 +1294,3 @@ namespace Skybreak
         }
     }
 }
-

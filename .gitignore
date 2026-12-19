@@ -51,3 +51,9 @@
 # UE work is tracked on the unreal branch only
 /Unreal/
 /Tests/.check/
+
+# Built by StageBaker.BakeAll before each Windows build
+/Game/Assets/GeneratedStages/
+/Game/Assets/GeneratedStages.meta
+/Game/Assets/Resources/Stages/
+/Game/Assets/Resources/Stages.meta

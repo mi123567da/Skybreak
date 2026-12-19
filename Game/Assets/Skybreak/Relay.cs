@@ -12,12 +12,29 @@ namespace Skybreak
     public sealed partial class Relay : MonoBehaviour
     {
         enum Phase { Home, Connect, Match, Podium }
-        enum Panel { Main, Room, Join, Controls, Settings }
+        enum Panel { Main, Room, Join, Controls, Settings, Maps }
         const float RoundLength = 300, Intermission = 9;
         const int Capacity = 8;
         static readonly string[] Callsigns = { "ROOK", "KITE", "JUNO", "EMBER", "ONYX", "AXIS", "SWIFT", "ECHO" };
-        static readonly int[] Mag = {30, 7};
-        static readonly float[] Delay = {.108f, .78f}, ReloadTime = {1.55f, 2.12f};
+        const int Weapons=4, StageCount=5;
+        static readonly string[] Models={"AX-30","SG-7","VX-45","MR-12"};
+        static readonly string[] Classes={"自动步枪","霰弹枪","冲锋枪","精确步枪"};
+        static readonly string[] Maps={"中继站","锻造厂","临港码头","穹顶花园","深层仓库"};
+        static readonly string[] Sectors={"RELAY 09","FOUNDRY 17","HARBOR 24","EDEN 31","VAULT 05"};
+        static readonly int[] Mag = {30,7,45,12};
+        static readonly float[] Delay = {.108f,.78f,.069f,.31f}, ReloadTime = {1.55f,2.12f,1.38f,1.88f};
+        int choice, stage;
+        bool navReady;
+        void SelectStage(int index)
+        {
+            if(stage==index && starts!=null)return;
+            LoadStage(index);
+            stage=index;
+            navReady=false;
+        }
+        partial void LoadStage(int index);
+        partial void StageCamera();
+        partial void MapShortcut();
         public struct Intent
         {
             public Vector2 axis;
@@ -29,7 +46,8 @@ namespace Skybreak
         sealed class Pilot
         {
             public int id,peer,life,kills,deaths,hp,gun,streak;
-            public int[] clip={30,7}, stock={120,35};
+            public int[] clip=new int[Weapons], stock=new int[Weapons];
+            public bool held;
             public float yaw,pitch,fall,cool,shield,respawn,reload,sinceHurt,pace,steps,lastPacket;
             public Vector3 move, targetPos, correction;
             public float targetYaw,targetPitch;
@@ -75,7 +93,7 @@ namespace Skybreak
         System.Random rng=new System.Random();
         float Rand(float low,float high)=>Mathf.Lerp(low,high,(float)rng.NextDouble());
         InputActionMap actions;
-        InputAction walk,look,jump,fire,scope,run,reload,primary,second,wheel,escape,scores,enter;
+        InputAction walk,look,jump,fire,scope,run,reload,primary,second,third,fourth,wheel,escape,scores,enter;
         Vector2 mouseTurn;
         float Dt => Mathf.Min(.055f,Time.deltaTime);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -101,10 +119,15 @@ namespace Skybreak
             view.cullingMask=~(1<<8);
             var worldData=view.GetUniversalAdditionalCameraData();
             worldData.renderPostProcessing=false;
-            starts=Arena.Build(map);
+            choice=Mathf.Clamp(PlayerPrefs.GetInt("stage",0),0,StageCount-1);
+            if(Option("-skyProbe")!="" || Option("-skyTrack")!=""){
+                if(!int.TryParse(Option("-stage"),out choice))choice=0;
+                choice=Mathf.Clamp(choice,0,StageCount-1);
+            }
+            SelectStage(choice);
             Skyline.Build(map,view);
             Physics.SyncTransforms();
-            nav=new ArenaNav(); nav.Bake(starts);
+            nav=new ArenaNav();
             gunCam=new GameObject("View model").AddComponent<Camera>();
             gunCam.transform.SetParent(view.transform,false); gunCam.cullingMask=1<<8;
             gunCam.nearClipPlane=.025f; gunCam.farClipPlane=6;
@@ -128,6 +151,7 @@ namespace Skybreak
         partial void FocusVideo(bool focused);
         partial void StartTrack();
         partial void StopTrack();
+        partial void ReleaseHud();
         void Bind()
         {
             actions=new InputActionMap("Relay");
@@ -137,7 +161,7 @@ namespace Skybreak
             look=actions.AddAction("Look",InputActionType.PassThrough,"<Mouse>/delta");
             InputAction Key(string path) => actions.AddAction(path,InputActionType.Button,"<Keyboard>/"+path);
             jump=Key("space"); run=Key("leftShift"); reload=Key("r"); escape=Key("escape");
-            primary=Key("1"); second=Key("2"); scores=Key("tab"); enter=Key("enter");
+            primary=Key("1"); second=Key("2"); third=Key("3"); fourth=Key("4"); scores=Key("tab"); enter=Key("enter");
             fire=actions.AddAction("Fire",InputActionType.Button,"<Mouse>/leftButton");
             scope=actions.AddAction("Aim",InputActionType.Button,"<Mouse>/rightButton");
             wheel=actions.AddAction("Cycle",InputActionType.PassThrough,"<Mouse>/scroll/y");
@@ -145,7 +169,7 @@ namespace Skybreak
         }
         void OnDestroy()
         {
-            StopTrack(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
+            StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
         }
         void OnApplicationFocus(bool focused)
         {
@@ -167,6 +191,7 @@ namespace Skybreak
         {
             if(testing)return;
             playerName=CleanName(playerName);
+            PlayerPrefs.SetInt("stage",choice);
             PlayerPrefs.SetInt("skill",difficulty);
             PlayerPrefs.SetInt("opponents",practiceBots);
             PlayerPrefs.SetString("callsign",playerName);
@@ -184,6 +209,7 @@ namespace Skybreak
             roster.Clear(); me=null; feed.Clear();
             effects.ClearAll();
             if(client)goal=12;
+            SelectStage(choice);
             phase=Phase.Home; panel=Panel.Main; pause=false; client=hosting=false;
             mouseTurn=Vector2.zero;
             notice=reason;
@@ -197,10 +223,12 @@ namespace Skybreak
             view.transform.position=eye;
             view.transform.LookAt(new Vector3(-4,3.55f,-1));
             view.fieldOfView=52;
+            if(stage!=0)StageCamera();
         }
         void Begin(bool host)
         {
             Home(); Save(); hosting=host;
+            if(!navReady){nav.Bake(starts);navReady=true;}
             int opponents=host?botCount:practiceBots;
             matchDifficulty=difficulty;
             if(host && !OpenHost()) return;
@@ -209,7 +237,7 @@ namespace Skybreak
             me=AddPilot(++nextId,playerName,false,-1);
             for(int i=0;i<opponents;i++) AddPilot(++nextId,FreeCallsign(),true,-1);
             Restart();
-            Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+opponents+" map starts="+starts.Length);
+            Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+opponents+" map starts="+starts.Length+" stage="+stage);
         }
         string FreeCallsign()
         {
@@ -247,8 +275,9 @@ namespace Skybreak
                 value+=nearest;
                 if(value>best){pos=candidate;best=value;}
             }
-            p.tap=p.grounded=false;p.life++;p.hp=100;p.clip[0]=30;p.clip[1]=7;p.stock[0]=120;p.stock[1]=35;
-            p.gun=p.bot && p.id%3==0?1:0;
+            p.held=p.tap=p.grounded=false;p.life++;p.hp=100;
+            for(int w=0;w<Weapons;w++){p.clip[w]=Mag[w];p.stock[w]=Mag[w]*(w==1?5:4);}
+            if(p.bot)p.gun=(p.id+2)%Weapons;else if(p.life==1)p.gun=0;
             p.shield=2.1f;p.respawn=p.reload=p.fall=p.sinceHurt=p.streak=0;
             p.cool=.28f;p.move=Vector3.zero;p.pace=0;p.sprint=p.focus=false;
             if(p==me && p.life==1 && round==1 && starts.Length>=7)pos=starts[6];
@@ -296,7 +325,10 @@ namespace Skybreak
             if(driver) return Drive(p);
             if(primary.WasPressedThisFrame())selected=0;
             if(second.WasPressedThisFrame())selected=1;
-            if(Mathf.Abs(wheel.ReadValue<float>())>.01f && swapDelay<=0) {selected=1-selected;swapDelay=.18f;}
+            if(third.WasPressedThisFrame())selected=2;
+            if(fourth.WasPressedThisFrame())selected=3;
+            float scroll=wheel.ReadValue<float>();
+            if(Mathf.Abs(scroll)>.01f && swapDelay<=0) {selected=(selected+Weapons+(scroll>0?-1:1))%Weapons;swapDelay=.12f;}
             mouseTurn=look.ReadValue<Vector2>()*sensitivity*Mathf.Lerp(1,adsMultiplier,ad);
             c.yaw=Mathf.Repeat(p.yaw+mouseTurn.x,360);
             c.pitch=Mathf.Clamp(p.pitch-mouseTurn.y,-85,85);
@@ -311,6 +343,7 @@ namespace Skybreak
         {
             if(actions==null)return;
             UpdateVideo();
+            if(phase==Phase.Home && !pause)MapShortcut();
             if(escape.WasPressedThisFrame()){
                 if(phase==Phase.Match && panel==Panel.Main) Pause(!pause);
                 else if(panel!=Panel.Main){if(panel==Panel.Settings)Save();panel=Panel.Main;}
@@ -319,7 +352,7 @@ namespace Skybreak
             if(phase==Phase.Home && panel==Panel.Main && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed!=true)Begin(false);
             if(wire!=null) NetworkTick();
             ProofTick();
-            if(!playing){ MenuCamera();return; }
+            if(!playing){ if(phase==Phase.Home)SelectStage(choice);MenuCamera();return; }
             if(pause&&!hosting&&!client)return;
             float dt=Dt;
             respawnFade=Mathf.Max(0,respawnFade-dt);
@@ -408,7 +441,7 @@ namespace Skybreak
             focusPhase=Mathf.MoveTowards(focusPhase,me.focus && me.reload<=0 ? 1:0,dt*5.8f);
             ad=focusPhase*focusPhase*(3-2*focusPhase);
             view.transform.SetPositionAndRotation(me.Eye,Quaternion.Euler(me.pitch,me.yaw,0));
-            view.fieldOfView=baseFov-zoomAmount*ad;
+            view.fieldOfView=baseFov-zoomAmount*ad*(me.gun==3?1.36f:me.gun==2?.78f:1);
             gunCam.fieldOfView=Mathf.Lerp(68,48,ad);
             float progress=me.reload>0 ? 1-Mathf.Clamp01(me.reload/ReloadTime[me.gun]):-1;
             gun.Pose(me.gun,ad,me.pace,progress,mouseTurn.x,mouseTurn.y,me.sprint);

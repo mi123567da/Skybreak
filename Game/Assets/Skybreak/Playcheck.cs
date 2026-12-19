@@ -22,7 +22,7 @@ namespace Skybreak
         void StartupOptions()
         {
             scenario=Option("-skyProbe");
-            string[] cases={"menu","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","full","squad"};
+            string[] cases={"menu","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","maps","full","squad"};
             if(!Array.Exists(cases,k=>k==scenario))return;
             testing=true;
             practiceBots=3;difficulty=1;baseFov=68;address="127.0.0.1";
@@ -42,7 +42,8 @@ namespace Skybreak
                 case "room":panel=Panel.Room;break;
                 case "joinmenu":panel=Panel.Join;break;
                 case "controls":panel=Panel.Controls;break;
-                case "options":panel=Panel.Settings;break;
+                case "options":panel=Panel.Settings;SettingsPage();break;
+                case "maps":panel=Panel.Maps;break;
                 case "squad":case "duel":case "full":case "host":case "practice":case "solo":
                     goal=scenario=="full"?1:scenario=="host"||scenario=="duel"?3:12;
                     botCount=scenario=="duel"?0:scenario=="full"||scenario=="squad"?7:3;
@@ -51,6 +52,7 @@ namespace Skybreak
             }
             Debug.Log("[Skybreak] PLAYCHECK "+scenario);
         }
+        partial void SettingsPage();
         Intent Drive(Pilot p)
         {
             var cmd=Think(p,Dt);
@@ -82,7 +84,7 @@ namespace Skybreak
             if(t>=nextSample || t>=exitAfter){
                 nextSample=t+1;
                 var rosterText=string.Join(" ",roster.Select(p=>$"{p.id}:{p.kills}/{p.deaths}/{p.hp}/{p.life}/{p.gun}/{p.clip[p.gun]}"));
-                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} reason={notice}");
+                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} stage={stage} gun={me?.gun} reason={notice}");
                 readouts++;
             }
             var times=CaptureTimes;

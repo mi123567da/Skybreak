@@ -115,7 +115,7 @@ namespace Skybreak
             });
             Case("rejected peer cannot act before asynchronous close",()=>{
                 var h=Host();var c=Attach(h);var p=h.ByPeer(1);p.cool=0;
-                c.Submit(new Intent{gun=2});Time.unscaledTime+=.017f;
+                c.Submit(new Intent{gun=Weapons});Time.unscaledTime+=.017f;
                 c.Submit(new Intent{attack=true});
                 ToHost(c,h);Frame(h);
                 Check(h.wire.dropped.Contains(1),"missing Drop");
@@ -268,6 +268,65 @@ namespace Skybreak
                 var h=Host(0);h.testing=true;h.playerName="TEST NAME";
                 h.Save();Check(h.playerName=="TEST NAME","test controls should skip Save");
             });
+            for (int index=0;index<StageCount;++index){
+                int field=index;
+                Case("host chooses "+Sectors[field]+" and guest returns to local map",()=>{
+                    var h=Create("HOST");h.choice=field;h.botCount=0;h.Begin(true);
+                    var c=Create("GUEST");c.choice=(field+1)%StageCount;c.SelectStage(c.choice);Attach(h,c);
+                    Check(c.stage==field && c.stage==h.stage,"map sync");
+                    c.Home();Check(c.stage==(field+1)%StageCount && !c.navReady,"persistent map or stale nav");
+                });
+            }
+            Case("invalid stage on initial snapshot",()=>{
+                var h=Host();h.stage=StageCount;
+                var c=Create("GUEST");c.Join();c.wire.incoming.Enqueue((0,Array.Empty<byte>()));
+                c.NetworkTick();ToHost(c,h);ToClient(h,c);
+                Check(!c.client && c.phase==Phase.Home && c.me==null,"accepted unknown stage");
+            });
+            Case("unexpected stage change in live match",()=>{
+                var h=Host();var c=Attach(h);h.stage=3;h.SendSnapshot();ToClient(h,c);
+                Check(!c.client && c.phase==Phase.Home && c.stage==c.choice,"accepted map change");
+            });
+            Case("all weapon slots round-trip without aliasing",()=>{
+                var h=Host();var c=Attach(h);var p=h.ByPeer(1);
+                for(int w=0;w<Weapons;w++){p.clip[w]=w+1;p.stock[w]=2*w+5;}
+                p.gun=3;h.me.gun=2;h.SendSnapshot();ToClient(h,c);
+                Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
+                    && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
+            });
+            for(int weapon=0;weapon<Weapons;++weapon){
+                int w=weapon;
+                Case(Models[w]+" partial reload and respawn",()=>{
+                    var h=Grounded();var p=h.me;p.gun=w;p.clip[w]=Mag[w]-4;p.stock[w]=3;
+                    h.Simulate(p,new Intent{gun=w,reload=true},.01f);
+                    Check(p.reload>0 && p.stock[w]==3,"instant transfer");
+                    for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=w},.01f);
+                    Check(p.clip[w]==Mag[w]-1 && p.stock[w]==0 && p.reload==0,"reload cap");
+                    h.Respawn(p);Check(p.gun==w && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
+                });
+            }
+            Case("MR-12 fires once per press even after cooldown",()=>{
+                var h=Grounded();var p=h.me;p.gun=3;
+                for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=3,attack=true},.01f);
+                Check(p.clip[3]==11,"repeated fire");
+                h.Simulate(p,new Intent{gun=3},.01f);
+                h.Simulate(p,new Intent{gun=3,attack=true},.01f);
+                Check(p.clip[3]==10,"missed follow-up");
+            });
+            Case("MR-12 remote click coalesced before a host frame",()=>{
+                var h=Host();var c=Attach(h);var p=h.ByPeer(1);p.gun=3;p.cool=0;
+                c.Submit(new Intent{gun=3,attack=true});c.Submit(new Intent{gun=3});
+                ToHost(c,h);Frame(h);for(int n=0;n<32;n++)Frame(h);
+                Check(p.clip[3]==11 && !p.held,"wrong shot count");
+            });
+            foreach(int speed in Frequencies){
+                int hz=speed;
+                Case("VX-45 cadence and reload at "+hz,()=>{
+                    var shots=Times(hz,2,46);
+                    Check(Math.Abs(shots[44]-44*.069f)<=1.1f/hz,"accumulated cooldown");
+                    Check(Math.Abs(shots[45]-45*.069f-1.38f)<=1.1f/hz,"empty reload drift");
+                });
+            }
             RunTimingChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);
             return failed==0?0:1;

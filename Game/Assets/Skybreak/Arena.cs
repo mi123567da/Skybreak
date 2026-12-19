@@ -4,15 +4,15 @@ using UnityEngine.Rendering;
 
 namespace Skybreak
 {
-    public static class Arena
+    public static partial class Arena
     {
         // Menu shot in arena space: (8, 1.9, -8.5) looking at (1.4, 7.4, 6), vertical FOV 60.
-        public static Vector3[] Build(Transform parent)
+        public static Vector3[] Build(Transform parent, int variant = 0)
         {
-            return new Station(parent).Generate();
+            return new Station(parent, variant).Generate();
         }
 
-        // Constant U picks a finish. V interpolates its baked edge shading on stock Lit.
+        // Each stage uses the same UV layout with its own baked colour scheme.
         const int Ink = 0, Hull = 1, Steel = 2, Edge = 3, Deck = 4, Tile = 5,
                   Pale = 6, White = 7, Rust = 8, Orange = 9, Gold = 10, Teal = 11,
                   Glass = 12, Cell = 13, Trim = 14, Mint = 15, Lamp = 16, Red = 17;
@@ -22,12 +22,27 @@ namespace Skybreak
             0x28546a, 0x305478, 0x648fa0, 0x86d6d0, 0xf2d7a1, 0xf17956
         };
 
-        static Color32 Tint(int c, float light = 1)
-        {
-            int h = Paint[c];
-            return new Color32((byte)((h >> 16) * light), (byte)(((h >> 8) & 255) * light),
-                (byte)((h & 255) * light), 255);
-        }
+        static readonly int[] Graphite = {
+            0x292b30, 0x414044, 0x5b5554, 0x716967, 0x807975, 0x897e76,
+            0xb7afa1, 0xeadcc0, 0x994a32, 0xe99438, 0xf1b85a, 0xb45d40,
+            0x4a4240, 0x695248, 0xb27651, 0xffbf68, 0xffdb9d, 0xf07245
+        };
+        static readonly int[] Marine = {
+            0x1d3040, 0x2b445a, 0x3f6076, 0x65808c, 0x819da5, 0x92abb0,
+            0xb9c8c3, 0xe8dfc8, 0xa96344, 0x41a793, 0xe2ac61, 0x23687a,
+            0x1f5264, 0x23526e, 0x73a899, 0x8de2ce, 0xf8d9a2, 0xf1865b
+        };
+
+        static readonly int[] Conservatory = {
+            0x263835, 0x385249, 0x4f7063, 0x788d7e, 0x9eaa95, 0xaeb79e,
+            0xcad2b6, 0xeee6ce, 0xae6844, 0x69a163, 0xdfb25f, 0x31816a,
+            0x315a58, 0x436b5a, 0x87ae82, 0xb5ebae, 0xffe1a1, 0xe78156
+        };
+        static readonly int[] Warehouse = {
+            0x252938, 0x383d50, 0x52586a, 0x706f78, 0x83808a, 0x908e95,
+            0xbdbcc1, 0xe2ddce, 0x995353, 0xcc704b, 0xe4b552, 0x44778a,
+            0x364868, 0x404868, 0x7388a6, 0x9ecde2, 0xffd291, 0xea715f
+        };
 
         static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
         static Quaternion Turn(float y) => Quaternion.Euler(0, y, 0);
@@ -44,9 +59,6 @@ namespace Skybreak
             {
                 int i = points.Count;
                 Vector3 n = Vector3.Cross(b - a, c - a).normalized;
-                float u = (paint + .5f) / Paint.Length;
-                var low = new Vector2(u, .25f + foot * .5f);
-                var high = new Vector2(u, .25f + crown * .5f);
                 points.Add(a); points.Add(b); points.Add(c);
                 indices.Add(i); indices.Add(i + 1); indices.Add(i + 2);
                 if (!triangle)
@@ -55,8 +67,7 @@ namespace Skybreak
                     indices.Add(i); indices.Add(i + 2); indices.Add(i + 3);
                 }
                 for (; i < points.Count; i++) normals.Add(n);
-                uv.Add(low); uv.Add(high); uv.Add(high);
-                if (!triangle) uv.Add(low);
+                HullFinish.Append(uv, paint, a, b, c, d, triangle, foot, crown);
             }
 
             public void Printed(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int x, int y, int w, int h)
@@ -69,6 +80,25 @@ namespace Skybreak
                 uv[i + 3] = new Vector2(x + w, y) / Sheet;
             }
 
+            // Eight boundary vertices and six upward triangles. All triangles share
+            // the same planar UV transform and the very same rim as the bevel.
+            public void Cap(Vector3[] ring, RectInt rect, float cutX, float cutZ)
+            {
+                int first = points.Count;
+                for (int i = 0; i < 8; ++i)
+                {
+                    float x = i == 0 || i == 5 ? cutX : i == 1 || i == 4 ? 1 - cutX : i < 4 ? 1 : 0;
+                    float z = i < 2 ? 0 : i == 2 || i == 7 ? cutZ : i == 3 || i == 6 ? 1 - cutZ : 1;
+                    points.Add(ring[i]);
+                    normals.Add(Vector3.up);
+                    uv.Add(new Vector2(rect.x + rect.width * x, rect.y + rect.height * z) / Sheet);
+                }
+                for (int i = 1; i < 7; i++)
+                {
+                    indices.Add(first); indices.Add(first + i + 1); indices.Add(first + i);
+                }
+            }
+
             public void Flush(Transform root, Material mat, string label, bool skipCasting)
             {
                 if (points.Count == 0) return;
@@ -79,7 +109,7 @@ namespace Skybreak
                 mesh.SetNormals(normals);
                 mesh.SetUVs(0, uv);
                 mesh.SetTriangles(indices, 0);
-                mesh.UploadMeshData(true);
+                mesh.UploadMeshData(!Application.isEditor);
                 var go = new GameObject(id);
                 go.transform.SetParent(root, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -90,41 +120,58 @@ namespace Skybreak
             }
         }
 
-        const int Scale = 32, Sheet = 48 * Scale, Apron = 40 * Scale;
+        // 1536-square atlas, with 1440 x 1200 reserved for the apron and a
+        // 320 px strip for signs and pressings. The 18 x 2 V2 lookup is unchanged.
+        const int Scale = 30, Sheet = 1536, FloorPixels = 48 * Scale, Apron = 40 * Scale;
 
         [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-        sealed class Station
+        sealed partial class Station
         {
+            readonly int variant;
+            readonly int[] enamel;
             readonly Transform root;
             readonly GameObject solids;
             readonly Batch[] batches = { new Batch(), new Batch(), new Batch() };
             readonly Material[] surfaces = new Material[3];
-            // One CPU bake per build. Upper strip is reserved for opaque sign faces.
+            // Temporary staging buffer. Nothing static retains a scene or a texture.
             readonly Color32[] pixels = new Color32[Sheet * Sheet];
-            readonly Batch print = new Batch();
-            readonly Dictionary<string, RectInt> labels = new Dictionary<string, RectInt>();
+            readonly Batch print = new Batch(), casework = new Batch();
+            readonly Dictionary<(string, int, int), RectInt> labels = new Dictionary<(string, int, int), RectInt>();
+            readonly Dictionary<int, RectInt> freightSkins = new Dictionary<int, RectInt>();
+            readonly Vector3[] lower = new Vector3[8], upper = new Vector3[8];
+            const int FootRadius = 16;
+            readonly float[] footShade = new float[FootRadius * FootRadius];
             readonly Vector3[] rim = new Vector3[8];
             Vector3 origin;
             Quaternion frame = Quaternion.identity;
             static readonly Vector3 Up = Vector3.up;
 
-            public Station(Transform parent)
+            Color32 Swatch(int c, float light = 1)
             {
-                root = new GameObject("RELAY 09  /  Heliostat field").transform;
+                int h = enamel[c];
+                return new Color32((byte)((h >> 16) * light), (byte)(((h >> 8) & 255) * light),
+                    (byte)((h & 255) * light), 255);
+            }
+
+            public Station(Transform parent, int variant)
+            {
+                this.variant = variant;
+                enamel = variant == 1 ? Graphite : variant == 2 ? Marine :
+                         variant == 3 ? Conservatory : variant == 4 ? Warehouse : Paint;
+                root = new GameObject(variant == 1 ? "FOUNDRY 17" : variant == 2 ? "HARBOR 24" :
+                    variant == 3 ? "EDEN 31" : variant == 4 ? "VAULT 05" :
+                    "RELAY 09  /  Heliostat field").transform;
                 root.SetParent(parent, false);
                 solids = new GameObject("Static hulls");
                 solids.transform.SetParent(root, false);
                 solids.layer = 0;
-                var palette = new Texture2D(Paint.Length, 2, TextureFormat.RGBA32, false, false)
+                for (int i = 0; i < footShade.Length; ++i)
                 {
-                    name = "R09 / enamel", filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
-                };
-                for (int i = 0; i < Paint.Length; ++i)
-                {
-                    palette.SetPixel(i, 0, Tint(i, i < Mint ? .74f : 1));
-                    palette.SetPixel(i, 1, Tint(i));
+                    float t = 1 - Mathf.Sqrt(i) / FootRadius;
+                    footShade[i] = 1 - .24f * t * t;
                 }
-                palette.Apply(false, true);
+                var palette = Resources.Load<Texture2D>(variant == 0 ? "HullFinish" : "HullFinish" + variant);
+                if (!palette) throw new System.InvalidOperationException("Missing finish for stage " + variant);
                 Shader lit = Shader.Find("Universal Render Pipeline/Lit");
                 Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
                 for (int i = 0; i < surfaces.Length; ++i)
@@ -220,7 +267,7 @@ namespace Skybreak
                     if (count == 8)
                     {
                         batch.Face(c, p, v, t, p, true);
-                        batch.Face(c, p + u, t + u, v + u, p, true);
+                        if (!openTop) batch.Face(c, p + u, t + u, v + u, p, true);
                     }
                 }
                 if (count == 4)
@@ -260,6 +307,11 @@ namespace Skybreak
             static readonly Dictionary<char, string> Type = new Dictionary<char, string>
             {
                 ['0']="0E11131519110E", ['1']="040C040404040E", ['2']="1E01010E10101F",
+                ['3']="1E01010E01011E", ['4']="02060A121F0202", ['5']="1F10101E01011E",
+                ['6']="0E10101E11110E", ['7']="1F010204080808", ['8']="0E11110E11110E",
+                ['G']="0F10101711110F", ['J']="0702020212120C", ['M']="111B1515111111",
+                ['Q']="0E11111115120D", ['V']="111111110A0A04", ['X']="11110A040A1111",
+                ['Z']="1F01020408101F", ['/']="01010204081010", ['<']="01020408040201",
                 ['9']="0E1111110F011E", ['A']="0E11111F111111", ['B']="1E11111E11111E",
                 ['C']="0F10101010100F", ['D']="1E11111111111E", ['E']="1F10101E10101F",
                 ['F']="1F10101E101010", ['H']="1111111F111111", ['I']="0E04040404040E",
@@ -269,7 +321,7 @@ namespace Skybreak
                 ['W']="1111111515150A", ['Y']="11110A04040404", ['-']="0000001F000000", ['>']="10080402040810"
             };
 
-            static int X(float x) => Mathf.RoundToInt(x * Scale) + Sheet / 2;
+            static int X(float x) => Mathf.RoundToInt(x * Scale) + FloorPixels / 2;
             static int Z(float z) => Mathf.RoundToInt(z * Scale) + Apron / 2;
 
             void Fill(int x, int y, int w, int h, Color32 colour)
@@ -280,8 +332,9 @@ namespace Skybreak
 
             void Stripe(float x, float z, float w, float d, int colour)
             {
-                Fill(X(x - .5f * w), Z(z - .5f * d), Mathf.RoundToInt(w * Scale),
-                     Mathf.RoundToInt(d * Scale), Tint(colour));
+                int x0 = Mathf.Max(0, X(x - w * .5f)), x1 = Mathf.Min(FloorPixels, X(x + w * .5f));
+                int y0 = Mathf.Max(0, Z(z - d * .5f)), y1 = Mathf.Min(Apron, Z(z + d * .5f));
+                if (x1 > x0 && y1 > y0) Fill(x0, y0, x1 - x0, y1 - y0, Swatch(colour));
             }
 
             // Soften the material at the foot of solid objects, independent of sunlight.
@@ -290,17 +343,17 @@ namespace Skybreak
             {
                 int x0 = X(x - w * .5f), x1 = X(x + w * .5f);
                 int z0 = Z(z - d * .5f), z1 = Z(z + d * .5f);
-                const int radius = 16;
+                const int radius = FootRadius;
                 for (int j = Mathf.Max(0, z0 - radius); j < Mathf.Min(Apron, z1 + radius); j++)
                 {
                     int dz = Mathf.Max(0, Mathf.Max(z0 - j, j - z1));
-                    for (int i = Mathf.Max(0, x0 - radius); i < Mathf.Min(Sheet, x1 + radius); i++)
+                    int end = Mathf.Min(FloorPixels, x1 + radius);
+                    for (int i = Mathf.Max(0, x0 - radius); i < end; i++)
                     {
                         int dx = Mathf.Max(0, Mathf.Max(x0 - i, i - x1));
                         int dist = dx * dx + dz * dz;
                         if (dist >= radius * radius) continue;
-                        float t = 1 - Mathf.Sqrt(dist) / radius;
-                        float a = 1 - .24f * t * t;
+                        float a = footShade[dist];
                         int index = j * Sheet + i;
                         Color32 p = pixels[index];
                         pixels[index] = new Color32((byte)(p.r * a), (byte)(p.g * a), (byte)(p.b * a), 255);
@@ -310,7 +363,7 @@ namespace Skybreak
 
             void Stencil(string text, int c, int x, int y, int unit, int direction = 1)
             {
-                Color32 ink = Tint(c);
+                Color32 ink = Swatch(c);
                 for (int n = 0; n < text.Length; ++n)
                 {
                     if (!Type.TryGetValue(text[n], out string glyph)) continue;
@@ -328,24 +381,142 @@ namespace Skybreak
                 }
             }
 
+            int labelX, labelRow;
+
             // The four returns of the panel meet its printed face. No floating glyphs.
             void Panel(string text, int back, int ink, float x, float y, float z,
                        float w, float h, float depth, int unit = 6)
             {
-                if (!labels.TryGetValue(text, out RectInt r))
+                var key = (text, back, ink);
+                if (!labels.TryGetValue(key, out RectInt r))
                 {
-                    int n = labels.Count;
-                    int cx = n % 4 * 384 + 192, cy = Apron + 16 + n / 4 * 80 + 40;
-                    int width = Mathf.Clamp(Mathf.RoundToInt(56 * w / h), 48, 352);
-                    r = new RectInt(cx - width / 2, cy - 28, width, 56);
-                    Fill(cx - 192, cy - 40, 384, 80, Tint(back));
-                    Stencil(text, ink, cx, cy, unit);
-                    labels.Add(text, r);
+                    int width = Mathf.Clamp(Mathf.RoundToInt(56 * w / h), 48, 288);
+                    int advance = width + 32;
+                    if (labelX + advance > 960) { labelX = 0; ++labelRow; }
+                    if (labelRow >= 4)
+                    {
+                        // Protect neighbouring skins if a future map exhausts the strip.
+                        Box(back, x, y, z + depth * .5f, w, h, depth);
+                        return;
+                    }
+                    int x0 = labelX + 16, y0 = Apron + 16 + labelRow * 80;
+                    r = new RectInt(x0, y0 + 12, width, 56);
+                    Fill(labelX, y0, advance, 80, Swatch(back));
+                    int fit = Mathf.Clamp((width - 4) / Mathf.Max(1, 6 * text.Length - 1), 1, 7);
+                    if (6 * text.Length - 1 <= width)
+                        Stencil(text, ink, x0 + width / 2, y0 + 40, Mathf.Clamp(unit, 1, fit));
+                    labels.Add(key, r);
+                    labelX += advance;
                 }
                 Box(back, x, y, z + depth * .5f, w, h, depth, openFront: true);
                 float l = x - w * .5f, b = y - h * .5f;
                 print.Printed(P(l, b, z), P(l, b + h, z), P(l + w, b + h, z), P(l + w, b, z),
                               r.x, r.y, r.width, r.height);
+            }
+
+            // Broad, object-locked tool marks. There is no per-pixel noise function.
+            void Scuff(int x, int y, int run, int sign, int strength)
+            {
+                for (int j = 0; j < 3; j++)
+                for (int i = j * 3; i < run - 2 * j; i++)
+                {
+                    int index = (y + j + sign * (i / 5)) * Sheet + x + i;
+                    Color32 p = pixels[index];
+                    int amount = (j == 2 ? -strength : strength) * Mathf.Min(5, Mathf.Min(i, run - i)) / 5;
+                    pixels[index] = new Color32((byte)Mathf.Clamp(p.r + amount, 0, 255),
+                        (byte)Mathf.Clamp(p.g + amount, 0, 255), (byte)Mathf.Clamp(p.b + amount, 0, 255), 255);
+                }
+            }
+
+            void Chamfer(int x, int y, int w, int h, int cut, Color32 c)
+            {
+                for (int row = 0; row < h; row++)
+                {
+                    int inset = Mathf.Max(0, cut - Mathf.Min(row, h - row - 1));
+                    Fill(x + inset, y + row, w - inset * 2, 1, c);
+                }
+            }
+
+            // Pressed metal with a shadow line, bevel, inset field and rolled lower edge.
+            void Emboss(int x, int y, int w, int h, int c)
+            {
+                Chamfer(x, y, w, h, 7, Swatch(c, .63f));
+                Chamfer(x + 2, y + 2, w - 4, h - 4, 6, Swatch(c));
+                Chamfer(x + 3, y + 5, w - 6, h - 8, 5, Swatch(c, .76f));
+                Chamfer(x + 5, y + 5, w - 10, h - 11, 3, Swatch(c, .91f));
+            }
+
+            static RectInt Skin(int slot) =>
+                new RectInt(976 + slot % 3 * 192, Apron + 32 + slot / 3 * 160, 160, 128);
+
+            void Pressings()
+            {
+                RectInt r = Skin(0);
+                int x = r.x, y = r.y;
+                Fill(x - 16, y - 16, 192, 160, Swatch(Steel));
+                Emboss(x + 8, y + 10, 144, 108, Edge);
+                for (int j = 0; j < 2; j++)
+                {
+                    int left = x + 18 + 67 * j;
+                    Emboss(left, y + 24, 57, 80, Edge);
+                    for (int k = 0; k < 2; k++)
+                    {
+                        int top = y + 13 + k * 94;
+                        Chamfer(left + 8, top, 41, 8, 2, Swatch(Hull));
+                        Fill(left + 12, top + 2, 33, 4, Swatch(Steel));
+                    }
+                    Scuff(left + 12, y + 44 + j * 24, 29, 1, 7);
+                    Scuff(left + 16, y + 49 + j * 24, 17, 1, 5);
+                }
+                for (int i = 0; i < 2; i++)
+                {
+                    r = Skin(1 + i);
+                    x = r.x; y = r.y;
+                    int c = i == 0 ? White : Pale;
+                    Fill(x - 16, y - 16, 192, 160, Swatch(c, .8f));
+                    for (int j = 0; j < 128; ++j)
+                    {
+                        float shade = .8f + .19f * Mathf.Min(1, j / 36f) - .14f * Mathf.Max(0, j - 107) / 21f;
+                        Fill(x, y + j, 160, 1, Swatch(c, shade));
+                        for (int k = 0; k < 2; ++k)
+                            Fill(x + 12 + k * 124, y + j, 12, 1, Swatch(Orange, shade));
+                    }
+                    Emboss(x + 29, y + 12, 102, 104, c);
+                    Chamfer(x + 48, y + 53, 64, 23, 4, Swatch(Hull));
+                    Chamfer(x + 54, y + 58, 52, 13, 3, Swatch(Ink));
+                    Fill(x + 60, y + 62, 40, 5, Swatch(Mint));
+                    for (int j = 0; j < 3; ++j) Fill(x + 91 + j * 8, y + 26, 5, 7, Swatch(Edge));
+                    Scuff(x + 41, y + 37, 31, -1, 9);
+                    Scuff(x + 44, y + 42, 21, -1, 5);
+                }
+            }
+
+            RectInt FreightSkin(int c)
+            {
+                if (freightSkins.TryGetValue(c, out RectInt r)) return r;
+                if (freightSkins.Count == 3) return default;
+                r = Skin(3 + freightSkins.Count);
+                int x = r.x, y = r.y;
+                Fill(x - 16, y - 16, 192, 160, Swatch(c, .71f));
+                for (int j = 0; j < 6; ++j)
+                {
+                    int left = x + 3 + 26 * j;
+                    // A deep shadow, turned lip and diffuse falloff above the kick rail.
+                    Chamfer(left, y + 4, 24, 120, 5, Swatch(c, .92f));
+                    Chamfer(left + 2, y + 7, 20, 115, 4, Swatch(c, .65f));
+                    for (int row = 0; row < 108; ++row)
+                    {
+                        float shade = .7f + .17f * Mathf.Min(1, row / 32f);
+                        Fill(left + 3, y + 12 + row, 16, 1, Swatch(c, shade));
+                        Fill(left + 19, y + 12 + row, 2, 1, Swatch(c));
+                    }
+                    Scuff(left + 3, y + 20 + (j * 7) % 19, 15, 1, 11);
+                    Scuff(left + 4, y + 26 + (j * 7) % 19, 12, 1, 7);
+                }
+                Fill(x + 116, y + 94, 29, 12, Swatch(White));
+                Fill(x + 119, y + 97, 13, 6, Swatch(Hull));
+                freightSkins.Add(c, r);
+                return r;
             }
 
             void Dial()
@@ -371,7 +542,7 @@ namespace Skybreak
                     }
                     else if (r > 2.12f && r < 2.25f) c = Steel;
                     else continue;
-                    pixels[(Apron / 2 + j) * Sheet + Sheet / 2 + i] = Tint(c);
+                    pixels[(Apron / 2 + j) * Sheet + FloorPixels / 2 + i] = Swatch(c);
                 }
                 for (int s = -1; s <= 1; s += 2)
                     Stencil("09", Pale, X(0), Z(-s * 1.5f), 3, s);
@@ -381,72 +552,65 @@ namespace Skybreak
             {
                 Decking();
                 Finish("Apron");
-                Halo();
-                Finish("Sun gate");
-                var starts = new Vector3[10];
-                for (int end = 0; end < 2; ++end)
+                Vector3[] starts;
+                if (variant == 1) starts = Foundry();
+                else if (variant == 2) starts = Harbor();
+                else if (variant == 3) starts = Garden();
+                else if (variant == 4) starts = Vault();
+                else
                 {
-                    int s = end == 0 ? 1 : -1;
-                    Set(Vector3.zero, end * 180);
-                    int i = end * 5;
-                    starts[i] = P(0, 0, 17);
-                    starts[i + 1] = P(4.4f, 0, 14.9f);
-                    starts[i + 2] = P(-11, 0, 14);
-                    starts[i + 3] = P(19.5f, 0, 17);
-                    starts[i + 4] = P(-19.5f, 0, 17);
-                    StationHouse(s);
-                    Finish(s == 1 ? "Relay control" : "Power hall");
-                    Flank(s);
-                    Finish(s == 1 ? "East spine" : "West spine");
-                    Cargo(V(s * 8.8f, 0, s * 10), end * 180, s == 1 ? Orange : Teal);
-                    Cargo(V(-s * 11.6f, 0, s * 8.8f), end * 180 + 90, White);
-                    Cover(V(s * .8f, 0, s * 12), end * 180, 3.9f, 1.6f, 1.5f);
-                    Cover(V(-s * 2.1f, 0, s * 6.3f), end * 180, 2.8f, .92f, 1.25f);
-                    Cover(V(s * 12, 0, 0), end * 180 + 90, 3.8f, 2.5f, 2.7f);
-                    Cover(V(s * 9, 0, s * 1.6f), end * 180, 2.35f, .92f, 1.8f);
-                    Finish(s == 1 ? "North freight" : "South freight");
+                    Halo();
+                    Finish("Sun gate");
+                    starts = new Vector3[10];
+                    for (int end = 0; end < 2; ++end)
+                    {
+                        int s = end == 0 ? 1 : -1;
+                        Set(Vector3.zero, end * 180);
+                        int i = end * 5;
+                        starts[i] = P(0, 0, 17);
+                        starts[i + 1] = P(4.4f, 0, 14.9f);
+                        starts[i + 2] = P(-11, 0, 14);
+                        starts[i + 3] = P(19.5f, 0, 17);
+                        starts[i + 4] = P(-19.5f, 0, 17);
+                        StationHouse(s);
+                        Finish(s == 1 ? "Relay control" : "Power hall");
+                        Flank(s);
+                        Finish(s == 1 ? "East spine" : "West spine");
+                        Cargo(V(s * 8.8f, 0, s * 10), end * 180, s == 1 ? Orange : Teal);
+                        Cargo(V(-s * 11.6f, 0, s * 8.8f), end * 180 + 90, White);
+                        Cover(V(s * .8f, 0, s * 12), end * 180, 3.9f, 1.6f, 1.5f);
+                        Cover(V(-s * 2.1f, 0, s * 6.3f), end * 180, 2.8f, .92f, 1.25f);
+                        Cover(V(s * 12, 0, 0), end * 180 + 90, 3.8f, 2.5f, 2.7f);
+                        Cover(V(s * 9, 0, s * 1.6f), end * 180, 2.35f, .92f, 1.8f);
+                        Finish(s == 1 ? "North freight" : "South freight");
+                    }
                 }
+
+                // A map partial may leave a final group in the shared buffers.
+                Finish("Station");
                 batches[2].Flush(root, surfaces[2], "Station", true);
+                for (int row = 0; row < Apron; ++row)
+                    Fill(FloorPixels, row, 16, 1, pixels[row * Sheet + FloorPixels - 1]);
                 for (int i = 0; i < 16; i++)
                     System.Array.Copy(pixels, (Apron - 1) * Sheet, pixels, (Apron + i) * Sheet, Sheet);
                 var baked = new Texture2D(Sheet, Sheet, TextureFormat.RGBA32, true, false)
                 {
-                    name = "R09 / apron and signs", filterMode = FilterMode.Trilinear,
+                    name = "Station / enamel and plates", filterMode = FilterMode.Trilinear,
                     anisoLevel = 4, wrapMode = TextureWrapMode.Clamp
                 };
-                baked.SetPixels32(pixels);
-                baked.Apply(true, true);
+                baked.SetPixelData(pixels, 0);
+                baked.Apply(true, !Application.isEditor);
                 var coating = new Material(surfaces[0]) { name = "Printed enamel" };
                 coating.SetTexture("_BaseMap", baked);
                 coating.SetFloat("_Smoothness", .12f);
+                casework.Flush(root, coating, "Embossed panels", false);
                 print.Flush(root, coating, "Apron & lettering", true);
                 for (int i = 0; i < starts.Length; ++i) starts[i] = root.TransformPoint(starts[i]);
                 return starts;
             }
 
-            void Decking()
+            void RelayFloor()
             {
-                Solid(0, -.5f, 0, 48, 1, 40);
-                Box(Hull, 0, -.5f, 0, 48, 1, 40, openTop: true);
-                print.Printed(V(-24, 0, -20), V(-24, 0, 20), V(24, 0, 20), V(24, 0, -20),
-                              0, 0, Sheet, Apron);
-                // Broad modular slabs with a rolled edge and a narrow recessed joint.
-                const int tile = 4 * Scale;
-                for (int i = 0; i < 12; ++i)
-                for (int j = 0; j < 10; ++j)
-                {
-                    int u = i * tile, v = j * tile;
-                    int tone = i == 2 || i == 9 || j == 0 || j == 9 ? Edge :
-                               (i * i + 3 * j) % 5 == 0 ? Tile : Deck;
-                    Fill(u, v, tile, tile, Tint(tone, .77f));
-                    Fill(u + 1, v + 1, tile - 2, tile - 2, Tint(tone, .93f));
-                    Fill(u + 2, v + 2, tile - 3, tile - 3, Tint(tone));
-                    if ((i + j) % 2 == 0)
-                    {
-                        Fill(u + 6, v + 6, 12, 3, Tint(tone, .73f));
-                        Fill(u + tile - 18, v + tile - 9, 12, 3, Tint(tone, .73f));
-                    }
-                }
                 Dial();
                 for (int s = -1; s <= 1; s += 2)
                 {
@@ -467,8 +631,204 @@ namespace Skybreak
                         for (int j = -3; j <= 3; ++j)
                         for (int row = 0; row < 12; ++row)
                             Fill(X(k * 19.5f) + j * 22 - 10 + row, Z(s * 14.49f) + row - 6,
-                                 10, 1, Tint(Gold));
+                                 10, 1, Swatch(Gold));
                     }
+                }
+            }
+
+            void FloorPlates()
+            {
+                const int size = 4 * Scale;
+                for (int i = 0; i < 12; ++i)
+                for (int j = 0; j < 10; ++j)
+                {
+                    int x = i * size, y = j * size;
+                    int seed = (i * 97 + 37 * j + 17 * i * j + 9 * variant) & 255;
+                    int tone = i == 2 || i == 9 || j == 0 || j == 9 ? Edge :
+                               seed % 4 == 0 ? Tile : Deck;
+                    if (variant == 1 && (j == 4 || j == 5)) tone = Edge;
+                    if (variant == 2 && (i == 0 || i == 11)) tone = Tile;
+                    if (variant == 3) tone = (i + j) % 3 == 0 ? Tile : Deck;
+                    if (variant == 4 && i % 3 == 1) tone = Edge;
+                    Fill(x, y, size, size, Swatch(tone, .71f));
+                    Fill(x + 1, y + 1, size - 2, size - 2, Swatch(tone, .92f));
+                    float light = .965f + .005f * (seed % 8);
+                    Fill(x + 2, y + 2, size - 3, size - 3, Swatch(tone, light));
+                    if (variant == 2 || (variant == 4 && i % 3 == 1))
+                    {
+                        // Drainage channels in long wharf planks or warehouse tracks.
+                        for (int k = 1; k < 4; ++k)
+                        {
+                            Fill(x + k * 30, y + 3, 2, 114, Swatch(tone, .86f));
+                            Fill(x + k * 30 + 2, y + 3, 2, 114, Swatch(tone));
+                        }
+                    }
+                    else if (variant == 3)
+                    {
+                        Chamfer(x + 3, y + 3, 114, 114, 13, Swatch(tone, .9f));
+                        Chamfer(x + 5, y + 5, 110, 110, 11, Swatch(tone, light));
+                    }
+                    else if ((seed % 5 == 0) || (variant == 1 && seed % 3 == 0))
+                    {
+                        // Service access and the two recessed lifting sockets.
+                        Emboss(x + 10, y + 11, 100, 98, tone);
+                        for (int k = 0; k < 2; k++)
+                            Fill(x + 49, y + 24 + k * 67, 22, 4, Swatch(tone, .68f));
+                    }
+                    else if (variant == 1 || (seed & 3) == 1)
+                    {
+                        for (int k = 0; k < 4; k++)
+                        for (int row = 0; row < 9; row++)
+                            Fill(x + 14 + k * 23 + row, y + 13 + row, 9, 1, Swatch(tone, .84f));
+                    }
+                    if ((seed & 2) != 0)
+                    {
+                        Fill(x + 6, y + 6, 11, 3, Swatch(tone, .74f));
+                        Fill(x + 103, y + 111, 11, 3, Swatch(tone, .74f));
+                    }
+                    int sx = x + 12 + seed % 44, sy = y + 23 + seed % 68;
+                    int sign = (seed & 1) == 0 ? -1 : 1;
+                    Scuff(sx, sy, 26 + seed % 22, sign, 6);
+                    if (seed % 3 == 1) Scuff(sx + 5, sy + 5, 16 + seed % 16, sign, 5);
+                }
+            }
+
+            // All route art is composited before footprint shading and mip generation.
+            void Slash(float fromX, float fromZ, float toX, float toZ, float width, int c)
+            {
+                int y0 = Z(fromZ), y1 = Z(toZ), h = Mathf.Max(1, Mathf.Abs(y1 - y0));
+                int w = Mathf.Max(1, Mathf.RoundToInt(width * Scale));
+                int a = X(fromX), b = X(toX);
+                Color32 ink = Swatch(c);
+                for (int k = 0; k <= h; ++k)
+                    Fill(a + (b - a) * k / h - w / 2, y0 + (y1 < y0 ? -k : k), w, 1, ink);
+            }
+
+            void WarningBand(float x, float z, int n, int accent)
+            {
+                Stripe(x, z, n * .73f + .2f, .61f, Hull);
+                for (int i = 0; i < n; ++i)
+                {
+                    float a = x + (i - (n - 1) * .5f) * .73f;
+                    Slash(a - .17f, z - .235f, a + .17f, z + .235f, .32f, accent);
+                }
+            }
+
+            void FurnaceFloor()
+            {
+                // Clipped copper transfer plate, amber exclusion bands and crane tracks.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    WarningBand(0, s * 4.4f, 8, Gold);
+                    Stencil("17", Gold, X(0), Z(-s * 1.6f), 7, s);
+                    Stencil("FOUNDRY 17", White, X(0), Z(-s * 12.9f), 4, s);
+                    Stripe(s * 4.4f, 0, .29f, 6.12f, Orange);
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        Slash(s * 3.03f, k * 4.42f, s * 4.4f, k * 3.04f, .39f, Orange);
+                        Stripe(s * 8.5f, k * 10.4f, .84f, 16.6f, Hull);
+                        Stripe(s * 8.5f, k * 10.4f, .28f, 16.6f, Rust);
+                        Stripe(s * 9.12f, k * 10.4f, .16f, 16.6f, Gold);
+                        WarningBand(s * 16.8f, k * 10.5f, 8, Orange);
+                        for (int j = 0; j < 5; ++j)
+                            Stripe(s * (12 + 2 * j), k * 3.5f, 1.05f, .19f, Gold);
+                    }
+                }
+            }
+
+            void QuaysideFloor()
+            {
+                // A central mooring run, twin sea-green loading lanes and berth numbers.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Stripe(s * 3.2f, 0, .38f, 37, Teal);
+                    Stripe(s * 2.88f, 0, .14f, 37, White);
+                    Stencil("HARBOR 24", White, X(0), Z(-s * 11.9f), 3, s);
+                    Stencil("24", White, X(0), Z(-s * 2.15f), 7, s);
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        Stripe(s * 13, k * 6.5f, 16, .24f, White);
+                        Stripe(s * 13, k * 6.15f, 16, .33f, Orange);
+                        Stripe(s * 21, k * 5.66f, .22f, 1.9f, White);
+                        for (int j = 0; j < 4; ++j)
+                        {
+                            Stripe(s * (6 + j * 4), k * 7.18f, .23f, 1.1f, White);
+                            Stripe(s * (7.6f + j * 4), k * 7.05f, 1.5f, .18f, Teal);
+                        }
+                        for (int j = 0; j < 3; ++j)
+                            Slash(0, k * (4.3f + j * 1.15f), s * 1.12f, k * (5 + j * 1.15f), .39f, White);
+                        Stencil(s == k ? "B1" : "B2", Hull, X(s * 17.5f), Z(k * 13.7f), 6, -k);
+                    }
+                }
+            }
+
+            void BotanicalFloor()
+            {
+                // Four leaves around the irrigation junction. Tint follows the midrib.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Stencil("EDEN 31", Hull, X(0), Z(-s * 7.1f), 5, s);
+                    Stripe(s * 13.2f, 0, .48f, 37, Teal);
+                    Stripe(s * 12.78f, 0, .17f, 37, White);
+                    for (int k = -1; k <= 1; k += 2)
+                    {
+                        for (int j = 0; j < 100; j++)
+                        {
+                            float t = (j + .5f) / 100, at = .3f + 3.25f * t;
+                            float radius = .85f * Mathf.Sin(t * Mathf.PI);
+                            int x = X(s * at), y = Z(k * at), half = Mathf.RoundToInt(radius * Scale);
+                            Fill(x - half, y, half, 1, Swatch(s == k ? Teal : Orange));
+                            Fill(x, y, half + 1, 1, Swatch(s == k ? Orange : Teal));
+                        }
+                        Slash(s * .21f, k * .21f, s * 3.61f, k * 3.61f, .14f, White);
+                        Stripe(s * 8.45f, k * 10.4f, 8.3f, .24f, White);
+                        Slash(s * 4.3f, k * 10.4f, s * 2.91f, k * 11.79f, .32f, White);
+                        Stripe(s * 2.91f, k * 14.8f, .23f, 6.1f, White);
+                        Stencil("31", Teal, X(s * 17.8f), Z(k * 14.6f), 7, -k);
+                    }
+                }
+            }
+
+            void WarehouseFloor()
+            {
+                // Numbered rack bays, picking aisle and a square lift exclusion zone.
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    WarningBand(0, s * 3.7f, 10, Gold);
+                    Stripe(s * 3.8f, 0, .21f, 7.96f, Gold);
+                    Stencil("05", White, X(0), Z(-s * 1.37f), 7, s);
+                    Stencil("VAULT 05", White, X(0), Z(-s * 14.1f), 4, s);
+                    Stripe(s * 2.36f, 0, .16f, 25.8f, Gold);
+                    for (int z = -1; z <= 1; z += 2)
+                        Stripe(s * 2.36f, z * 16.65f, .16f, 2.7f, Gold);
+                    for (int k = -1; k <= 1; k += 2)
+                    for (int j = 0; j < 3; ++j)
+                    {
+                        float x = 7.2f + j * 5.6f;
+                        Stripe(s * x, k * 5.9f, 4.9f, .19f, White);
+                        Stripe(s * (x - 2.38f), k * 7, .17f, 2.24f, White);
+                        Stripe(s * (x + 2.38f), k * 7, .17f, 2.24f, White);
+                        Stripe(s * x, k * 14.6f, 4.8f, .34f, Orange);
+                        Stencil((k == s ? "A" : "B") + (j + 1), White, X(s * x), Z(k * 4.55f), 4, -k);
+                    }
+                }
+            }
+
+            void Decking()
+            {
+                Pressings();
+                Solid(0, -.5f, 0, 48, 1, 40);
+                Box(Hull, 0, -.5f, 0, 48, 1, 40, openTop: true);
+                print.Printed(V(-24, 0, -20), V(-24, 0, 20), V(24, 0, 20), V(24, 0, -20),
+                              0, 0, FloorPixels, Apron);
+                FloorPlates();
+                switch (variant)
+                {
+                    case 1: FurnaceFloor(); break;
+                    case 2: QuaysideFloor(); break;
+                    case 3: BotanicalFloor(); break;
+                    case 4: WarehouseFloor(); break;
+                    default: RelayFloor(); break;
                 }
                 for (int i = 0; i < 4; ++i)
                 {
@@ -777,27 +1137,74 @@ namespace Skybreak
                 Box(Lamp, 0, 3.67f, 0, .38f, .19f, .38f);
             }
 
+            void Outline(Vector3[] ring, float y, float w, float d, float cut)
+            {
+                float a = w * .5f, b = d * .5f;
+                ring[0] = P(-a + cut, y, -b); ring[1] = P(a - cut, y, -b);
+                ring[2] = P(a, y, -b + cut); ring[3] = P(a, y, b - cut);
+                ring[4] = P(a - cut, y, b); ring[5] = P(-a + cut, y, b);
+                ring[6] = P(-a, y, b - cut); ring[7] = P(-a, y, -b + cut);
+            }
+
+            // A single open-bottom shell stands on the floor. Each ring is reused by
+            // both adjoining courses. There are no horizontal internal faces, inset
+            // cards or full-height boxes underneath the lid, even at clipped corners.
+            void Casing(float w, float h, float d, int colour, bool cargo)
+            {
+                float cut = Mathf.Min(.12f, Mathf.Min(w, d) * .115f);
+                float roll = Mathf.Min(.057f, Mathf.Min(cut * .5f, h * .05f));
+                float lid = cargo ? .22f : Mathf.Min(.175f, h * .15f);
+                float shoe = cargo ? .21f : h * .19f;
+                RectInt side = cargo ? FreightSkin(colour) : Skin(h > 1 ? 2 : 1);
+                Vector3[] below = lower, above = upper;
+                Outline(below, 0, w, d, cut);
+
+                void Course(int c, float y, float inset, bool pressed = false)
+                {
+                    Outline(above, y, w - 2 * inset, d - 2 * inset, cut - inset * .5f);
+                    for (int i = 0; i < 8; ++i)
+                    {
+                        int j = (i + 1) & 7;
+                        if (pressed && (i & 1) == 0 && side.width > 0)
+                        {
+                            int crop = i == 2 || i == 6 ? 32 : 0;
+                            casework.Printed(below[i], above[i], above[j], below[j],
+                                side.x + crop, side.y, side.width - 2 * crop, side.height);
+                        }
+                        else
+                            Surface(c).Face(c, below[i], above[i], above[j], below[j], false,
+                                pressed ? .45f : .8f, 1);
+                    }
+                    Vector3[] temp = below; below = above; above = temp;
+                }
+
+                Course(Hull, shoe - roll, 0);
+                Course(Steel, shoe, roll * .68f);
+                Course(colour, h - lid, roll * .68f, true);
+                Course(Hull, h - lid + roll, 0);
+                Course(Steel, h - roll, 0);
+                Course(Steel, h, roll);
+                float clip = cut - roll * .5f;
+                casework.Cap(below, Skin(0), clip / (w - 2 * roll), clip / (d - 2 * roll));
+            }
+
             void Cargo(Vector3 pos, int yaw, int colour)
             {
                 Set(pos, yaw);
                 Solid(0, 1.34f, 0, 6.2f, 2.68f, 2.68f);
-                Box(colour, 0, 1.33f, 0, 6.02f, 2.36f, 2.58f, .08f);
-                Box(Hull, 0, .11f, 0, 6.17f, .22f, 2.69f, .074f);
-                Box(Steel, 0, 2.57f, 0, 6.17f, .22f, 2.69f, .074f);
-                // The ribs run into the end rails and bridge the recessed side walls.
-                for (int j = -4; j <= 4; ++j)
-                    Box(colour, j * .61f, 1.34f, 0, .195f, 2.31f, 2.705f, .062f);
+                Casing(6.2f, 2.68f, 2.68f, colour, true);
+                string mark = variant == 1 ? "CAST 17" : variant == 2 ? "PORT 24" :
+                              variant == 3 ? "EDEN 31" : variant == 4 ? "BAY 05" : "SKY 09";
                 for (int i = 0; i < 2; ++i)
                 {
                     Set(pos, yaw + 180 * i);
-                    Panel("SKY 09", Ink, White, -.97f, 1.45f, -1.425f, 2.78f, .91f, .118f, 4);
-                    Panel(">>", Gold, Ink, 2.12f, .72f, -1.421f, .94f, .59f, .12f, 6);
+                    Panel(mark, Ink, White, -.97f, 1.45f, -1.389f, 2.78f, .91f, .12f, 4);
+                    Panel(">>", Gold, Ink, 2.12f, .72f, -1.387f, .94f, .59f, .115f, 6);
                     for (int k = -1; k <= 1; k += 2)
                     {
-                        Box(Steel, k * 2.96f, 1.34f, -1.22f, .24f, 2.29f, .31f, .035f);
-                        Box(Gold, k * 2.96f, 2.32f, -1.394f, .24f, .19f, .08f);
-                        Box(colour, 3.028f, 1.34f, k * .57f, .115f, 2.2f, 1.08f);
-                        Box(Edge, 3.103f, 1.34f, k * .35f, .085f, 2.28f, .095f);
+                        Box(Steel, k * 2.84f, 1.33f, -1.315f, .19f, 2.22f, .12f, .035f);
+                        Box(Gold, k * 2.84f, 2.27f, -1.39f, .185f, .19f, .084f);
+                        Box(Edge, 3.089f, 1.34f, k * .35f, .116f, 2.21f, .1f);
                         Box(Ink, 3.146f, 1.2f, k * .5f, .096f, .135f, .49f);
                     }
                 }
@@ -807,20 +1214,7 @@ namespace Skybreak
             {
                 Set(pos, yaw);
                 Solid(0, h * .5f, 0, w, h, d);
-                // Distinct shoe, shell and rolled cap meet at shared heights. The
-                // highest surface tracks the collision plane exactly, including low cover.
-                float shoe = h * .21f, lid = Mathf.Min(.16f, .13f * h);
-                float middle = (shoe + h - lid) * .5f, body = h - shoe - lid;
-                Box(Hull, 0, shoe * .5f, 0, w, shoe, d, .105f);
-                Box(h > 1 ? Pale : White, 0, middle, 0, w - .045f, body, d - .045f, .12f);
-                Box(Steel, 0, h - lid * .5f, 0, w + .03f, lid, d + .03f, .11f);
-                for (int k = -1; k <= 1; k += 2)
-                {
-                    Box(Orange, k * (w * .5f - .41f), middle, 0, .24f, body, d + .025f);
-                    Box(Hull, 0, middle, k * (d * .5f + .008f), w * .37f, .21f, .106f);
-                    Box(Mint, 0, middle, k * (d * .5f + .069f), w * .265f, .073f, .054f);
-                    Box(Edge, k * (w * .5f - .004f), middle, 0, .086f, body * .64f, d * .52f, .035f);
-                }
+                Casing(w, h, d, h > 1 ? Pale : White, false);
             }
         }
     }
