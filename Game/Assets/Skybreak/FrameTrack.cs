@@ -32,7 +32,7 @@ namespace Skybreak
         partial void StartTrack()
         {
             string mode=Option("-skyTrack");
-            if(!string.IsNullOrEmpty(scenario) || !(mode=="default" || mode=="raw" || mode=="photos" || mode=="inspect"))return;
+            if(!string.IsNullOrEmpty(scenario) || !(mode=="default" || mode=="raw" || mode=="photos" || mode=="inspect" || mode=="quick"))return;
             testing=true;playerName="ECHO";AudioListener.volume=0;
             practiceBots=3;difficulty=1;sensitivity=.105f;baseFov=68;
             if(Option("-crowd")=="7")practiceBots=7;
@@ -61,9 +61,12 @@ namespace Skybreak
             b.keys=InputSystem.AddDevice<Keyboard>();b.pointer=InputSystem.AddDevice<Mouse>();
             actions.devices = new UnityEngine.InputSystem.InputDevice[]{b.keys,b.pointer};
             InputSystem.onBeforeUpdate+=FeedControls;
-            // Start the same practice lobby directly so shader warmup cannot swallow a short key press.
-            Begin(false);
-            if(change=="audit" || change=="flat")AuditSurfaces(change=="flat");
+            // The quick-play smoke test must enter through the real menu binding.
+            // Benchmarks start directly to exclude any menu or shader warmup.
+            if(mode!="quick"){
+                Begin(false);
+                if(change=="audit" || change=="flat")AuditSurfaces(change=="flat");
+            }
             b.delay=Time.realtimeSinceStartup+.40f;
         }
         // Same scene and materials. Only the sampled texture size changes in the flat control.
@@ -105,7 +108,9 @@ namespace Skybreak
             float t=Time.realtimeSinceStartup-b.delay;
             var key=new KeyboardState();var mouse=new MouseState();
 
-            if(b.armory && t>.25f){
+            if(b.mode=="quick" && phase==Phase.Home){
+                key.Set(Key.Enter,t>=0 && t%1f<.25f);
+            }else if(b.armory && t>.25f){
                 float local=(t-.25f)%3.6f;
                 int slot=Mathf.FloorToInt((t-.25f)/3.6f)%Weapons;
                 if(local<.24f)key.Set((Key)((int)Key.Digit1+slot),true);

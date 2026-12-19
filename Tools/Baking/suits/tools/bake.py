@@ -37,7 +37,15 @@ def verify_source(path):
     source = path.read_text(encoding="utf-8-sig")
     names = re.findall(r"\w+", re.search(r"enum Ink\s*\{([^}]+)\}", source)[1])
     assert names in (NAMES, NAMES[:-1]), f"Unexpected Ink order: {names}"
-    rgb = re.search(r"int\[\]\s+rgb\s*=\s*\{([^}]+)\}", source)[1]
+    rgb_match = re.search(r"int\[\]\s+rgb\s*=\s*\{([^}]+)\}", source)
+    if rgb_match is None:
+        # The integrated rig no longer contains Swatches. The pre-integration
+        # C# palette is kept above to allow identical standalone re-bakes.
+        for var, state in zip(("palette", "contact", "protection"), STATES):
+            assert re.search(rf'{var}\s*=\s*Resources\.Load<Texture2D>\("{state}"\)', source)
+        print(f"Verified integrated {len(names)}-Ink rig and 3 texture bindings. Using V3 baked palette.")
+        return
+    rgb = rgb_match[1]
     assert tuple(int(c, 16) for c in re.findall(r"0x\w+", rgb)) == BASE[:len(names)]
     edits = re.findall(r"rgb\[\(int\)Ink\.(\w+)\]\s*=\s*(0x\w+)", source)
     assert [(n, int(c, 16)) for n, c in edits] == [(NAMES[i], c) for group in CHANGES[1:]
@@ -376,7 +384,21 @@ def bake_patch(cell, ink, pal):
     return np.rint(tile.clip(0, 255)).astype(np.uint8)
 
 
-def bake():
+def mip5(atlas):
+    """Five RGB24 levels, bottom-up as expected by Texture2D.LoadRawTextureData.
+    The 8/16-pixel gutters isolate bilinear footprints through mip 4, even
+    for nearly edge-on faces that would otherwise reach the atlas tail.
+    """
+    pixels = lin(atlas)
+    raw = bytearray()
+    for level in range(5):
+        raw.extend(np.rint(srgb(pixels[::-1]).clip(0,255)).astype(np.uint8).tobytes())
+        size = 256 >> level
+        pixels = pixels.reshape(size,2,size,2,3).mean(axis=(1,3))
+    return bytes(raw)
+
+
+def bake(export_raw=False):
     cache = {}
     for name, pal in zip(STATES, palettes()):
         atlas = np.zeros((512, 512, 3), np.uint8)
@@ -392,12 +414,20 @@ def bake():
         Image.fromarray(atlas).save(path, compress_level=9)
         assert np.array_equal(np.asarray(Image.open(path)), atlas)
         print(f"{path.name}   {path.stat().st_size} bytes")
+        if export_raw:
+            folder = ROOT / "mip5"
+            folder.mkdir(exist_ok=True)
+            raw = mip5(atlas)
+            assert len(raw) == 1047552 and np.array_equal(
+                np.frombuffer(raw, "uint8", 512*512*3).reshape(512,512,3)[::-1],atlas)
+            (folder / (name + ".bytes")).write_bytes(raw)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rig", type=Path, help="Verify Ink and Parts.rgb against a read-only OperatorRig.cs")
+    parser.add_argument("--mip5", action="store_true", help="Also export a five-level RGB24 raw chain")
     args = parser.parse_args()
     if args.rig:
         verify_source(args.rig)
-    bake()
+    bake(args.mip5)

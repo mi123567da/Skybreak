@@ -71,7 +71,12 @@ namespace Skybreak.Editor
         }
 
         // Bind ownership to the exact path and GUID. No folder clearing or wildcard deletion.
-        static string Owner(string path) => "Skybreak.StageBaker/1|" + path + "|" + AssetDatabase.AssetPathToGUID(path);
+        static string Owner(string path)
+        {
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            if (string.IsNullOrEmpty(guid)) throw new IOException("Missing stage GUID at " + path);
+            return "Skybreak.StageBaker/1|" + path + "|" + guid;
+        }
 
         static void CheckOutput(string path)
         {
@@ -96,6 +101,18 @@ namespace Skybreak.Editor
             try
             {
                 Vector3[] starts = Skybreak.Arena.Build(stage.transform, id);
+                if (starts == null || starts.Length != SpawnCount)
+                    throw new InvalidOperationException(stage.name + " must return ten world-space starts.");
+                for (int i = 0; i < SpawnCount; ++i)
+                {
+                    string name = "Spawn" + i;
+                    if (stage.transform.Find(name) || !float.IsFinite(starts[i].sqrMagnitude))
+                        throw new InvalidOperationException(stage.name + " has an invalid or duplicate " + name);
+                    Transform spawn = new GameObject(name).transform;
+                    spawn.SetParent(stage.transform, false);
+                    spawn.localPosition = stage.transform.InverseTransformPoint(starts[i]);
+                }
+
                 string before = Inspect(stage, pending);
                 // The 2048-square deck and signage sheet ships compressed, including its mips.
                 // Stored PNGs already use their own importer settings. Only generated RGBA is converted.
@@ -110,18 +127,6 @@ namespace Skybreak.Editor
                 foreach(var f in stage.GetComponentsInChildren<MeshFilter>(true))
                     for(int m=0;m<f.sharedMesh.subMeshCount;m++)triangles+=f.sharedMesh.GetIndexCount(m)/3;
                 Debug.Log($"[LAYOUT] stage={id} renderers={renderers.Length} triangles={triangles}");
-                if (starts == null || starts.Length != SpawnCount)
-                    throw new InvalidOperationException(stage.name + " must return ten world-space starts.");
-                for (int i = 0; i < SpawnCount; ++i)
-                {
-                    string name = "Spawn" + i;
-                    if (stage.transform.Find(name) || !float.IsFinite(starts[i].sqrMagnitude))
-                        throw new InvalidOperationException(stage.name + " has an invalid or duplicate " + name);
-                    Transform spawn = new GameObject(name).transform;
-                    spawn.SetParent(stage.transform, false);
-                    spawn.localPosition = stage.transform.InverseTransformPoint(starts[i]);
-                }
-
                 string data = DataPath(id), prefab = PrefabPath(id);
                 SaveData(data, pending, stage.GetComponentsInChildren<MeshCollider>(true));
                 CheckOutput(prefab);
@@ -235,10 +240,7 @@ namespace Skybreak.Editor
                 throw new InvalidOperationException("Incomplete stage hierarchy: " + root.name);
             foreach (Transform t in root.GetComponentsInChildren<Transform>(true))
             {
-                // The ten markers are appended after inspecting Arena, then verified separately.
-                if (output == null && t.parent == root.transform && t.GetSiblingIndex() >= root.transform.childCount - SpawnCount)
-                    continue;
-                info.Append('|').Append(t.name).Append(t.childCount - (t == root.transform && output == null ? SpawnCount : 0));
+                info.Append('|').Append(t.name).Append(t.childCount);
                 info.Append(t.gameObject.activeSelf).Append(t.gameObject.layer).Append(t.localPosition.ToString("F4"));
                 info.Append(t.localRotation.ToString("F4")).Append(t.localScale.ToString("F4"));
             }

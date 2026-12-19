@@ -1,8 +1,10 @@
 # 断空 · SKYBREAK
 
-[下载 Windows x64 游戏](https://github.com/mi123567da/Skybreak/releases/tag/v0.2.0)　·　[键位和联机](Tools/Play.txt)　·　[实机测试](docs/performance.md)
+[上一版 0.2.0 发布页](https://github.com/mi123567da/Skybreak/releases/tag/v0.2.0)　·　[键位和联机](Tools/Play.txt)　·　[0.2.0 实机测试](docs/performance.md)
 
-在五座空中设施里打自由混战。可以带七名机器人练习，也可以开一间八人局域网房间。下载 **Skybreak-v0.2.0-Windows-x64.zip**，完整解压后双击 **Skybreak.exe**。
+在五座空中设施里打自由混战。可以带七名机器人练习，也可以开一间八人局域网房间。本地 Windows x64 测试版为 **0.2.1**。将 **Skybreak-v0.2.1-Windows-x64.zip** 完整解压后双击 **Skybreak.exe**，在大厅左下角确认版本号。
+
+0.2.1 更新五张地图、枪身和角色的九张贴图，修正 VX-45 和 MR-12 单发重复结算问题。四个武器槽位保持不变。下方截图来自 0.2.0。
 
 ![中继站实机菜单](docs/menu.png)
 
@@ -54,12 +56,13 @@
 
 主分支使用 **Unity 6000.7.1f1** 和 URP 17.7.0。用 Unity Hub 打开 `Game`，加载 `Assets/Scenes/Relay09.unity`，按 Play。入口在 `Assets/Skybreak/Relay.cs`。关卡可以通过 **Skybreak → Bake All Stages** 更新。没有预制体的编辑器工作区可按需直接生成场地。
 
-**Skybreak → Build Windows** 会重建五个预制体，逐一回读网格、材质和出生点，之后生成 `Builds/Windows`。源图集已提交。若要重绘图集，先安装 Python、NumPy 和 Pillow，运行 `python -B Tools/Baking/build.py`。仅重烘五套场景材质可加 `--hulls-only`。预制体、缓存、测试日志和本机路径不进仓库。
+**Skybreak → Build Windows** 会重建五个预制体，逐一回读网格、材质和出生点，之后生成 `Builds/Windows`。本版采用 Game/Assets/Skybreak/Resources 中的九张重绘图集。安装 Python、NumPy 和 Pillow 后运行 `python -B Tools/Baking/build.py`，可在 Local/ProceduralAtlases 单独生成旧版程序化参考图，保留现有重绘文件。加 --hulls-only 仅生成五套场景图，加 --mip5 另导出三种角色状态的五级纹理。预制体、缓存、测试日志和本机路径不进仓库。
 
 在仓库根目录执行以下命令。逻辑测试需要 .NET SDK 和已生成 Unity 引用的工程。联机测试会启动多个 Windows 游戏进程，请依次执行。
 
 ```powershell
 pwsh -File ./Tests/Verify.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
+pwsh -File ./Tests/WireLoopback.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario duel -Stage 2 -Seconds 36
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario full -Stage 4 -Seconds 68
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario squad -Stage 1 -Seconds 49

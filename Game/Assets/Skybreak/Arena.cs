@@ -541,6 +541,8 @@ namespace Skybreak
                 }
             }
 
+            partial void Decorate(RectInt area, int patch, int layer);
+            partial void EndDecoration();
             int labelX, labelRow;
 
             // The four returns of the panel meet its printed face. No floating glyphs.
@@ -562,6 +564,7 @@ namespace Skybreak
                     int x0 = labelX + 16, y0 = Apron + 16 + labelRow * 80;
                     r = new RectInt(x0, y0 + 12, width, 56);
                     Fill(labelX, y0, advance, 80, Swatch(back));
+                    Decorate(r, 7, 2);
                     int fit = Mathf.Clamp((width - 4) / Mathf.Max(1, 6 * text.Length - 1), 1, 7);
                     if (6 * text.Length - 1 <= width)
                         Stencil(text, ink, x0 + width / 2, y0 + 40, Mathf.Clamp(unit, 1, fit));
@@ -627,6 +630,7 @@ namespace Skybreak
                     }
                     Scuff(left + 12, y + 44 + j * 24, 29, 1, 7);
                     Scuff(left + 16, y + 49 + j * 24, 17, 1, 5);
+                    Decorate(new RectInt(left + 5, y + 29, 47, 69), 3, 1);
                 }
                 for (int i = 0; i < 2; i++)
                 {
@@ -642,6 +646,7 @@ namespace Skybreak
                             Fill(x + 12 + k * 124, y + j, 12, 1, Swatch(Orange, shade));
                     }
                     Emboss(x + 29, y + 12, 102, 104, c);
+                    Decorate(new RectInt(x + 34, y + 17, 92, 93), c, 1);
                     Chamfer(x + 48, y + 53, 64, 23, 4, Swatch(Hull));
                     Chamfer(x + 54, y + 58, 52, 13, 3, Swatch(Ink));
                     Fill(x + 60, y + 62, 40, 5, Swatch(Mint));
@@ -673,6 +678,7 @@ namespace Skybreak
                     Scuff(left + 3, y + 20 + (j * 7) % 19, 15, 1, 11);
                     Scuff(left + 4, y + 26 + (j * 7) % 19, 12, 1, 7);
                 }
+                Decorate(r, Mathf.Clamp(c, 0, 14), 1);
                 Fill(x + 116, y + 94, 29, 12, Swatch(White));
                 Fill(x + 119, y + 97, 13, 6, Swatch(Hull));
                 freightSkins.Add(c, r);
@@ -756,6 +762,7 @@ namespace Skybreak
                     Fill(FloorPixels, row, 16, 1, pixels[row * Sheet + FloorPixels - 1]);
                 for (int i = 0; i < 16; i++)
                     System.Array.Copy(pixels, (Apron - 1) * Sheet, pixels, (Apron + i) * Sheet, Sheet);
+                EndDecoration();
                 var baked = new Texture2D(Sheet, Sheet, TextureFormat.RGBA32, true, false)
                 {
                     name = "Station / enamel and plates", filterMode = FilterMode.Trilinear,
@@ -849,6 +856,7 @@ namespace Skybreak
                         Fill(x + 6, y + 6, 11, 3, Swatch(tone, .74f));
                         Fill(x + size - 17, y + size - 9, 11, 3, Swatch(tone, .74f));
                     }
+                    Decorate(new RectInt(x + 3, y + 3, size - 6, size - 6), (seed >> 3) & 3, 0);
                     int sx = x + 12 + seed % 44, sy = y + 23 + seed % 68;
                     int sign = (seed & 1) == 0 ? -1 : 1;
                     Scuff(sx, sy, 26 + seed % 22, sign, 6);

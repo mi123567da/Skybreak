@@ -327,8 +327,23 @@ namespace Skybreak
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(16,1),(56,1)};
             for(int weapon=0;weapon<Weapons;++weapon){
                 int w=weapon;
+                Case(Models[w]+" single shot body damage and impact count",()=>{
+                    var h=Grounded();Attach(h);var target=h.ByPeer(1);
+                    target.shield=0;target.Place(Vector3.forward*5);
+                    UnityEngine.Random.testSpread=Vector2.zero;
+                    h.me.gun=w;h.me.pitch=5; // Aim from eye level at the chest, 5 m away.
+                    h.Simulate(h.me,new Intent{gun=w,attack=true,pitch=h.me.pitch},1f/60);
+                    // Each hit emits one Shot to this peer. Only the first increments ownShots.
+                    int effects=h.wire.sent.Count(f=>f.peer==1 && f.data[0]==(byte)Msg.Shot);
+                    var expected=bodyShots[w];
+                    Console.WriteLine($"BODY {Models[w]} damage={h.lastDamage} hp={target.hp} effects={effects}");
+                    Check(h.me.clip[w]==Mag[w]-1 && h.ownShots==1 && h.contacts==1 && !h.headFx,"expected one body hit");
+                    Check(h.lastDamage==expected.damage && target.hp==Math.Max(0,100-expected.damage)
+                        && effects==expected.effects,$"expected damage={expected.damage} effects={expected.effects}");
+                });
                 Case(Models[w]+" partial reload and respawn",()=>{
                     var h=Grounded();var p=h.me;p.gun=w;p.clip[w]=Mag[w]-4;p.stock[w]=3;
                     h.Simulate(p,new Intent{gun=w,reload=true},.01f);

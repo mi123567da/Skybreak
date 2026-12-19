@@ -309,9 +309,34 @@ namespace Skybreak
             Tide, Jade, Mint, Sand, Brass, Walnut, Flax, Basalt, Olive
         }
 
+        Texture2D LoadGunFinish()
+        {
+            var source = Resources.Load<Texture2D>("GunFinish");
+            if (!source) throw new System.InvalidOperationException("Missing GunFinish atlas");
+            const int levels = GunFinish.SafeMipCount;
+            if (source.mipmapCount <= levels ||
+                (SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) == 0 ||
+                source.activeMipmapLimit != 0) return source;
+
+            // The smaller mips blend adjacent inks. Keep the original BC7 blocks
+            // through 32 x 32 and share one GPU copy across all four weapons.
+            var safe = new Texture2D(source.width, source.height, source.format, levels, false)
+            {
+                name = source.name, wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear, anisoLevel = 1
+            };
+            safe.Apply(false, true);
+            for (int i = 0; i < levels; ++i)
+                Graphics.CopyTexture(source, 0, i, safe, 0, i);
+            owned.Add(safe);
+            // Only this view model loads the source. Keep editor asset references intact.
+            if (!Application.isEditor) Resources.UnloadAsset(source);
+            return safe;
+        }
+
         void BuildMaterials()
         {
-            var map = Resources.Load<Texture2D>("GunFinish");
+            var map = LoadGunFinish();
             Shader lit = Shader.Find("Universal Render Pipeline/Lit");
             Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
             Material Surface(string label, Shader shader, float smoothness = 0f)

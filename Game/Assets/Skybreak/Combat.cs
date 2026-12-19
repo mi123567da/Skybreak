@@ -169,7 +169,7 @@ namespace Skybreak
             // latest pose. Damage can publish the final snapshot inside Shoot.
             var aim=p.tap && p.press.gun==w ? p.press :
                 new Intent{yaw=p.yaw,pitch=p.pitch,focus=p.focus};
-            int count=w==0?1:9;
+            int count=w==1?9:1;
             System.Array.Clear(hits,0,Capacity);System.Array.Clear(heads,0,Capacity);
             for(int i=0;i<count;i++){
                 float spread=w==1?(aim.focus?3.65f:5.55f):
