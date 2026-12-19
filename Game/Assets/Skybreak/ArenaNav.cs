@@ -190,8 +190,9 @@ namespace Skybreak
 
         // Expand only as far as necessary. A target inside cover or on an isolated box
         // is projected onto the nearest surface in the bot's own connected component.
-        int Nearest(Vector3 p, int region)
+        int Nearest(Vector3 p, int from)
         {
+            int region = nodes[from].region;
             int cx = Mathf.Clamp(GridX(p.x), 0, Width - 1);
             int cz = Mathf.Clamp(GridZ(p.z), 0, Depth - 1);
             int best = 0;
@@ -210,8 +211,15 @@ namespace Skybreak
                             if (region != 0 && nodes[i].region != region) continue;
                             Vector3 delta = nodes[i].point - p;
                             float score = delta.sqrMagnitude + 2f * delta.y * delta.y;
-                            // Prefer the containing cell on a shared boundary.
-                            if (score + 0.00001f >= distance) continue;
+                            // Keep the containing cell at shared boundaries. For equally
+                            // close detours around a box, prefer the bot's side.
+                            if (score + 0.00005f >= distance)
+                            {
+                                if (from == 0 || score > distance + 0.00005f || InCell(best, p)) continue;
+                                Vector3 origin = nodes[from].point;
+                                if ((nodes[i].point - origin).sqrMagnitude >=
+                                    (nodes[best].point - origin).sqrMagnitude) continue;
+                            }
                             distance = score;
                             best = i;
                         }
@@ -453,7 +461,7 @@ namespace Skybreak
             if (reset || change.sqrMagnitude > 2.25f ||
                 (now >= a.retryAt && change.sqrMagnitude > 0.01f))
             {
-                int end = Nearest(goal, region);
+                int end = Nearest(goal, start);
                 if (end == 0) return Vector3.zero;
                 replan |= end != a.destination;
                 a.destination = end;
@@ -466,8 +474,9 @@ namespace Skybreak
                            ? goal : p;
             }
 
-            if (Flat(a.endpoint - feet).sqrMagnitude <= 0.0144f &&
-                Mathf.Abs(a.endpoint.y - feet.y) < 0.55f)
+            if ((goal - feet).sqrMagnitude <= 0.0144f ||
+                (Flat(a.endpoint - feet).sqrMagnitude <= 0.0144f &&
+                 Mathf.Abs(a.endpoint.y - feet.y) < 0.55f))
             {
                 a.sample = feet;
                 a.sampleAt = now + 0.45f;

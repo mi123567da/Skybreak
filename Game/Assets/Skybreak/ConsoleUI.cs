@@ -29,7 +29,7 @@ namespace Skybreak
             field=new GUIStyle(GUI.skin.textField){font=body,fontSize=22,padding=new RectOffset(15,12,0,0),alignment=TextAnchor.MiddleLeft};
             foreach(var state in new[]{field.normal,field.hover,field.active,field.focused}){state.background=Texture2D.whiteTexture;state.textColor=Ink;}
             fade=new Texture2D(256,1,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
-            for(int i=0;i<256;i++)fade.SetPixel(i,0,A(Ink,.98f*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.05f,.70f,i/255f)))));
+            for(int i=0;i<256;i++)fade.SetPixel(i,0,A(Ink,.98f*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.11f,.71f,i/255f)))));
             fade.Apply();
             edge=new Texture2D(128,128,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
             for(int y=0;y<128;y++)for(int x=0;x<128;x++){
@@ -47,8 +47,8 @@ namespace Skybreak
         {
             if(Event.current.type!=EventType.Repaint)return;
             var old=GUI.matrix;var v=b-a;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(v.y,v.x)*Mathf.Rad2Deg,a);
-            Box(a.x,a.y-width*.5f,v.magnitude,width,color);GUI.matrix=old;
+            GUI.matrix=old*Matrix4x4.TRS(new Vector3(a.x,a.y,0),Quaternion.Euler(0,0,Mathf.Atan2(v.y,v.x)*Mathf.Rad2Deg),Vector3.one);
+            Box(0,-width*.5f,v.magnitude,width,color);GUI.matrix=old;
         }
         void Txt(string text,float x,float y,float width,float height,int size,Color color,int align=0,int style=0,bool shadow=false)
         {
@@ -128,7 +128,7 @@ namespace Skybreak
             if(!overlay){
                 Box(W-256,top-3,181,41,A(Ink,.76f));
                 Box(W-238,top+13,8,8,Acid);
-                Txt("RELAY   09    /    FFA",W-215,top-3,142,41,15,Paper,0,1);
+                Txt("RELAY 09   /   FFA",W-222,top-3,139,41,14,Paper,1,1);
             }
             if(panel==Panel.Main&&!overlay){
                 Txt("SKYBREAK",left-8,y+3,744,134,98,Paper,0,3);
@@ -141,7 +141,7 @@ namespace Skybreak
                 if(Button("加入房间","JOIN",left,m+155,w,61))panel=Panel.Join;
                 if(Button("操作指南","KEYS",left,m+223,w,55))panel=Panel.Controls;
                 if(Button("游戏设置","SETTINGS",left,m+285,w,55))panel=Panel.Settings;
-                if(Button("退出游戏","EXIT",left,m+347,w,55))Application.Quit();
+                if(Button("退出游戏","EXIT",left,m+347,w,55)){Save();Application.Quit();}
             }else if(panel==Panel.Main){
                 Txt("暂停菜单",left,y+31,w,86,52,Paper,0,1);
                 Txt(hosting||client?"联机对局仍在进行":"已暂停单人对局",left,y+129,w,36,19,Muted);
@@ -172,7 +172,7 @@ namespace Skybreak
                     Slider("垂直视野",left,y+84,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
                     Slider("主音量",left,y+168,w,ref volume,0,1,Mathf.RoundToInt(volume*100)+"%");
                     AudioListener.volume=volume;
-                    Stepper("练习对手",Mathf.Max(1,botCount)+" 人",ref botCount,1,7,left,y+263,w);
+                    Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,left,y+263,w);
                     Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,left,y+327,w);
                     Txt("对手设置在下一次开战时生效",left,y+394,w,24,15,Muted);
                 }

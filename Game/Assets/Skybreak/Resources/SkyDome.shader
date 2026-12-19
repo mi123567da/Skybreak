@@ -80,8 +80,10 @@ Shader "Skybreak/SkyDome"
                 // Vertex alpha identifies cloud, signal lamp, sandstone or painted metal.
                 if (v.paint.a < 0.12)
                 {
-                    float cloudLight = saturate(0.90*n.y+0.42*lit+0.22);
-                    color = base*lerp(half3(0.49,0.72,0.91), half3(1.06,1.02,0.955),cloudLight);
+                    float cloudLight = saturate(0.69*n.y+0.38*lit+0.16);
+                    if (ws.y < 0)
+                        cloudLight = saturate(0.29*n.y+0.30*lit+0.45*smoothstep(-29,-18,ws.y));
+                    color = base*lerp(half3(0.41,0.67,0.89), half3(1.0,0.989,0.945),cloudLight);
                 }
                 else if (v.paint.a < 0.5) color = base*1.85;
                 else if (v.paint.a < 0.9)
@@ -154,7 +156,7 @@ Shader "Skybreak/SkyDome"
                     return half4(lerp(horizon,sea,smoothstep(0.0,0.27,-ray.y)),1);
                 }
 
-                float bank = smoothstep(0.555,0.615,density);
+                float bank = smoothstep(0.59,0.646,density);
                 bank *= smoothstep(0.015,0.16,h)*(1-smoothstep(0.30,0.67,h));
                 bank *= smoothstep(0.15,0.46,chord);
                 float silk = Cells(plane*float2(1.45,10)+wind*0.42);

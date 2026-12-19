@@ -7,7 +7,7 @@ namespace Skybreak
     {
         struct Elim { public string a,b; public bool head,local; public float time; }
         readonly List<Elim> feed=new List<Elim>(6);
-        float dry, predictedShot, aimBloom;
+        float predictedShot, aimBloom;
         int shotsSeen, contacts, totalKills, lastDamage;
         sealed class Brain {
             public Pilot target;
@@ -36,7 +36,7 @@ namespace Skybreak
                     if(cost<bestCost && cost<44 && Visible(p,other)) {best=other;bestCost=cost;}
                 }
                 if(best!=null && brain.target!=best){
-                    brain.react=now+Rand(.34f,.7f)*(1.28f-difficulty*.24f);
+                    brain.react=now+Rand(.34f,.7f)*(1.28f-matchDifficulty*.24f);
                     brain.rest=brain.burst=0;
                 }
                 brain.sees=best!=null;
@@ -44,7 +44,7 @@ namespace Skybreak
                 if(best!=null) {
                     brain.goal=best.Pos;brain.roam=now+1.4f;
                     float distance=Vector3.Distance(best.Pos,p.Pos);
-                    float scatter=(.33f+distance*.033f)*(1.29f-difficulty*.31f);
+                    float scatter=(.33f+distance*.033f)*(1.29f-matchDifficulty*.31f);
                     brain.error=Random.insideUnitSphere*scatter;
                 }
                 if(brain.dodge<now){brain.sign=rng.Next(2)==0?1:-1; brain.dodge=now+Rand(.65f,1.6f);}

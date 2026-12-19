@@ -9,6 +9,7 @@ namespace Skybreak
         // The whole arena shares one world-space mesh. Only the live vertex prefix changes.
         const int TraceLimit = 192, HitLimit = 256, BitLimit = 1024, PulseLimit = 24;
         const int QuadLimit = 6 * TraceLimit + 24 * HitLimit + 3 * BitLimit + 48 * PulseLimit;
+        const int RampHeight = 16; // Exact texel centers even when the shader samples with half UVs.
         const MeshUpdateFlags Upload = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
         static readonly Bounds Arena = new Bounds(new Vector3(0, 10, 0), Vector3.one * 240f);
 
@@ -32,7 +33,7 @@ namespace Skybreak
 
             // URP Unlit reads UV0, not vertex color. U interpolates from clear black to
             // premultiplied RGBA. Low-alpha HDR rows add light, opaque rows cut dark pits.
-            ramp = new Texture2D(2, (int)Ink.Count, TextureFormat.RGBAHalf, false, true)
+            ramp = new Texture2D(2, RampHeight, TextureFormat.RGBAHalf, false, true)
             {
                 name = "Relay FX / energy ramp", hideFlags = HideFlags.HideAndDontSave,
                 filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp
@@ -130,6 +131,7 @@ namespace Skybreak
             mesh.SetVertexBufferData(fx.vertices, 0, 0, count, 0, Upload);
             mesh.SetSubMesh(0, new SubMeshDescriptor(0, count / 4 * 6)
                 { bounds = Arena, vertexCount = count }, Upload);
+            draw.camera = view;
             Graphics.RenderMesh(draw, mesh, 0, Matrix4x4.identity);
         }
 
@@ -142,7 +144,7 @@ namespace Skybreak
             if (ramp) Destroy(ramp);
         }
 
-        enum Ink { Pit, Steel, Nickel, Ivory, Copper, Gold, Flash, Teal, Ice, AmberGlow, MintGlow, Count }
+        enum Ink { Pit, Steel, Nickel, Ivory, Copper, Gold, Flash, Teal, Ice, AmberGlow, MintGlow }
         enum Kind { Spark, Chip, Plate, Lift }
 
         struct Vertex
@@ -391,7 +393,7 @@ namespace Skybreak
             void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Ink ink,
                 float va, float vb, float vc, float vd)
             {
-                float row = ((int)ink + .5f) / (int)Ink.Count;
+                float row = ((int)ink + .5f) / RampHeight;
                 vertices[cursor++] = new Vertex(a, row, va);
                 vertices[cursor++] = new Vertex(b, row, vb);
                 vertices[cursor++] = new Vertex(c, row, vc);
@@ -423,7 +425,7 @@ namespace Skybreak
 
                 float t = age / (h.armor ? .145f : .096f);
                 if (t >= 1) return;
-                float power = (1 - t) * (h.pellet ? .65f : 1f);
+                float power = (1 - t) * (h.pellet ? .65f : 1f) * Mathf.Clamp01((p - eye).sqrMagnitude * 4f);
                 float radius = (h.armor ? .19f : .145f) * (h.pellet ? .72f : 1f) * (1 + .42f * t);
                 Disc(p, right * radius, up * radius, h.armor ? Ink.MintGlow : Ink.AmberGlow, power, 0);
                 Disc(p, right * (radius * .74f), up * (radius * .164f), h.armor ? Ink.Ice : Ink.Flash, power, 0);
@@ -524,14 +526,23 @@ namespace Skybreak
                 float head = Mathf.Lerp(r.head, 1f, t * 2f);
                 float tail = t * (2f - t);
                 Vector3 a = r.a + r.delta * tail, b = r.a + r.delta * head;
-                Vector3 side = Side(a, r.delta);
                 float strength = (1 - t * t) * (r.pellet ? .65f : .91f);
                 float scale = r.pellet ? .66f : 1f;
-                float w0 = Mathf.Clamp((eye - a).magnitude * .00092f, .0019f, .016f) * scale;
-                float w1 = Mathf.Clamp((eye - b).magnitude * .00092f, .0055f, .018f) * scale;
+                Ink core = r.mine ? Ink.Flash : Ink.Gold;
+                float da = (eye - a).magnitude, db = (eye - b).magnitude;
+                Vector3 side = Vector3.Cross(r.delta, eye - a);
+                if (side.sqrMagnitude < .000009f * r.delta.sqrMagnitude)
+                {
+                    // A ribbon viewed precisely end-on has no projected area.
+                    float glint = Mathf.Min(.06f, db * .0019f) * scale;
+                    Disc(b, right * glint, up * glint, core, strength, 0);
+                    return;
+                }
+                side.Normalize();
+                float w0 = Mathf.Min(da * .0023f, Mathf.Clamp(da * .00092f, .0019f, .016f)) * scale;
+                float w1 = Mathf.Min(db * .0023f, Mathf.Clamp(db * .00092f, .0055f, .018f)) * scale;
                 Vector3 crest = Vector3.LerpUnclamped(a, b, .83f);
                 Vector3 waist = side * Mathf.LerpUnclamped(w0, w1, .83f);
-                Ink core = r.mine ? Ink.Flash : Ink.Gold;
                 Ribbon(a, crest, side * (.37f * w0), waist, core, strength * .17f, strength);
                 Ribbon(crest, b, waist, side * (.12f * w1), core, strength, strength * .29f);
             }

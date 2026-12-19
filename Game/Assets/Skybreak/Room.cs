@@ -12,6 +12,7 @@ namespace Skybreak
     {
         enum Msg : byte { Hello=1, Input, Snapshot, Shot, Damage }
         LanWire wire;
+        readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
         bool wantJump,wantReload,wantFire;
         static readonly UTF8Encoding SafeUtf8=new UTF8Encoding(false,true);
@@ -43,7 +44,7 @@ namespace Skybreak
         }
         void Disconnect()
         {
-            wire?.Dispose();wire=null;wantJump=wantFire=wantReload=false;
+            wire?.Dispose();wire=null;blocked.Clear();wantJump=wantFire=wantReload=false;
         }
         bool OpenHost()
         {
@@ -133,8 +134,9 @@ namespace Skybreak
                 if(client)lastNet=Time.unscaledTime;
                 if(bytes==null){
                     if(client){ Home("连接已断开，房间可能已关闭");return;}
-                    Debug.Log("[Skybreak] Leave peer="+peer);Remove(ByPeer(peer));continue;
+                    blocked.Remove(peer);Debug.Log("[Skybreak] Leave peer="+peer);Remove(ByPeer(peer));continue;
                 }
+                if(blocked.Contains(peer))continue;
                 if(bytes.Length==0){
                     if(client)wire.Send(0,Packet(Msg.Hello,w=>w.Write(playerName)));
                     continue;
@@ -145,7 +147,7 @@ namespace Skybreak
                     if(client)ReadHost(msg,r);else ReadClient(peer,msg,r);
                 } catch(Exception e) when (e is InvalidDataException || e is IOException || e is ArgumentException || e is FormatException || e is OverflowException){
                     if(client){Home("房间数据不兼容，请使用相同版本");return;}
-                    wire.Drop(peer);
+                    blocked.Add(peer); Remove(ByPeer(peer)); wire.Drop(peer);
                 }
             }
             if(client && Time.unscaledTime-lastNet>10)Home("连接超时，请确认房主 IP 和网络");
@@ -157,7 +159,7 @@ namespace Skybreak
                 string nickname=CleanName(r.ReadString());
                 if(roster.Count>=Capacity){
                     var bot=roster.FindLast(other=>other.bot);
-                    if(bot==null){wire.Drop(peer);return;}
+                    if(bot==null){blocked.Add(peer);wire.Drop(peer);return;}
                     Remove(bot);
                 }
                 if(roster.Exists(x=>x.name==nickname))nickname=nickname.Substring(0,Math.Min(nickname.Length,8))+"-"+(nextId+1);
@@ -188,7 +190,7 @@ namespace Skybreak
             int mine=r.ReadInt32(), epoch=r.ReadInt32();
             bool first=phase==Phase.Connect, newRound=round!=epoch||first;
             round=epoch;remaining=Read(r);goal=r.ReadInt32();
-            bool ended=r.ReadBoolean();winner=CleanName(r.ReadString());int count=r.ReadByte();
+            bool ended=r.ReadBoolean();winner=ended?CleanName(r.ReadString()):r.ReadString();int count=r.ReadByte();
             if(count>Capacity || count<1 || goal<1 || goal>100)throw new InvalidDataException();
             foreach(var p in roster)p.received=false;
             for(int i=0;i<count;i++){
@@ -208,7 +210,7 @@ namespace Skybreak
                 p.reload=Read(r);p.cool=Read(r);
                 for(int n=0;n<2;n++){p.clip[n]=r.ReadInt32();p.stock[n]=r.ReadInt32();}
                 if(born){
-                    p.Place(at);p.yaw=p.targetYaw;p.pitch=p.targetPitch;p.fall=0;p.move=Vector3.zero;
+                    p.grounded=false;p.Place(at);p.yaw=p.targetYaw;p.pitch=p.targetPitch;p.fall=0;p.move=Vector3.zero;
                     if(id==mine)FreshLife(p);else p.motor.enabled=false;
                     effects.Spawn(at);
                 }else if(id==mine){
@@ -224,7 +226,7 @@ namespace Skybreak
             for(int i=roster.Count-1;i>=0;i--)if(!roster[i].received)Remove(roster[i]);
             if(first){sound.Menu(false);Debug.Log("[Skybreak] Connected slot="+mine+" roster="+count);}
             if(newRound){feed.Clear();readyNotice=4;CursorMode(!pause);}
-            if(ended&&phase!=Phase.Podium){CursorMode(false);pause=false;sound.Cue(winner==me.name?"victory":"down");}
+            if(ended&&phase!=Phase.Podium){CursorMode(false);pause=false;panel=Panel.Main;sound.Cue(winner==me.name?"victory":"down");}
             phase=ended?Phase.Podium:Phase.Match;
             snapshotCount++;
         }

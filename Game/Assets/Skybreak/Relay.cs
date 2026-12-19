@@ -30,7 +30,7 @@ namespace Skybreak
             public int id,peer,life,kills,deaths,hp,gun,streak;
             public int[] clip={30,7}, stock={120,35};
             public float yaw,pitch,fall,cool,shield,respawn,reload,sinceHurt,pace,steps,lastPacket;
-            public Vector3 move, targetPos, plan, correction;
+            public Vector3 move, targetPos, correction;
             public float targetYaw,targetPitch;
             public string name;
             public bool tap, bot, sprint, focus, grounded, received;
@@ -57,10 +57,9 @@ namespace Skybreak
         Panel panel;
         bool pause, hosting, client;
         bool playing => phase==Phase.Match || phase==Phase.Podium;
-        bool busy => phase!=Phase.Match || pause;
-        int botCount=3, goal=12, difficulty=1, round, nextId, selected;
+        int botCount=3, practiceBots=3, goal=12, difficulty=1, matchDifficulty, round, nextId, selected;
         float remaining, ad, kick, wobble, swapDelay, footsteps, nextInput, lastNet, packetTimer, mouseGuard;
-        float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, flash, readyNotice;
+        float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, readyNotice;
         string winner="", killer="", fragLabel="", notice="", playerName, address, localAddress;
         bool headFx, killFx;
         Camera view, gunCam;
@@ -84,6 +83,8 @@ namespace Skybreak
             QualitySettings.vSyncCount=0;
             Application.targetFrameRate=120;
             Physics.IgnoreLayerCollision(9,9);
+            difficulty=Mathf.Clamp(PlayerPrefs.GetInt("skill",1),0,2);
+            practiceBots=Mathf.Clamp(PlayerPrefs.GetInt("opponents",3),1,7);
             sensitivity=PlayerPrefs.GetFloat("sens",.105f);
             baseFov=PlayerPrefs.GetFloat("fov",68);
             volume=PlayerPrefs.GetFloat("gain",.62f);
@@ -153,6 +154,8 @@ namespace Skybreak
         void Save()
         {
             playerName=CleanName(playerName);
+            PlayerPrefs.SetInt("skill",difficulty);
+            PlayerPrefs.SetInt("opponents",practiceBots);
             PlayerPrefs.SetString("callsign",playerName);
             PlayerPrefs.SetString("address",address);
             PlayerPrefs.SetFloat("sens",sensitivity);
@@ -165,6 +168,7 @@ namespace Skybreak
             Disconnect();
             foreach(var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
             roster.Clear(); me=null; feed.Clear();
+            if(client)goal=12;
             phase=Phase.Home; panel=Panel.Main; pause=false; client=hosting=false;
             mouseTurn=Vector2.zero;
             notice=reason;
@@ -183,14 +187,15 @@ namespace Skybreak
         void Begin(bool host)
         {
             Home(); if(!testing)Save(); hosting=host;
-            if(!hosting) botCount=Mathf.Max(1,botCount);
+            int opponents=host?botCount:practiceBots;
+            matchDifficulty=difficulty;
             if(host && !OpenHost()) return;
             sound.Menu(false);
             nextId=0; round=0;
             me=AddPilot(++nextId,playerName,false,-1);
-            for(int i=0;i<botCount;i++) AddPilot(++nextId,Callsigns[i],true,-1);
+            for(int i=0;i<opponents;i++) AddPilot(++nextId,Callsigns[i],true,-1);
             Restart();
-            Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+botCount+" map starts="+starts.Length);
+            Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+opponents+" map starts="+starts.Length);
         }
         Pilot AddPilot(int id,string name,bool bot,int peer)
         {
@@ -222,10 +227,11 @@ namespace Skybreak
                 value+=nearest;
                 if(value>best){pos=candidate;best=value;}
             }
-            p.tap=false;p.life++;p.hp=100;p.clip[0]=30;p.clip[1]=7;p.stock[0]=120;p.stock[1]=35;
+            p.tap=p.grounded=false;p.life++;p.hp=100;p.clip[0]=30;p.clip[1]=7;p.stock[0]=120;p.stock[1]=35;
             p.gun=p.bot && p.id%3==0?1:0;
             p.shield=2.1f;p.respawn=p.reload=p.fall=p.sinceHurt=p.streak=0;
-            p.cool=.28f;p.move=p.plan=Vector3.zero;p.pace=0;p.sprint=p.focus=false;
+            p.cool=.28f;p.move=Vector3.zero;p.pace=0;p.sprint=p.focus=false;
+            if(p==me && p.life==1 && round==1 && starts.Length>=7)pos=starts[6];
             p.Place(pos+Vector3.up*.08f);
             p.yaw=Mathf.Atan2(-pos.x,-pos.z)*Mathf.Rad2Deg; p.pitch=0;
             p.command=new Intent {yaw=p.yaw,gun=p.gun};
@@ -235,7 +241,8 @@ namespace Skybreak
         }
         void FreshLife(Pilot p)
         {
-            selected=p.gun; ad=kick=wobble=swapDelay=damageFx=flash=hitFx=fragFx=0; killer="";
+            selected=p.gun; ad=kick=wobble=swapDelay=damageFx=hitFx=fragFx=0; killer="";
+            predictedShot=aimBloom=nextInput=0; wantJump=wantFire=wantReload=false;
             mouseGuard=Time.unscaledTime+.16f; sound.Cue("spawn");
         }
         void Restart()
@@ -248,9 +255,10 @@ namespace Skybreak
         }
         void Finish()
         {
-            var first=Ranks()[0];
-            winner=first.name;
-            phase=Phase.Podium; remaining=Intermission; pause=false;
+            var ordered=Ranks(); var first=ordered[0];
+            bool tie=ordered.Count>1 && first.kills==ordered[1].kills && first.deaths==ordered[1].deaths;
+            winner=tie?"平局":first.name;
+            phase=Phase.Podium; remaining=Intermission; pause=false;panel=Panel.Main;packetTimer=.45f;
             CursorMode(false); sound.Cue(first==me?"victory":"down");
             Debug.Log("[Skybreak] Round "+round+" won by "+winner+" at "+first.kills);
             SendSnapshot();
@@ -283,16 +291,17 @@ namespace Skybreak
                 else if(panel!=Panel.Main) panel=Panel.Main;
                 else if(phase!=Phase.Home)Home();
             }
-            if(phase==Phase.Home && panel==Panel.Main && enter.WasPressedThisFrame())Begin(false);
+            if(phase==Phase.Home && panel==Panel.Main && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed!=true)Begin(false);
             if(wire!=null) NetworkTick();
             ProofTick();
             if(!playing){ MenuCamera();return; }
             if(pause&&!hosting&&!client)return;
             float dt=Dt;
-            swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;flash-=dt;readyNotice-=dt;
-            remaining=Mathf.Max(0,remaining-dt);
+            swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;readyNotice-=dt;
+            remaining=Mathf.Max(0,remaining-Time.deltaTime);
             if (phase==Phase.Podium) {
                 if(!client && remaining<=0)Restart();
+                else if(hosting && (packetTimer-=Time.unscaledDeltaTime)<=0){packetTimer=.5f;SendSnapshot();}
                 return;
             }
             var input=ReadControls(me);

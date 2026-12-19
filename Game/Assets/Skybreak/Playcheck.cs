@@ -12,6 +12,7 @@ namespace Skybreak
         float boot,nextSample,exitAfter,pathLength;
         int captures,frames,readouts;
         string scenario,checkPath;
+        static readonly float[] CaptureTimes={.9f,2.6f,5.6f,8.6f,12.5f,17.7f,24.7f,31.7f};
         Vector3 previous;
         static string Option(string key,string fallback="")
         {
@@ -26,7 +27,7 @@ namespace Skybreak
             testing=true;
             checkPath=Path.Combine(Directory.GetCurrentDirectory(),"Checks",scenario);
             Directory.CreateDirectory(checkPath);
-            Application.targetFrameRate=75;
+            Application.targetFrameRate=Option("-skyLow")=="yes" ? 15:75;
             boot=Time.realtimeSinceStartup;nextSample=1;
             if(!float.TryParse(Option("-skySeconds","24"),out exitAfter))exitAfter=24;
             exitAfter=Mathf.Clamp(exitAfter,3,150);
@@ -39,7 +40,7 @@ namespace Skybreak
                 case "controls":panel=Panel.Controls;break;
                 case "options":panel=Panel.Settings;break;
                 case "duel":case "full":case "host":case "practice":case "solo":
-                    goal=scenario=="solo"?2:scenario=="practice"?12:3;
+                    goal=scenario=="solo"?12:scenario=="practice"?12:scenario=="full"?1:3;
                     botCount=scenario=="duel"?0:scenario=="full"?7:3;
                     Begin(scenario!="solo"&&scenario!="practice");break;
                 case "join":case "bad":address="127.0.0.1";Join();break;
@@ -80,7 +81,7 @@ namespace Skybreak
                 Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} reason={notice}");
                 readouts++;
             }
-            float[] times={.9f,2.6f,5.6f,8.6f,12.5f,17.7f,24.7f,31.7f};
+            var times=CaptureTimes;
             if(captures<times.Length&&t>=times[captures]){
                 ScreenCapture.CaptureScreenshot(Path.Combine(checkPath,$"shot-{++captures}.png"));
                 if(scenario=="practice" && captures==2)Pause(true);

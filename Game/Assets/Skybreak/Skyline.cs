@@ -300,6 +300,8 @@ namespace Skybreak
                     {
                         float angle = start + 3 + i * 24 + Range(-7, 7);
                         float rise = Range(10, 50);
+                        // Keep a clear shaft of blue between the two suspension anchors.
+                        if (angle > 6 && angle < 33) rise *= 0.07f;
                         Vector3 center = Bearing(angle, Range(150, 205), rise);
                         Mesa(center, Range(12, 27), Range(14, 29), true);
                         Mesa(center + Bearing(angle + 90, 22, -rise * 0.39f), 9, 13, false);
@@ -364,6 +366,8 @@ namespace Skybreak
                 float turn = Range(0, 2 * Mathf.PI);
                 float tilt = Range(-0.85f, 0.85f);
                 float shade = Range(0.85f, 1.06f);
+                float erosion = Mathf.Sin(crown.x * 0.237f + crown.z * 0.103f);
+                float shelf = 0.88f + 0.11f * erosion;
                 for (int i = 0; i < sides; i++)
                 {
                     float a = turn + (i + Range(-0.21f, 0.21f)) * 2 * Mathf.PI / sides;
@@ -391,20 +395,39 @@ namespace Skybreak
 
                 float h = crown.y + 42;
                 Course(-h, 1.43f, 0);
-                Course(-h * 0.56f, 1.05f, 0xaf5052);
+                Course(-h * (0.56f + erosion * 0.07f), 1.05f, 0xaf5052);
                 if (detailed)
                 {
-                    Course(-h * 0.40f, 1.00f, 0xd46853);
-                    Course(-h * 0.38f, 1.03f, 0xff9767);
+                    Course(-h * (0.40f + erosion * 0.04f), 1.00f, 0xd46853);
+                    Course(-h * (0.38f + erosion * 0.04f), 1.03f, 0xff9767);
                     Course(-h * 0.28f, 0.94f, 0xc9584b);
                 }
-                Course(-h * 0.17f, 0.90f, 0xe57654);
-                Course(-h * 0.14f, 0.86f, 0xf9a375);
-                Course(-2.3f, 0.85f, 0xe4694f);
-                Course(-1.75f, 0.91f, 0xa8423d);
-                Course(-0.55f, 0.92f, 0xf58258);
-                Course(0, 0.83f, 0xffb979);
+                Course(-h * (0.17f + erosion * 0.045f), shelf + 0.04f, 0xe57654);
+                Course(-h * (0.14f + erosion * 0.04f), shelf, erosion < 0 ? 0xeb875bu : 0xfaaa70u);
+                Course(-2.3f, shelf - 0.02f, 0xe4694f);
+                Course(-1.75f, shelf + 0.04f, 0xa8423d);
+                Course(-0.55f, shelf + 0.05f, 0xf58258);
+                Course(0, shelf - 0.04f, 0xffb979);
                 land.Cap(prev, crown, Paint(0xf7a169, 180));
+                if (!detailed) return;
+
+                // Split buttresses cut across the bedding, broad at the foot and sharply
+                // chamfered at their heads. Only build the camera-facing half of each mesa.
+                for (int i = 0; i < sides; i += 2)
+                {
+                    Vector3 d = rim[i];
+                    if (Vector3.Dot(crown, d) > 0) continue;
+                    float f = 0.5f + 0.5f * Mathf.Sin(crown.x + i * 4.2f);
+                    Vector3 side = Vector3.Cross(Up, d) * (0.09f + 0.15f * f);
+                    Vector3 head = crown - Up * (3.5f + (1 - f) * h * 0.36f);
+                    Vector3 shoulder = head + d * (shelf + 0.16f);
+                    Vector3 foot = crown + d * (1.38f + f * 0.22f) - Up * (h * 0.82f);
+                    Vector3 nose = shoulder - Up * 1.4f + d * 0.065f;
+                    land.Spar(foot, nose, side * 1.35f, d * 0.24f, Paint(0xc95742, 180), 0.74f);
+                    land.Spar(nose, shoulder, side, d * 0.18f, Paint(0xff9361, 180), 0.88f);
+                    land.Spar(shoulder, head + d * (shelf - 0.03f) + Up * 1.7f,
+                              side * 0.88f, d * 0.16f, Paint(0xffaf73, 180), 0.75f);
+                }
             }
 
             void Bank(Vector3 center, float bearing, float size, bool high)
@@ -530,6 +553,16 @@ namespace Skybreak
 
                 // Cantilevered flight control cab, a continuous window and an orange service core.
                 Box(-7, 5, 0, 6, 8.3f, 7, Orange);
+                // The port ID is part of the fascia, readable without a font or texture.
+                for (int digit = 0; digit < 2; digit++)
+                {
+                    float x = -8.1f + digit * 2.2f;
+                    Box(x, 5.44f, -3.55f, 1.64f, 0.32f, 0.14f, White);
+                    Box(x, 2.62f, -3.55f, 1.64f, 0.32f, 0.14f, White);
+                    Box(x + 0.66f, 4.03f, -3.55f, 0.32f, 2.5f, 0.14f, White);
+                    Box(x - 0.66f, 4.03f + digit * 0.66f, -3.55f, 0.32f, 2.5f - digit * 1.32f, 0.14f, White);
+                    if (digit == 1) Box(x, 4.03f, -3.55f, 1.32f, 0.32f, 0.14f, White);
+                }
                 Box(-7, 7, 0, 11, 1.45f, 9.6f, Iron);
                 Box(-7, 8.75f, 0, 10.5f, 2.1f, 9, Glass);
                 Box(-7, 9.94f, 0, 12.8f, 0.84f, 10.6f, White);

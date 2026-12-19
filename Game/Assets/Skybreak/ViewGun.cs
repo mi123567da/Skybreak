@@ -142,17 +142,39 @@ namespace Skybreak
             Vector3 pivot = Vector3.Lerp(hip, M(0, 0, scatter ? 355 : 331), aim);
             pivot += M(1.5f * side * free, 4f * free, -21f) * kick;
             angles = angles * free + V(-3.8f + 2.74f * aim, .53f * side, 1.05f * side) * kick;
-            transform.SetLocalPositionAndRotation(pivot, Quaternion.Euler(angles));
-            float visible = Ease(.52f, .94f, aim);
-            if (gun.dot.gameObject.activeSelf != (visible > 0f))
-                gun.dot.gameObject.SetActive(visible > 0f);
-            if (visible > 0f) gun.dot.localScale = Vector3.one * visible;
+            Quaternion rotation = Quaternion.Euler(angles);
+            transform.SetLocalPositionAndRotation(pivot, rotation);
+            AimDot(gun.dot, pivot, rotation, aim);
 
             ReloadHand(gun, t, slide, seat, scatter);
             // Sleeves meet the animated wrists and disappear below the camera, even in ADS.
-            Vector3 cuff = supportHand.localPosition + supportHand.localRotation * M(-52, -30, -48);
-            FitSleeve(leftArm, cuff, M(-230, -374, 105));
+            Vector3 cuff = supportHand.localPosition + supportHand.localRotation * M(-75, -50, -63);
+            FitSleeve(leftArm, cuff, M(-245, -374, 135));
             FitSleeve(rightArm, M(54, -171, -104), M(287, -356, 65));
+        }
+
+        // Intersect the camera's forward ray with the lens plane, even during the raise.
+        // Fade at the eye box boundary before the projected dot can escape the bezel.
+        static void AimDot(Transform dot, Vector3 pivot, Quaternion rotation, float aim)
+        {
+            float visible = Ease(.77f, .94f, aim);
+            Vector3 hit = Vector3.zero;
+            if (visible > 0 && aim < 1f)
+            {
+                Quaternion inverse = Quaternion.Inverse(rotation);
+                Vector3 ray = inverse * Vector3.forward;
+                Vector3 offset = inverse * V(pivot.x, pivot.y, 0);
+                hit = ray * (offset.z / ray.z) - offset;
+                float edge = Mathf.Max(Mathf.Abs(hit.x), 1.25f * Mathf.Abs(hit.y));
+                visible *= 1f - Ease(.014f, .020f, edge);
+            }
+            if (dot.gameObject.activeSelf != (visible > 0f))
+                dot.gameObject.SetActive(visible > 0f);
+            if (visible > 0f)
+            {
+                dot.localPosition = hit;
+                dot.localScale = Vector3.one * visible;
+            }
         }
 
         void ReloadHand(Rig gun, float t, Vector3 slide, float seat, bool scatter)
@@ -407,7 +429,7 @@ namespace Skybreak
                 Rod(Ink.Void, V(x+s*1.12f,y,z), V(x+s*1.4f,y,z), r*.34f, 6);
             }
 
-            // Inlaid segmented type, no font dependency. On the left flank +Z reads left to right.
+            // Inlaid segmented type, no font dependency. On the left flank, the eye looks along +X and right is -Z.
             public void Number(int value, Vector3 center, float h, Ink color, bool flank)
             {
                 const int mask0 = 63, mask1 = 6, mask2 = 91, mask9 = 111;
@@ -422,7 +444,7 @@ namespace Skybreak
                         float u = (index - .5f) * .78f + (flat ? 0f : k < 3 ? .25f : -.25f);
                         float v = k == 6 ? 0f : k == 0 ? .44f : k == 3 ? -.44f : k == 1 || k == 5 ? .22f : -.22f;
                         float w = (flat ? .42f : .13f) * h, height = (flat ? .12f : .396f) * h;
-                        Vector3 p = center + V(flank ? 0 : u*h, v*h, flank ? u*h : 0);
+                        Vector3 p = center + V(flank ? 0 : u*h, v*h, flank ? -u*h : 0);
                         Box(color,p.x,p.y,p.z,flank ? .62f : w,height,flank ? w : .62f);
                     }
                 }
@@ -461,29 +483,45 @@ namespace Skybreak
             Ink trim = scatter ? Ink.Orange : Ink.Cream;
             int id = scatter ? 12 : 9;
             // Recessed spine and stepped end cap, visible below the window in ADS.
-            p.Box(Ink.Gasket, 0,-79,-4, 64,75,296,10,5);
-            p.Box(Ink.Navy, 0,-78,-7, 69,66,263,11,4);
+            p.Box(Ink.Gasket, 0,-79,-4, 64,73,295,10,5);
+            p.Box(Ink.Navy, 0,-78,-7, 69,65,263,11,4);
             p.Box(Ink.Blue, 0,-75,-139, 67,58,23,10,3);
             p.Box(Ink.Void, 0,-75,-151, 56,49,6,9,1);
             p.Box(Ink.Navy, 0,-74,-155, 51,44,6,8,1.6f);
-            p.Box(Ink.Steel, 0,-57,-158, 30,1.7f,1);
-            p.Number(id, V(0,-74,-158.18f), 13, Ink.Cream, false);
+            p.Box(Ink.Steel, 0,-56,-158.3f, 28,1.3f,1);
+            p.Number(id, V(0,-66,-158.18f), 10, Ink.Cream, false);
             for (int i = -1; i <= 1; ++i)
-                p.Box(i == -1 ? Ink.Orange : Ink.Steel, i*6,-87,-158.3f, 4,1.7f,1);
+                p.Box(i == -1 ? Ink.Orange : Ink.Steel, i*6,-76,-158.3f, 4,1.7f,1);
 
             // Stock attachment, grip, trigger guard and safety.
             p.Box(Ink.Gasket, 0,-98,-168, 50,39,39,8,2);
             p.Box(Ink.Navy, 0,-103,-196, 53,40,30,9,2);
-            p.Box(trim, 0,-92,-180, 54,22,9,5,1);
-            p.Side(Ink.Gasket,0,35, -101,-218, -55,-218, -25,-104, -70,-104);
-            p.Side(Ink.Navy,0,37, -94,-203, -58,-203, -38,-129, -73,-129);
+            p.Box(trim, 0,-95,-180, 54,22,9,5,1);
+            p.Box(Ink.Gasket,0,-103,-211, 43,30,4,7,1);
+            p.Box(Ink.Blue,0,-103,-213, 36,24,3,5,1);
+            p.Box(Ink.Void,0,-103,-215, 30,12,2,3);
+            p.Box(trim,0,-103,-216, 17,2,1);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Fastener(s*26.5f,-103,-196,5);
+                p.Rod(Ink.Gasket,V(18*s,-67,-158),V(18*s,-67,-158.8f),3.7f,10);
+                p.Rod(Ink.Steel,V(18*s,-67,-158.7f),V(18*s,-67,-159.1f),2.3f,6);
+                p.Box(Ink.Void,18*s,-67,-159.3f,2.6f,.6f,.55f);
+            }
+            p.Side(Ink.Gasket,0,35, -99,-210, -93,-217, -61,-217, -53,-210, -25,-104, -70,-104);
+            p.Side(Ink.Navy,0,37, -92,-198, -86,-204, -65,-204, -59,-199, -38,-129, -73,-129);
+            p.Box(Ink.Blue,0,-213,-76, 42,13,51,4,3);
+            p.Box(Ink.Gasket,0,-220,-76, 36,5,43,2,1);
+            p.Stripe(Ink.Orange,-21,-213,-69,1.5f,3,17,1);
+            for (int i = 0; i < 4; ++i)
+                p.Stripe(Ink.Weave,-19,-196+13*i,-75+3*i,2,4,23,2);
             p.Box(Ink.Navy, 0,-113,0, 55,19,172,4,3);
             p.Box(Ink.Blue, 0,-126,41, 24,46,8,2);
             p.Box(Ink.Blue, 0,-149,0, 24,6,86,2);
             p.Rod(Ink.Orange,V(0,-120,4),V(0,-139,-6),4,8,2.5f);
 
             // Ceramic skins, narrow undercuts and the factory stripe wrap over both shoulders.
-            p.Box(Ink.Void,0,-53,0, 63,22,270,5,3);
+            p.Box(Ink.Void,0,-54,0, 63,20,270,5,3);
             p.Box(trim,0,-54,-72, 70,24,111,6,3);
             p.Box(trim,0,-54,72, 70,24,144,6,3);
             p.Box(Ink.Blue,0,-54,-8, 70,24,15,5,2);
@@ -542,7 +580,7 @@ namespace Skybreak
             Ink mark = scatter ? Ink.Cream : Ink.Orange;
             p.Box(Ink.Gasket,0,-34,4, 60,16,82,4,3);
             p.Box(Ink.Blue,0,-31,1, 65,14,63,4,2);
-            p.Box(Ink.Navy,0,-28,0, 71,13,42,4,2);
+            p.Box(Ink.Navy,0,-28,0, 71,11.4f,42,4,2);
             p.Box(Ink.Void,0,-32,-38, 50,10,5,2,1);
             for (int i = -2; i <= 2; ++i)
                 p.Box(i == 2 ? Ink.Orange : Ink.Cyan,5*i,-32,-40.7f, 3.1f,1.6f,1);
@@ -596,7 +634,7 @@ namespace Skybreak
             for (int k = 0; k < 14; ++k)
             {
                 float a = k * Mathf.PI / 7, y = -19 + 11.6f * Mathf.Cos(a), z = 11.6f * Mathf.Sin(a);
-                p.Rod(Ink.Blue,V(-46,y,z),V(-53,y,z),1.2f,5);
+                p.Rod(Ink.Blue,V(-46.4f,y,z),V(-53,y,z),1.2f,5);
             }
             p.Fastener(-54,-19,0,8f);
         }
@@ -604,7 +642,7 @@ namespace Skybreak
         Transform Reticle(Transform root, bool scatter)
         {
             var p = new Part();
-            p.Cap(Ink.Red, Part.Circle(Vector3.zero, Vector3.forward, .83f, 18), true);
+            p.Cap(Ink.Red, Part.Circle(Vector3.zero, Vector3.forward, .91f, 18), true);
             if (scatter)
             {
                 for (int i = 0; i < 4; i++)
@@ -625,7 +663,7 @@ namespace Skybreak
         {
             // Long vented handguard with exposed dark ribs in the gaps between ceramic ribs.
             p.Barrel(Ink.Gasket,-76,134,498,15);
-            p.Box(Ink.Navy,0,-75,243, 51,62,214,10,4);
+            p.Box(Ink.Navy,0,-75,241, 51,62,211,10,4);
             p.Box(Ink.Blue,0,-53,241, 48,20,214,5,3);
             p.Box(Ink.Gasket,0,-74,240, 54,29,206,7,3);
             p.Box(Ink.Navy,0,-101,238, 54,20,181,6,2);
@@ -661,11 +699,11 @@ namespace Skybreak
         void Scattergun(Part p, Rig gun)
         {
             p.Box(Ink.Navy,0,-80,145, 77,87,62,13,4);
-            p.Box(Ink.Cream,0,-78,162, 79,83,13,12,2);
+            p.Box(Ink.Cream,0,-78,162, 79,84,13,12,2);
             p.Barrel(Ink.Gasket,-76,166,435,25,16);
             p.Barrel(Ink.Blue,-120,165,385,17);
             p.Barrel(Ink.Steel,-120,373,390,18);
-            p.Barrel(Ink.Orange,-120,389,399,18);
+            p.Barrel(Ink.Orange,-120,390,399,18);
             p.Barrel(Ink.Navy,-120,399,405,16);
             p.Box(Ink.Gasket,0,-50,264, 33,14,193,5,2);
             for (int i = 0; i < 11; i++)
@@ -673,7 +711,7 @@ namespace Skybreak
             p.Box(Ink.Orange,0,-93,362, 63,90,24,13,3);
             p.Box(Ink.Gasket,0,-93,376, 58,87,10,10,2);
             p.Fastener(-31,-85,362,6);
-            p.Barrel(Ink.Blue,-76,381,440,31,12);
+            p.Barrel(Ink.Blue,-76,381,436,31,12);
             p.Barrel(Ink.Orange,-76,391,398,32,12);
             for (int i = 0; i < 3; i++) p.Barrel(Ink.Gasket,-76,401+i*12,408+i*12,31.5f,12);
             p.Barrel(Ink.Steel,-76,436,444,31,12);
@@ -710,6 +748,9 @@ namespace Skybreak
             {
                 // Transverse drum with recessed end plates and a radial count wheel.
                 p.Box(Ink.Steel,0,-26,0, 54,62,65,4,2);
+                p.Box(Ink.Gasket,0,4,0,43,7,61,2,1);
+                p.Rod(Ink.Orange,V(0,6,-23),V(0,6,21),10,10);
+                p.Rod(Ink.Gold,V(0,6,-25),V(0,6,-18),10.5f,10);
                 p.Rod(Ink.Navy,V(-51,-77,4),V(51,-77,4),58,16);
                 for (int s = -1; s <= 1; s += 2)
                 {
@@ -736,12 +777,17 @@ namespace Skybreak
                     for (int i = 0; i < 3; ++i)
                         p.Stripe(Ink.Blue,s*24,-86,-14+i*20,5,93,9,-8);
                     p.Stripe(Ink.Gasket,s*26,-77,6,2,57,5,-5);
+                    p.Stripe(Ink.Steel,s*25,-117,10,6,5,36,0);
+                    p.Stripe(Ink.Orange,s*25,-36,6,5,3,41,0);
                     for (int i = 0; i < 3; ++i)
                         p.Stripe(Ink.Gold,s*27,-62-i*11,5+i,1.4f,6,3,0);
                 }
-                p.Box(Ink.Orange,0,-135,13,53,15,77,3,1);
+                p.Box(Ink.Orange,0,-135,13,55,15,77,3,1);
                 p.Box(Ink.Gasket,0,-150,15,57,18,84,4,2);
                 p.Box(Ink.Steel,0,-6,2,45,14,66,3,1);
+                p.Box(Ink.Gasket,0,0,2,34,6,61,2,1);
+                p.Rod(Ink.Gold,V(0,3,-23),V(0,3,16),8,10);
+                p.Rod(Ink.Rust,V(0,3,16),V(0,3,28),8,10,1);
             }
             return Bake(p,parent,"Feed");
         }
@@ -775,12 +821,12 @@ namespace Skybreak
             if (support)
             {
                 Seam(p,Ink.Glove,Vector3.up,1.52f,
-                    (V(-53,-31,-57),15), (V(-51,-26,-36),21), (V(-43,-18,-14),21),
+                    (V(-79,-52,-68),18), (V(-65,-37,-46),21), (V(-48,-20,-17),21),
                     (V(-40,-18,18),19), (V(-37,-23,38),16), (V(-32,-27,45),10));
                 Seam(p,Ink.Pad,Vector3.up,1.59f,
-                    (V(-65,-23,-39),7), (V(-62,-20,-28),11), (V(-58,-19,-6),10), (V(-56,-22,9),6));
-                p.Side(Ink.Weave,-69,5, -36,-31, -18,-29, -15,-14, -30,-9, -36,-14);
-                for (int i = 0; i < 3; i++) p.Stripe(i == 0 ? Ink.Orange : Ink.Seam,-72,-20,-31+i*5,1.7f,9,2,3);
+                    (V(-77,-33,-46),7), (V(-70,-24,-29),11), (V(-64,-19,-6),10), (V(-56,-22,9),6));
+                p.Side(Ink.Weave,-75,6, -40,-32, -22,-30, -18,-17, -33,-10, -40,-16);
+                for (int i = 0; i < 3; i++) p.Stripe(i == 0 ? Ink.Orange : Ink.Seam,-78,-21,-35+i*5,1.7f,9,2,3);
                 for (int i = 0; i < 4; ++i)
                 {
                     float z = 32 - i * 19, curl = i == 3 ? -7 : 0;
@@ -794,12 +840,12 @@ namespace Skybreak
                 }
                 // Thumb rides the left shoulder of the fore-end.
                 Seam(p,Ink.Glove,Vector3.up,1.12f,
-                    (V(-52,-17,-35),13), (V(-52,1,-21),15), (V(-48,15,-3),14),
-                    (V(-44,22,18),12.7f), (V(-38,25,41),11), (V(-35,24,50),7));
+                    (V(-63,-24,-42),15), (V(-55,2,-21),16), (V(-48,17,-3),14),
+                    (V(-44,26,18),12.7f), (V(-38,31,41),11), (V(-35,30,50),7));
                 Seam(p,Ink.Pad,Vector3.up,.8f,
-                    (V(-59,7,-18),7), (V(-55,19,-5),10), (V(-51,25,11),8));
-                p.Rod(Ink.Seam,V(-45,21,14),V(-44,22,16),13,8);
-                p.Rod(Ink.Weave,V(-44,26,24),V(-40,28,41),9,8,8);
+                    (V(-64,7,-19),8), (V(-57,21,-5),10), (V(-52,29,11),8));
+                p.Rod(Ink.Seam,V(-45,25,14),V(-44,26,16),14,8);
+                p.Rod(Ink.Weave,V(-44,31,24),V(-40,34,41),9,8,8);
             }
             else
             {
@@ -813,6 +859,8 @@ namespace Skybreak
                         (V(32,y,z-18),10.5f), (V(21,y,z+1),11), (V(2,y,z+3),10.5f),
                         (V(-18,y,z),10), (V(-26,y,z-14),10), (V(-23,y,z-31),7));
                     p.Rod(Ink.Pad,V(-22,y,z-1),V(-28,y,z-12),10,8,9);
+                    p.Rod(Ink.Weave,V(-27,y,z-12),V(-26,y,z-29),9,8,8);
+                    p.Rod(Ink.Seam,V(-27,y,z-14),V(-27,y,z-16),9.3f,8);
                 }
                 Seam(p,Ink.Pad,Vector3.up,1f,
                     (V(32,-151,-44),11), (V(29,-134,-19),10.5f), (V(18,-132,5),9),
@@ -830,18 +878,25 @@ namespace Skybreak
             var p = new Part();
             Vector3[] Fold(float x, float y, float z, float r, float twist)
                 => Part.Circle(V(x,y,z),Vector3.forward,r,10,.88f,twist);
-            p.Loft(Ink.Weave, Fold(0,0,14,36,.2f),Fold(0,0,37,47,.35f),Fold(2,-1,64,48,.04f),
+            p.Loft(Ink.Weave, Fold(0,0,14,36,.2f),Fold(0,0,37,43,.35f),Fold(2,-1,64,48,.04f),
                             Fold(-1,0,75,44,.15f),Fold(0,0,93,51,.32f),Fold(3,1,137,53,.15f),
                             Fold(0,-2,177,50,.32f),Fold(0,0,203,56,.02f),Fold(0,0,360,64,.2f));
             p.Rod(Ink.Glove,V(0,0,-18),V(0,0,23),32,12,38,.89f);
             p.Rod(Ink.Pad,V(0,0,-6),V(0,0,17),38,12,40,.89f);
             p.Rod(Ink.Gasket,V(0,0,13),V(0,0,27),42,12,44,.89f);
             p.Rod(Ink.Orange,V(0,0,27),V(0,0,40),45,12,48,.89f);
-            p.Rod(Ink.Cream,V(0,0,42),V(0,0,46),48,12,49,.89f);
+            p.Rod(Ink.Cream,V(0,0,42),V(0,0,46),49,12,50,.89f);
             p.Rod(Ink.Pad,V(0,0,77),V(0,0,83),48,10,49,.89f);
+            // Tailored trim and raised stitching following the top of the cuff.
+            p.Box(Ink.Pad,0,42,122, 28,11,70,4,4);
+            p.Box(Ink.Glove,0,47,122, 20,4,60,1,1);
+            for (int i = 0; i < 4; ++i)
+                p.Box(i == 0 ? Ink.Sun : Ink.Seam,0,49,104+7*i, 11,1.3f,2);
             p.Box(Ink.Gasket,0,35,13, 45,13,42,5,3);
             p.Box(Ink.Blue,0,41,14, 36,8,35,3,2);
             p.Box(Ink.Void,0,45,13, 26,3,23,1,1);
+            for (int s = -1; s <= 1; s += 2)
+                p.Rod(Ink.Nickel,V(s*16,43,26),V(s*16,45.6f,26),1.3f,6);
             for (int i = 0; i < 3; ++i)
                 p.Box(i == 2 ? Ink.Orange : Ink.Cream,-7+i*7,47,13,4,2,12);
             return Bake(p,transform,left ? "Left / pressure cuff" : "Right / pressure cuff",true);

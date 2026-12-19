@@ -207,7 +207,8 @@ namespace Skybreak
                                                 14f - 4f * wave + 9f * twist, -2f * wave - 6f * twist);
             Place(Joint.Chest, waist, chest);
             Vector3 crown = waist + chest * new Vector3(-.01f, .489f, .009f);
-            Vector3 head = crown + new Vector3(.022f, .123f, .034f);
+            // Stabilise the visor while the chest rises and falls at rest.
+            Vector3 head = crown + new Vector3(.022f, .12282f - breath, .034f);
             Place(Joint.Helmet, head, Quaternion.Euler(.73f * pitch - 14f * stun, 6f * twist, -8f * twist));
 
             // Aim is independent of walk, breathing and flinch. Kick moves the
@@ -215,8 +216,11 @@ namespace Skybreak
             Quaternion aim = Quaternion.Euler(pitch, 0f, 0f);
             Vector3 right = waist + chest * new Vector3(.216f, .375f, 0f);
             Vector3 left = waist + chest * new Vector3(-.216f, .375f, 0f);
-            float steep = Mathf.SmoothStep(0f, 1f, (Mathf.Abs(pitch) - 22f) / 60f);
-            Vector3 breech = right + new Vector3(-.074f + steep * .067f, .015f, .068f + steep * .055f);
+            float up = Mathf.SmoothStep(0f, 1f, (-pitch - 22f) / 60f);
+            float down = Mathf.SmoothStep(0f, 1f, (pitch - 16f) / 72f);
+            // Bring the stock forward and inboard for steep drops, clear of the leading knee.
+            Vector3 breech = right + new Vector3(-.074f + up * .045f - down * .108f,
+                .015f - up * .082f + .055f * down, .068f + up * .205f + down * .396f);
             breech -= aim * new Vector3(0f, 0f, (shotgun ? .061f : .034f) * recoil);
             gun.SetLocalPositionAndRotation(breech, aim);
             Sleeve(true, right, breech + aim * new Vector3(.014f, -.088f, .184f));
@@ -252,7 +256,10 @@ namespace Skybreak
             float roll = lift * (14f + 35f * Mathf.Cos(Mathf.PI * swing));
             Vector3 foot = new Vector3(side * (.163f - .036f * gait), .088f + lift * (.212f - .067f * stride),
                 -side * .109f * (1f - gait));
-            foot += new Vector3(.176f * travel.x, 0f, .32f * travel.z) * (stride * gait);
+            float sidestep = Mathf.Abs(travel.x) * gait;
+            foot.x += .054f * side * sidestep;
+            foot.z -= side * .083f * sidestep;
+            foot += new Vector3(.141f * travel.x, 0f, .32f * travel.z) * (stride * gait);
             Vector3 pole = new Vector3(.18f * side, 0f, 1f);
             Joint top = right ? Joint.RThigh : Joint.LThigh;
             Bend(top, start, foot, pole, Thigh, Shin, true);
@@ -643,7 +650,7 @@ namespace Skybreak
                     new Slice(.097f,.275f,.294f,.003f), new Slice(.148f,.211f,.2f,-.021f),
                     new Slice(.158f,.141f,.133f,-.025f));
                 Box(Ink.Red, 0f,.15f,-.024f, .044f,.02f,.141f);
-                Box(Ink.Red, 0f,.122f,.09f, .044f,.017f,.112f, 32f);
+                Box(Ink.Red, 0f,.126f,.113f, .044f,.013f,.098f, 32f);
                 Plate(Ink.Black, 0f,-.082f,.078f, .176f,.125f,.142f, -10f);
                 Plate(Ink.Slate, 0f,-.105f,.102f, .123f,.088f,.107f, -13f);
                 for (int i = 0; i < 3; ++i)
@@ -656,7 +663,7 @@ namespace Skybreak
                     Tube(Ink.Edge, s*.158f,0f,-.035f, .06f,.017f, 10,0f,90f);
                     Tube(Ink.Red, s*.168f,0f,-.035f, .048f,.013f, 8,0f,90f);
                     Box(Ink.Signal, s*.177f,.004f,-.035f, .009f,.017f,.062f, -18f);
-                    Box(Ink.Ivory, s*.098f,.103f,-.008f, .039f,.04f,.185f, 2f,0f,-s*39f);
+                    Box(Ink.Ivory, s*.123f,.119f,.003f, .027f,.021f,.155f, 2f,0f,-s*56f);
                     Box(Ink.Black, s*.079f,.027f,-.137f, .088f,.066f,.024f, 0f,-s*13f);
                     Box(Ink.Signal, s*.079f,.029f,-.151f, .066f,.024f,.012f, 0f,-s*13f);
                 }
@@ -697,6 +704,9 @@ namespace Skybreak
                 Shell(Ink.Slate, 0f,0f,.066f, new Slice(-.314f,.09f,.065f,.006f),
                     new Slice(-.195f,.157f,.119f), new Slice(-.086f,.148f,.117f,-.014f));
                 Box(Ink.Edge, s*.02f,-.177f,.126f, .076f,.022f,.012f, 0f,0f,s*18f);
+                Plate(Ink.Slate, 0f,-.207f,-.08f, .129f,.201f,.048f, 5f);
+                Box(Ink.Blue, 0f,-.199f,-.104f, .105f,.045f,.016f, 5f,0f,s*18f);
+                Box(Ink.Red, 0f,-.199f,-.112f, .099f,.016f,.012f, 5f,0f,s*18f);
                 Plate(Ink.Black, s*.088f,-.198f,-.017f, .052f,.203f,.149f);
                 Plate(right ? Ink.Orange : Ink.Edge, s*.114f,-.19f,-.015f, .023f,.158f,.12f);
                 Plate(Ink.Black, 0f,-.336f,0f, .16f,.053f,.174f);
@@ -717,7 +727,10 @@ namespace Skybreak
                 Box(Ink.Ivory, 0f,-.166f,.107f, .087f,.025f,.011f, 4f,0f,-s*14f);
                 Tube(Ink.Silver, s*.067f,-.252f,-.041f, .014f,.269f, 6,90f);
                 Plate(Ink.Black, 0f,-.37f,0f, .148f,.075f,.16f);
-                Box(Ink.Red, 0f,-.368f,-.078f, .089f,.027f,.014f);
+                Plate(Ink.Slate, 0f,-.197f,-.093f, .099f,.147f,.052f, 8f);
+                for (int i = 0; i < 3; ++i)
+                    Box(Ink.Black, 0f,-.156f-i*.033f,-.121f+i*.0046f, .074f,.015f,.015f, 8f);
+                Box(Ink.Signal, 0f,-.368f,-.083f, .089f,.022f,.014f);
 
                 bone = right ? Joint.RFoot : Joint.LFoot;
                 Plate(Ink.Black, 0f,-.062f,.044f, .156f,.052f,.296f);
@@ -799,8 +812,8 @@ namespace Skybreak
                 Tube(Ink.Blue, 0f,0f,.805f, .043f,.088f, 8);
                 for (int i = 0; i < 3; ++i)
                     Box(Ink.Black, 0f,0f,.779f+i*.022f, .088f,.029f,.012f);
-                Tube(Ink.Black, 0f,0f,RifleTip-.003f, .029f,.006f, 8);
-                Tube(Ink.Fire, 0f,0f,RifleTip-.002f, .015f,.005f, 8);
+                Tube(Ink.Black, 0f,0f,RifleTip-.004f, .029f,.006f, 8);
+                Tube(Ink.Fire, 0f,0f,RifleTip-.0025f, .015f,.005f, 8);
             }
 
             void Shotgun()
@@ -820,8 +833,8 @@ namespace Skybreak
                 }
                 Tube(Ink.Blue, 0f,0f,.686f, .063f,.104f, 12);
                 Tube(Ink.Orange, 0f,0f,.689f, .065f,.024f, 12);
-                Tube(Ink.Black, 0f,0f,ShotgunTip-.004f, .047f,.008f, 12);
-                Tube(Ink.Fire, 0f,0f,ShotgunTip-.002f, .027f,.005f, 12);
+                Tube(Ink.Black, 0f,0f,ShotgunTip-.005f, .047f,.008f, 12);
+                Tube(Ink.Fire, 0f,0f,ShotgunTip-.0025f, .027f,.005f, 12);
             }
 
             void Gloves(float support)
@@ -866,10 +879,11 @@ namespace Skybreak
                     float x = Mathf.Sin(a*Mathf.Deg2Rad), z = Mathf.Cos(a*Mathf.Deg2Rad);
                     for (int s = -1; s <= 1; s += 2)
                     {
-                        f.Box(i%3 == 0 ? Ink.Ice : Ink.Teal, .367f*x,s*.777f,.367f*z, .143f,.013f,.015f, 0f,a);
+                        float rim = s > 0 ? .925f : -.777f;
+                        f.Box(i%3 == 0 ? Ink.Ice : Ink.Teal, .367f*x,rim,.367f*z, .143f,.013f,.015f, 0f,a);
                         if ((i & 1) != 0) continue;
-                        f.Box(Ink.Mint, .393f*x,s*.717f,.393f*z, .024f,.13f,.013f, -s*23f,a);
-                        f.Box(Ink.Teal, .43f*x,s*.61f,.43f*z, .016f,.056f,.01f, -s*13f,a);
+                        f.Box(Ink.Mint, .393f*x,rim-s*.06f,.393f*z, .024f,.13f,.013f, -s*23f,a);
+                        f.Box(Ink.Teal, .43f*x,rim-s*.167f,.43f*z, .016f,.056f,.01f, -s*13f,a);
                         f.Box(Ink.Mint, .472f*x,s*.11f,.472f*z, .043f,.012f,.013f, 0f,a);
                     }
                 }
