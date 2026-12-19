@@ -21,8 +21,8 @@ namespace Skybreak
         static readonly string[] Classes={"自动步枪","霰弹枪","冲锋枪","精确步枪"};
         static readonly string[] Maps={"中继站","锻造厂","临港码头","穹顶花园","深层仓库"};
         static readonly string[] Sectors={"RELAY 09","FOUNDRY 17","HARBOR 24","EDEN 31","VAULT 05"};
-        static readonly int[] Mag = {30,7,45,12};
-        static readonly float[] Delay = {.108f,.78f,.069f,.31f}, ReloadTime = {1.55f,2.12f,1.38f,1.88f};
+        static readonly int[] Mag = {30,7,40,12};
+        static readonly float[] Delay = {.108f,.78f,.075f,.31f}, ReloadTime = {1.55f,2.12f,1.38f,1.88f};
         int choice, stage;
         bool navReady;
         void SelectStage(int index)

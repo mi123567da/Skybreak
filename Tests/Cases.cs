@@ -327,7 +327,7 @@ namespace Skybreak
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
-            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(16,1),(56,1)};
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1)};
             for(int weapon=0;weapon<Weapons;++weapon){
                 int w=weapon;
                 Case(Models[w]+" single shot body damage and impact count",()=>{
@@ -353,6 +353,18 @@ namespace Skybreak
                     h.Respawn(p);Check(p.gun==w && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
                 });
             }
+            Case("VX-45 keeps close damage and starts falloff before rifle range",()=>{
+                var close=Grounded();Attach(close);var closeTarget=close.ByPeer(1);
+                closeTarget.shield=0;closeTarget.Place(Vector3.forward*5);
+                close.me.gun=2;close.me.pitch=5;UnityEngine.Random.testSpread=Vector2.zero;
+                close.Shoot(close.me);
+                Check(close.lastDamage==15,"close VX damage "+close.lastDamage);
+                var far=Grounded();Attach(far);var farTarget=far.ByPeer(1);
+                farTarget.shield=0;farTarget.Place(Vector3.forward*20);
+                far.me.gun=2;far.me.pitch=1.2f;UnityEngine.Random.testSpread=Vector2.zero;
+                far.Shoot(far.me);
+                Check(far.lastDamage<15 && far.lastDamage>=9,"mid-range VX damage "+far.lastDamage);
+            });
             Case("MR-12 fires once per press even after cooldown",()=>{
                 var h=Grounded();var p=h.me;p.gun=3;
                 for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=3,attack=true},.01f);
@@ -370,9 +382,9 @@ namespace Skybreak
             foreach(int speed in Frequencies){
                 int hz=speed;
                 Case("VX-45 cadence and reload at "+hz,()=>{
-                    var shots=Times(hz,2,46);
-                    Check(Math.Abs(shots[44]-44*.069f)<=1.1f/hz,"accumulated cooldown");
-                    Check(Math.Abs(shots[45]-45*.069f-1.38f)<=1.1f/hz,"empty reload drift");
+                    var shots=Times(hz,2,41);
+                    Check(Math.Abs(shots[39]-39*.075f)<=1.1f/hz,"accumulated cooldown");
+                    Check(Math.Abs(shots[40]-40*.075f-1.38f)<=1.1f/hz,"empty reload drift");
                 });
             }
             RunTimingChecks();
