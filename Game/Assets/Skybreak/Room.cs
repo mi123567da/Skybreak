@@ -57,7 +57,7 @@ namespace Skybreak
             if(!IPAddress.TryParse(address,out var ip)||ip.AddressFamily!=AddressFamily.InterNetwork||ip.ToString()!=address){
                 notice="请输入完整的 IPv4 地址";return;
             }
-            Home();if(!testing)Save();client=true;phase=Phase.Connect;lastNet=Time.unscaledTime;
+            Home();Save();client=true;phase=Phase.Connect;lastNet=Time.unscaledTime;
             try{wire=new LanWire();wire.Join(address);}
             catch(Exception){Home("连接失败，请检查地址");panel=Panel.Join;}
         }
@@ -150,6 +150,15 @@ namespace Skybreak
                     blocked.Add(peer); Remove(ByPeer(peer)); wire.Drop(peer);
                 }
             }
+            // A departing player frees a seat for a previously displaced practice opponent.
+            if(hosting && phase==Phase.Match && roster.Count<Capacity){
+                int bots=0;
+                foreach(var member in roster)if(member.bot)bots++;
+                while(bots<botCount && roster.Count<Capacity){
+                    Respawn(AddPilot(++nextId,FreeCallsign(),true,-1));
+                    bots++;
+                }
+            }
             if(client && Time.unscaledTime-lastNet>10)Home("连接超时，请确认房主 IP 和网络");
         }
         void ReadClient(int peer,Msg msg,BinaryReader r)
@@ -189,6 +198,8 @@ namespace Skybreak
         {
             int mine=r.ReadInt32(), epoch=r.ReadInt32();
             bool first=phase==Phase.Connect, newRound=round!=epoch||first;
+            // Only a fresh connection may acquire a different local slot.
+            if(!first && (me==null || mine!=me.id))throw new InvalidDataException();
             round=epoch;remaining=Read(r);goal=r.ReadInt32();
             bool ended=r.ReadBoolean();winner=ended?CleanName(r.ReadString()):r.ReadString();int count=r.ReadByte();
             if(count>Capacity || count<1 || goal<1 || goal>100)throw new InvalidDataException();
@@ -226,7 +237,14 @@ namespace Skybreak
             for(int i=roster.Count-1;i>=0;i--)if(!roster[i].received)Remove(roster[i]);
             if(first){sound.Menu(false);Debug.Log("[Skybreak] Connected slot="+mine+" roster="+count);}
             if(newRound){feed.Clear();readyNotice=4;CursorMode(!pause);}
-            if(ended&&phase!=Phase.Podium){CursorMode(false);pause=false;panel=Panel.Main;sound.Cue(winner==me.name?"victory":"down");}
+            if(ended&&phase!=Phase.Podium){
+                CursorMode(false);pause=false;panel=Panel.Main;
+                // A late joiner did not play this round. Match the host's tie-break rules.
+                if(!first){
+                    var ordered=Ranks();
+                    if(!TiedForFirst(ordered))sound.Cue(ordered[0]==me?"victory":"down");
+                }
+            }
             phase=ended?Phase.Podium:Phase.Match;
             snapshotCount++;
         }

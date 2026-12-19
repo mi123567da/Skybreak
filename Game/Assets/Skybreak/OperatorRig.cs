@@ -5,6 +5,7 @@ using UnityEngine.Rendering;
 namespace Skybreak
 {
     /// <summary>Relay 09 interceptor. All joints are in feet-local space, facing +Z.</summary>
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed class OperatorRig : MonoBehaviour
     {
         const float RifleTip = .852f, ShotgunTip = .744f;

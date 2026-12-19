@@ -8,6 +8,7 @@ using UnityEngine.Rendering.Universal;
 namespace Skybreak
 {
     // The presentation and the listen server share this clock. Clients never decide hits.
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public sealed partial class Relay : MonoBehaviour
     {
         enum Phase { Home, Connect, Match, Podium }
@@ -153,6 +154,7 @@ namespace Skybreak
         }
         void Save()
         {
+            if(testing)return;
             playerName=CleanName(playerName);
             PlayerPrefs.SetInt("skill",difficulty);
             PlayerPrefs.SetInt("opponents",practiceBots);
@@ -186,16 +188,22 @@ namespace Skybreak
         }
         void Begin(bool host)
         {
-            Home(); if(!testing)Save(); hosting=host;
+            Home(); Save(); hosting=host;
             int opponents=host?botCount:practiceBots;
             matchDifficulty=difficulty;
             if(host && !OpenHost()) return;
             sound.Menu(false);
             nextId=0; round=0;
             me=AddPilot(++nextId,playerName,false,-1);
-            for(int i=0;i<opponents;i++) AddPilot(++nextId,Callsigns[i],true,-1);
+            for(int i=0;i<opponents;i++) AddPilot(++nextId,FreeCallsign(),true,-1);
             Restart();
             Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+opponents+" map starts="+starts.Length);
+        }
+        string FreeCallsign()
+        {
+            foreach(string code in Callsigns)
+                if(!roster.Exists(p=>p.name==code))return code;
+            return "BOT-"+(nextId+1);
         }
         Pilot AddPilot(int id,string name,bool bot,int peer)
         {
@@ -253,13 +261,15 @@ namespace Skybreak
             CursorMode(!pause); readyNotice=4;
             SendSnapshot();
         }
+        static bool TiedForFirst(List<Pilot> ordered) =>
+            ordered.Count>1 && ordered[0].kills==ordered[1].kills && ordered[0].deaths==ordered[1].deaths;
         void Finish()
         {
             var ordered=Ranks(); var first=ordered[0];
-            bool tie=ordered.Count>1 && first.kills==ordered[1].kills && first.deaths==ordered[1].deaths;
+            bool tie=TiedForFirst(ordered);
             winner=tie?"平局":first.name;
             phase=Phase.Podium; remaining=Intermission; pause=false;panel=Panel.Main;packetTimer=.45f;
-            CursorMode(false); sound.Cue(first==me?"victory":"down");
+            CursorMode(false); if(!tie)sound.Cue(first==me?"victory":"down");
             Debug.Log("[Skybreak] Round "+round+" won by "+winner+" at "+first.kills);
             SendSnapshot();
         }

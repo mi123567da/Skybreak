@@ -8,7 +8,7 @@ namespace Skybreak
     public sealed partial class Relay
     {
         // Optional local smoke run. The test pilot only supplies normal player input.
-        bool testing, driver;
+        bool testing, driver, OptionCapture;
         float boot,nextSample,exitAfter,pathLength;
         int captures,frames,readouts;
         string scenario,checkPath;
@@ -22,16 +22,19 @@ namespace Skybreak
         void StartupOptions()
         {
             scenario=Option("-skyProbe");
-            string[] cases={"menu","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","full"};
+            string[] cases={"menu","solo","practice","host","join","bad","duel","room","controls","joinmenu","options","full","squad"};
             if(!Array.Exists(cases,k=>k==scenario))return;
             testing=true;
+            practiceBots=3;difficulty=1;baseFov=68;address="127.0.0.1";
+            AudioListener.volume=0;
             checkPath=Path.Combine(Directory.GetCurrentDirectory(),"Checks",scenario);
             Directory.CreateDirectory(checkPath);
             Application.targetFrameRate=Option("-skyLow")=="yes" ? 15:75;
+            OptionCapture=Option("-skyNoCapture")!="yes";
             boot=Time.realtimeSinceStartup;nextSample=1;
             if(!float.TryParse(Option("-skySeconds","24"),out exitAfter))exitAfter=24;
             exitAfter=Mathf.Clamp(exitAfter,3,150);
-            driver=scenario=="solo"||scenario=="join"||scenario=="host"||scenario=="duel"||scenario=="full";
+            driver=scenario=="squad"||scenario=="solo"||scenario=="join"||scenario=="host"||scenario=="duel"||scenario=="full";
             if(testing) CursorMode(false);
             playerName=scenario=="join"?"LYNX":"ORBIT";
             switch(scenario){
@@ -39,9 +42,9 @@ namespace Skybreak
                 case "joinmenu":panel=Panel.Join;break;
                 case "controls":panel=Panel.Controls;break;
                 case "options":panel=Panel.Settings;break;
-                case "duel":case "full":case "host":case "practice":case "solo":
-                    goal=scenario=="solo"?12:scenario=="practice"?12:scenario=="full"?1:3;
-                    botCount=scenario=="duel"?0:scenario=="full"?7:3;
+                case "squad":case "duel":case "full":case "host":case "practice":case "solo":
+                    goal=scenario=="full"?1:scenario=="host"||scenario=="duel"?3:12;
+                    botCount=scenario=="duel"?0:scenario=="full"||scenario=="squad"?7:3;
                     Begin(scenario!="solo"&&scenario!="practice");break;
                 case "join":case "bad":address="127.0.0.1";Join();break;
             }
@@ -82,7 +85,7 @@ namespace Skybreak
                 readouts++;
             }
             var times=CaptureTimes;
-            if(captures<times.Length&&t>=times[captures]){
+            if(OptionCapture && captures<times.Length&&t>=times[captures]){
                 ScreenCapture.CaptureScreenshot(Path.Combine(checkPath,$"shot-{++captures}.png"));
                 if(scenario=="practice" && captures==2)Pause(true);
             }

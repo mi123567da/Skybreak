@@ -70,6 +70,7 @@ namespace Skybreak
             }
         }
 
+        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
         sealed class Station
         {
             readonly Transform root;
@@ -271,7 +272,7 @@ namespace Skybreak
                     Set(Vector3.zero, end * 180);
                     int i = end * 5;
                     starts[i] = P(0, 0, 17);
-                    starts[i + 1] = P(8, 0, 14);
+                    starts[i + 1] = P(4.4f, 0, 14.9f);
                     starts[i + 2] = P(-11, 0, 14);
                     starts[i + 3] = P(19.5f, 0, 17);
                     starts[i + 4] = P(-19.5f, 0, 17);

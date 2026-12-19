@@ -50,3 +50,4 @@
 
 # UE work is tracked on the unreal branch only
 /Unreal/
+/Tests/.check/

@@ -171,7 +171,7 @@ namespace Skybreak
                 }
                 if(index>=0) {
                     int raw=w==0?(head?48:24):(head?25:17);
-                    hits[index]+=Mathf.RoundToInt(raw*(p.bot?(.64f+.12f*difficulty):1));
+                    hits[index]+=Mathf.RoundToInt(raw*(p.bot?(.64f+.12f*matchDifficulty):1));
                     heads[index]|=head;
                 }
                 if(w==0 || i<4 || index>=0)EmitShot(p,origin+distance*ray,normal,index>=0,i==0);
