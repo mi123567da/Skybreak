@@ -25,7 +25,7 @@ try {
         $previous[$key]=[Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key,$settings[$key])
     }
-    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs'
+    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
         if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))

@@ -51,6 +51,7 @@ namespace Skybreak
         void Txt(string text,float x,float y,float width,float height,int size,Color color,int align=0,int style=0,bool shadow=false)
         {
             if(track!=null && track.noText)return;
+            size=HudSizing.FontSize(size,scale);
             if(batching){HudText(text,x,y,width,height,size,color,align,shadow);return;}
             if(Event.current.type!=EventType.Repaint)return;
             label.alignment=align==0?TextAnchor.MiddleLeft:align==1?TextAnchor.MiddleCenter:TextAnchor.MiddleRight;
