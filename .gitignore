@@ -47,3 +47,6 @@
 *.exe
 *.dmp
 
+
+# UE work is tracked on the unreal branch only
+/Unreal/
