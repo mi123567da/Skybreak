@@ -1,0 +1,13 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.7",
+    "Category": "Games",
+    "Description": "Skybreak - an aerial relay station arena",
+    "Modules": [
+        {
+            "Name": "Skybreak",
+            "Type": "Runtime",
+            "LoadingPhase": "Default"
+        }
+    ]
+}
