@@ -154,6 +154,12 @@ namespace Skybreak
                 Check(b.hp<100 && b.brain.target==h.me && b.brain.sees
                     && b.brain.evadeUntil>Time.time && b.brain.react>=Time.time,"bot ignored incoming hit");
             });
+            Case("hosted bot hit reaction emits no extra network packet",()=>{
+                var h=Host(1);var c=Attach(h);var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.wire.sent.Clear();h.Shoot(h.me);
+                Check(h.wire.sent.Count==2 && h.wire.sent.All(frame=>frame.peer==1),"bot reaction changed wire traffic");
+            });
             Case("leaving practice clears bot bodies and network state",()=>{
                 var h=Host(2);var bodies=h.roster.Select(p=>p.body.gameObject).ToArray();
                 h.Home();
