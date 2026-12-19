@@ -1,0 +1,18 @@
+{
+  "audit_utc": "2026-12-19 18:22:14 UTC",
+  "repository": "mi123567da/Skybreak",
+  "remote": "origin",
+  "remote_heads": [
+    {"name":"main","sha":"b5e39175d74cf330b6fdd97f80b77fa4d7cd9022","commit_utc":"2026-12-19T18:06:55Z","protected":false},
+    {"name":"unreal","sha":"ddcd84c5411a0a5c89bed0ac2746bbc571615ec5","commit_utc":"2026-12-19T11:29:59Z","protected":false}
+  ],
+  "nightbatch_exact_remote_branch": false,
+  "nightbatch_local_branch_count": 21,
+  "nightbatch_commits_reachable_from_origin_main": true,
+  "nightbatch_branches_with_upstream": 0,
+  "nightbatch_untracked_worktree_files": 114,
+  "nightbatch_ignored_worktree_records": 14,
+  "main_ignored_status_count": 29713,
+  "rulesets": [],
+  "push_attempted_for_nightbatch": false
+}
