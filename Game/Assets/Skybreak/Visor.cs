@@ -54,6 +54,13 @@ namespace Skybreak
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
                 if(Time.time-f.time>5)continue;
+                if(scale<.55f){
+                    Box(W-349,py,315,32,A(Ink,f.local?.94f:.82f));
+                    if(f.local)Box(W-350,py,3,32,Acid);
+                    string summary=f.a+"  "+(f.head?"爆头":"›")+"  "+f.b;
+                    Txt(summary,W-344,py,309,32,15,f.head?Rust:f.local?Acid:Paper,0,1,true);
+                    continue;
+                }
                 Box(W-349,py,315,32,A(Ink,f.local?.9f:.63f));
                 if(f.local)Box(W-350,py,3,32,Acid);
                 Txt(f.a,W-344,py,128,32,15,f.a==me.name?Acid:Paper,2,1);
