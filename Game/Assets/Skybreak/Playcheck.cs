@@ -46,6 +46,7 @@ namespace Skybreak
                 case "maps":panel=Panel.Maps;break;
                 case "squad":case "duel":case "full":case "host":case "practice":case "solo":
                     goal=scenario=="full"?1:scenario=="host"||scenario=="duel"?3:12;
+                    if(scenario=="solo" && Option("-skyGoal")=="1")goal=1;
                     botCount=scenario=="duel"?0:scenario=="full"||scenario=="squad"?7:3;
                     Begin(scenario!="solo"&&scenario!="practice");break;
                 case "join":case "bad":address="127.0.0.1";Join();break;

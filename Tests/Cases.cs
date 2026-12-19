@@ -161,6 +161,22 @@ namespace Skybreak
                 h.Shoot(h.me);Check(p.hp==100,"shot passed wall");
                 Physics.wall=float.PositiveInfinity;h.Shoot(h.me);Check(p.hp==52,"expected 48 head damage");
             });
+            Case("first visible frame uses the new spawn after podium",()=>{
+                var h=Host(2);
+                h.me.hp=0;
+                h.Finish();h.remaining=.001f;
+                h.view.transform.position=new Vector3(900,0,900);
+                h.gunCam.enabled=false;
+                Frame(h);
+                Check(h.phase==Phase.Match && h.me.Alive && h.round==2,"round did not restart");
+                Check(Vector3.Distance(h.view.transform.position,h.me.Eye)<.001f,"old camera at new spawn");
+                Check(h.gunCam.enabled,"weapon camera still hidden");
+            });
+            Case("first visible frame uses spawn and resets view on launch",()=>{
+                var h=Host();
+                Check(Vector3.Distance(h.view.transform.position,h.me.Eye)<.001f,"menu camera on first match frame");
+                Check(h.gunCam.enabled,"weapon camera disabled");
+            });
             Case("podium to next match (60 Hz host)",()=>RoundTrip(60));
             Case("podium to next match (15 Hz host)",()=>RoundTrip(15));
             Case("join during podium then receive restart",()=>{

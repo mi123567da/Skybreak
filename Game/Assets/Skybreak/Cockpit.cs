@@ -11,7 +11,7 @@ namespace Skybreak
         const int GlyphSize=50;
         const string GlyphSet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /-_.:,!?%+()[]›·×"
             +"房主联机单人练习战绩菜单目标击杀爆头被倒重新部署生命值生保护自动步枪霰弹冲锋精确半换中开火即解除自由混切狙手发装填"
-            +"中继站锻造厂临港码头穹顶花园深层仓库";
+            +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者秒后开始下一排名玩家阵亡你返回大厅松继续";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
         readonly List<Color32> panelTints=new List<Color32>(2048);
@@ -23,7 +23,8 @@ namespace Skybreak
         Material hudMat;
         GameObject canvasRoot;
         int pilotStamp=-1;
-        bool batching,dirtyText;
+        bool batching,dirtyText,boardCached;
+        int boardStamp;
 
         void PrepareCockpit()
         {
@@ -47,7 +48,7 @@ namespace Skybreak
         void OnAtlasChanged(Font font){if(font==atlasFont)dirtyText=true;}
         void BuildAlphabet()
         {
-            string alphabet=GlyphSet;
+            string alphabet=GlyphSet+winner;
             foreach(var pilot in roster)alphabet+=pilot.name;
             foreach(var row in feed)alphabet+=row.a+row.b;
             atlasFont.RequestCharactersInTexture(alphabet,GlyphSize,FontStyle.Bold);
@@ -69,15 +70,25 @@ namespace Skybreak
         }
         void UpdateCockpit()
         {
-            bool active=phase==Phase.Match && me!=null && !pause && !scores.IsPressed() && !(track!=null&&track.noUI);
-            if(!active){if(hud && !hud.cull)hud.cull=true;return;}
+            bool active=playing && me!=null && !pause && !(track!=null&&track.noUI);
+            if(!active){boardCached=false;if(hud && !hud.cull)hud.cull=true;return;}
             if(!hud)PrepareCockpit();
-            int stamp=17;
+            int stamp=winner.GetHashCode();
             foreach(var pilot in roster)stamp=unchecked(31*stamp+pilot.name.GetHashCode());
-            if(dirtyText || stamp!=pilotStamp){BuildAlphabet();pilotStamp=stamp;}
+            if(dirtyText || stamp!=pilotStamp){BuildAlphabet();pilotStamp=stamp;boardCached=false;}
             hud.cull=false;
             scale=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
             W=Screen.width/scale;H=Screen.height/scale;
+            // The scoreboard is static between name, score, timer or hover changes.
+            // Leave the mesh on CanvasRenderer until a visible value changes.
+            bool end=phase==Phase.Podium;
+            if(end || scores.IsPressed()){
+                int key=System.HashCode.Combine(Screen.width,Screen.height,stage,round,me.id,
+                    end, end ? Mathf.CeilToInt(remaining) : 0, end && ExitHovered());
+                foreach(var p in roster)key=System.HashCode.Combine(key,p.id,p.kills,p.deaths,p.bot);
+                if(boardCached && boardStamp==key)return;
+                boardCached=true;boardStamp=key;
+            }else boardCached=false;
             panelPoints.Clear();panelUV.Clear();panelTints.Clear();panelTris.Clear();
             batching=true;
             DrawBattle();

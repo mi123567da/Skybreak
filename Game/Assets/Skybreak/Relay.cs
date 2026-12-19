@@ -152,6 +152,7 @@ namespace Skybreak
         partial void StartTrack();
         partial void StopTrack();
         partial void ReleaseHud();
+        partial void CheckBoardExit();
         void Bind()
         {
             actions=new InputActionMap("Relay");
@@ -301,6 +302,10 @@ namespace Skybreak
             effects.ClearAll();
             foreach(var p in roster) p.hp=p.kills=p.deaths=0;
             foreach(var p in roster) Respawn(p);
+            // The podium and menu paths can return before the normal end-of-frame Present.
+            // Publish spawn poses to both cameras in the same frame as the round change.
+            mouseTurn=Vector2.zero;
+            Present(0);
             CursorMode(!pause); readyNotice=4; packetTimer=MatchSnapshotPeriod;
             SendSnapshot();
         }
@@ -359,6 +364,8 @@ namespace Skybreak
             swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;readyNotice-=dt;
             remaining=Mathf.Max(0,remaining-Time.deltaTime);
             if (phase==Phase.Podium) {
+                CheckBoardExit();
+                if(phase!=Phase.Podium)return;
                 if(!client && remaining<=0)Restart();
                 else if(hosting && (packetTimer-=Time.unscaledDeltaTime)<=0){packetTimer=.5f;SendSnapshot();}
                 return;

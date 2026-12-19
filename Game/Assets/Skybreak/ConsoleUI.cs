@@ -255,7 +255,7 @@ namespace Skybreak
         void OnGUI()
         {
             if(view==null || actions==null || track!=null && track.noUI)return;
-            if(phase==Phase.Match && !pause && !scores.IsPressed())return;
+            if(playing && !pause)return;
             EnsureUI();
             scale=Mathf.Min(Screen.width/1440f,Screen.height/900f);
             W=Screen.width/scale;H=Screen.height/scale;
@@ -265,7 +265,7 @@ namespace Skybreak
             else if(phase==Phase.Connect){
                 Box(0,0,W,H,A(Ink,.78f));Txt("正在连接  "+address,0,H*.5f-98,W,64,32,Paper,1,1);
                 if(Button("取消","ESC",W*.5f-143,H*.5f+20,286,62,true))Home();
-            }else if(me!=null) DrawBattle();
+            }
             GUI.matrix=old;
         }
     }

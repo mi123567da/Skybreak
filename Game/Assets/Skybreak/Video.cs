@@ -18,6 +18,8 @@ namespace Skybreak
         bool unfocused;
         partial void ConfigureVideo()
         {
+            // Menus use explicit rectangles. No per-event GUILayout tree is required.
+            useGUILayout=false;
             bool test=Option("-skyTrack")!="" || Option("-skyProbe")!="";
             if(!test){
                 preset=Mathf.Clamp(PlayerPrefs.GetInt("pcTier",1),0,2);

@@ -21,7 +21,7 @@ namespace Skybreak
             internal float peak;
             internal readonly int[] markers=new int[64];
             internal readonly Vector4[] spikes=new Vector4[64];
-            internal bool armory, images, measuring, noUI, noText;
+            internal bool armory, boardTest, images, measuring, noUI, noText;
             internal double last;
             internal string mode;
             internal float[] ms = new float[64000];
@@ -40,6 +40,8 @@ namespace Skybreak
             var b=track=new Track{mode=mode,images=mode=="photos"||mode=="inspect"};
             b.armory=Option("-armory")=="yes";
             if(b.armory)practiceBots=0;
+            b.boardTest=b.images && !b.armory && Option("-board")=="yes";
+            if(b.boardTest)goal=1;
             if(!int.TryParse(Option("-duration","13"),out var duration))duration=13;
             b.until=Mathf.Clamp(duration,7,60);
             if(mode=="raw"){Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;}
@@ -128,6 +130,14 @@ namespace Skybreak
                 mouse=mouse.WithButton(MouseButton.Right,z>=1.5f&&z<3.25f || z>=7.5f&&z<8.6f)
                     .WithButton(MouseButton.Left,z>1.8f&&z<3.28f || z>=6.45f&&z<8.6f || z>10.55f);
             }
+            if(b.boardTest){
+                key.Set(Key.Tab,t>=.5f && t<1.3f);
+                if(phase==Phase.Podium){
+                    float unit=Mathf.Min(Screen.width/1440f,Screen.height/900f);
+                    mouse.position=new Vector2(Screen.width*.5f-225*unit,Screen.height*.5f-260*unit);
+                    mouse=mouse.WithButton(MouseButton.Left,remaining<Intermission-2);
+                }
+            }
             InputSystem.QueueStateEvent(b.keys,key);InputSystem.QueueStateEvent(b.pointer,mouse);
         }
         void LateUpdate()
@@ -174,7 +184,7 @@ namespace Skybreak
                 Array.Sort(b.ms,0,n);
                 double sum=0,slow=0;int h=0,j=0,nt=Math.Max(1,(int)Math.Ceiling(n*.01));
                 for(int i=0;i<n;i++){sum+=b.ms[i];if(i>=n-nt)slow+=b.ms[i];if(b.ms[i]>16.667f)h++;if(b.ms[i]>33.333f)j++;}
-                Debug.Log(FormattableString.Invariant($"[METRICS] n={n} active={b.foreground} fps={1000*n/sum:F1} low1={1000*nt/slow:F1} ms50={b.ms[n/2]:F2} ms95={b.ms[(int)(n*.95)]:F2} ms99={b.ms[(int)(n*.99)]:F2} worst={b.ms[n-1]:F2} over16={h} over33={j} GC={GC.CollectionCount(0)-b.startGC} roll={b.maxRoll:F3} offset={b.maxOffset:F4} fovExtra={b.maxZoom:F2} viewErr={b.viewError:F2} sprint={b.sprinting} ads={b.ads} shot={b.fired} jump={b.jumping} secondary={b.secondary} reload={b.loaded} phase={phase}"));
+                Debug.Log(FormattableString.Invariant($"[METRICS] n={n} active={b.foreground} fps={1000*n/sum:F1} low1={1000*nt/slow:F1} ms50={b.ms[n/2]:F2} ms95={b.ms[(int)(n*.95)]:F2} ms99={b.ms[(int)(n*.99)]:F2} worst={b.ms[n-1]:F2} over16={h} over33={j} GC={GC.CollectionCount(0)-b.startGC} roll={b.maxRoll:F3} offset={b.maxOffset:F4} fovExtra={b.maxZoom:F2} viewErr={b.viewError:F2} sprint={b.sprinting} ads={b.ads} shot={b.fired} jump={b.jumping} secondary={b.secondary} reload={b.loaded} phase={phase} round={round}"));
             }
             StopTrack();Application.Quit();
         }

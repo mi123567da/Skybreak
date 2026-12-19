@@ -1,9 +1,23 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Skybreak
 {
     public sealed partial class Relay
     {
+        // Reuse the small numeric labels that otherwise allocate on every HUD update.
+        static readonly string[] Padded=Labels("00"), Plain=Labels("0"), Reserve=Labels("0","/  ");
+        static string[] Labels(string format,string prefix="")
+        {
+            var labels=new string[201];
+            for(int i=0;i<labels.Length;i++)labels[i]=prefix+i.ToString(format);
+            return labels;
+        }
+        static string Number(int n)=>n>=0 && n<Plain.Length ? Plain[n] : n.ToString();
+        static string TwoDigits(int n)=>n>=0 && n<Padded.Length ? Padded[n] : n.ToString("00");
+        readonly string[] slots=new string[Weapons];
+        int lastSec=-1,lastGoal=-1,lastTenths=-1;
+        string clockLabel,goalLabel,spawnLabel;
         void DrawBattle()
         {
             float x=W*.5f,y=H*.5f;
@@ -25,13 +39,15 @@ namespace Skybreak
             float top=23;
             int best=0;foreach(var p in roster)if(p!=me)best=Mathf.Max(best,p.kills);
             Box(x-153,top,306,55,dark);Box(x-153,top,76,4,Acid);Box(x+77,top,76,4,Rust);
-            Txt(me.kills.ToString("00"),x-153,top+1,76,55,29,Acid,1,2);
-            Txt(best.ToString("00"),x+77,top+1,76,55,29,Paper,1,2);
+            Txt(TwoDigits(me.kills),x-153,top+1,76,55,29,Acid,1,2);
+            Txt(TwoDigits(best),x+77,top+1,76,55,29,Paper,1,2);
             Box(x-78,top+11,1,33,A(Paper,.2f));Box(x+77,top+11,1,33,A(Paper,.2f));
             int sec=Mathf.CeilToInt(remaining);
-            Txt((sec/60).ToString("00")+":"+(sec%60).ToString("00"),x-78,top,156,55,31,sec<=30?Rust:Paper,1,1);
+            if(sec!=lastSec){clockLabel=TwoDigits(sec/60)+":"+TwoDigits(sec%60);lastSec=sec;}
+            Txt(clockLabel,x-78,top,156,55,31,sec<=30?Rust:Paper,1,1);
             Box(x-74,top+55,148,27,A(Ink,.72f));
-            Txt("目标   "+goal+"   击杀",x-86,top+55,172,27,14,Paper,1,1);
+            if(lastGoal!=goal){goalLabel="目标   "+goal+"   击杀";lastGoal=goal;}
+            Txt(goalLabel,x-86,top+55,172,27,14,Paper,1,1);
             if(readyNotice>0 || hosting || client)
                 Txt(hosting?"房主   /   "+localAddress:client?"联机   /   "+address:"单人练习     ·     TAB   战绩     ·     ESC   菜单",36,28,650,32,16,Paper,0,1,true);
             DrawVideoStats();
@@ -48,14 +64,16 @@ namespace Skybreak
                 float shade=Mathf.Clamp01((2.5f-me.respawn)*5)*.38f+Mathf.Clamp01(1-me.respawn/.22f)*.38f;
                 Box(0,0,W,H,A(Ink,shade));
                 Txt("被  "+killer+"  击倒",0,y+30,W,70,30,Paper,1,1,true);
-                Txt("重新部署    "+Mathf.Max(0,me.respawn).ToString("0.0")+" s",0,y+100,W,48,21,Acid,1,1,true);
+                int tenths=Mathf.CeilToInt(Mathf.Max(0,me.respawn)*10);
+                if(lastTenths!=tenths){spawnLabel="重新部署    "+(tenths*.1f).ToString("0.0")+" s";lastTenths=tenths;}
+                Txt(spawnLabel,0,y+100,W,48,21,Acid,1,1,true);
                 return;
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
             Box(36,by,264,81,dark);
             Box(52,by+26,24,7,me.hp>30?Acid:Rust);Box(60.5f,by+17.5f,7,24,me.hp>30?Acid:Rust);
-            Txt(me.hp.ToString(),89,by+3,120,54,36,Paper,0,2);
+            Txt(Number(me.hp),89,by+3,120,54,36,Paper,0,2);
             Txt(me.shield>0?"重生保护":"生命值",153,by+8,126,47,15,me.shield>0?Ice:Muted,2,1);
             for(int i=0;i<10;i++){
                 Box(53+i*23,by+59,20,8,A(Paper,.21f));
@@ -66,13 +84,15 @@ namespace Skybreak
             Box(bx,by,309,81,dark);
             Txt(Models[gunIndex],bx+17,by+7,124,35,24,Paper,0,2);
             Txt(Classes[gunIndex],bx+19,by+40,129,29,15,Muted,0,1);
-            Txt(me.clip[gunIndex].ToString("00"),bx+114,by+4,100,70,45,empty?Rust:Acid,2,2);
-            Txt("/  "+me.stock[gunIndex],bx+225,by+21,80,43,20,Paper,0,1);
+            Txt(TwoDigits(me.clip[gunIndex]),bx+114,by+4,100,70,45,empty?Rust:Acid,2,2);
+            int stock=me.stock[gunIndex];
+            Txt(stock>=0 && stock<Reserve.Length?Reserve[stock]:"/  "+stock,bx+225,by+21,80,43,20,Paper,0,1);
             Box(bx+139,by+69,149*me.clip[gunIndex]/Mag[gunIndex],3,empty?Rust:Acid);
             for(int i=0;i<Weapons;i++){
                 float px=bx+i*79;
                 Box(px,by-27,72,23,A(Ink,gunIndex==i?.89f:.66f));
-                Txt((i+1)+"  "+Models[i],px,by-27,72,23,12,gunIndex==i?Acid:Muted,1,1);
+                slots[i]??=(i+1)+"  "+Models[i];
+                Txt(slots[i],px,by-27,72,23,12,gunIndex==i?Acid:Muted,1,1);
             }
             if(me.reload>0 || empty){
                 Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
@@ -104,6 +124,23 @@ namespace Skybreak
                 Txt((headFx?"爆头  ":"")+lastDamage,x+30,y-40,137,35,19,headFx?Acid:Paper,0,1,true);
             }
         }
+        // Match the canvas coordinates at any aspect ratio, including a window resize.
+        bool ExitHovered()
+        {
+            var mouse=track?.pointer ?? Mouse.current;
+            if(mouse==null)return false;
+            float unit=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
+            var pixel=mouse.position.ReadValue();
+            var offset=new Vector2(pixel.x-Screen.width*.5f,Screen.height*.5f-pixel.y)/unit;
+            return new Rect(-353,238,249,47).Contains(offset);
+        }
+        partial void CheckBoardExit()
+        {
+            var mouse=track?.pointer ?? Mouse.current;
+            if((!testing || track?.boardTest==true) && mouse!=null && mouse.leftButton.wasPressedThisFrame && ExitHovered()){
+                sound.Cue("click");Home();
+            }
+        }
         void Board(bool end)
         {
             Box(0,0,W,H,A(Ink,.64f));
@@ -122,7 +159,15 @@ namespace Skybreak
                 Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,358,44,20,c,0,1);
                 Txt(p.kills.ToString(),left+519,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+639,row,90,44,22,c,0,1);
             }
-            if(end){if(Button("返回大厅","ESC",left+25,top+558,249,47))Home();}
+            if(end){
+                float x=left+25,y=top+558;
+                bool over=ExitHovered();
+                Box(x,y,249,47,A(Paper,over?.22f:.078f));
+                Box(x,y+46,249,1,A(Paper,.17f));
+                if(over)Box(x,y,4,47,Acid);
+                Txt("返回大厅",x+20,y,140,47,21,Paper,0,1);
+                Txt("ESC",x+160,y,63,47,15,Muted,2,1);
+            }
             else Txt("松开 TAB 继续",left+37,top+564,510,34,16,Muted);
         }
     }
