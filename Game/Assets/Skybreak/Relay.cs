@@ -354,7 +354,7 @@ namespace Skybreak
                 else if(panel!=Panel.Main){if(panel==Panel.Settings)Save();panel=Panel.Main;}
                 else if(phase!=Phase.Home)Home();
             }
-            if(phase==Phase.Home && panel==Panel.Main && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed!=true)Begin(false);
+            if(phase==Phase.Home && (panel==Panel.Main || panel==Panel.Maps) && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed!=true)Begin(false);
             if(wire!=null) NetworkTick();
             ProofTick();
             if(!playing){ if(phase==Phase.Home)SelectStage(choice);MenuCamera();return; }

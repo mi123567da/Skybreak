@@ -218,6 +218,10 @@ namespace Skybreak
                 for(int i=0;i<30;i++)Frame(r);
                 Check(r.aimBloom==0,"aim bloom did not settle");
             });
+            Case("enter starts from the map picker",()=>{
+                var r=Create("LOCAL");r.panel=Panel.Maps;r.enter.pressed=true;Frame(r);
+                Check(r.phase==Phase.Match && r.me!=null,"map picker Enter returned to the menu");
+            });
             Case("15 Hz host syncs leave during podium, stays connected",()=>{
                 var h=Host();var c=Attach(h);var another=Attach(h,Create("SECOND"),2);
                 h.ByPeer(1).kills=3;h.Finish();ToClient(h,c);
