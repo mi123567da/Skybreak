@@ -128,6 +128,27 @@ namespace Skybreak
                 Check(b.brain.target==null && !b.brain.sees && b.brain.nextThink<=Time.time,"bot retained player");
                 h.Think(b,.01f);
             });
+            Case("practice bot respawn clears threat and restores protection",()=>{
+                var h=Host(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.brain.target=h.me;b.brain.sees=true;b.hp=0;b.motor.enabled=false;
+                h.Respawn(b);
+                Check(b.Alive && b.life==life+1 && b.motor.enabled && b.shield>2
+                    && b.brain.target==null && !b.brain.sees
+                    && b.clip[b.gun]==Mag[b.gun],"bot respawn retained stale state");
+            });
+            Case("practice restart resets bot score and threat",()=>{
+                var h=Host(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.kills=4;b.deaths=3;b.hp=17;b.brain.target=h.me;b.brain.sees=true;
+                h.Restart();
+                Check(b.kills==0 && b.deaths==0 && b.hp==100 && b.life==life+1
+                    && b.brain.target==null && !b.brain.sees && b.shield>2,"bot restart retained match state");
+            });
+            Case("leaving practice clears bot bodies and network state",()=>{
+                var h=Host(2);var bodies=h.roster.Select(p=>p.body.gameObject).ToArray();
+                h.Home();
+                Check(h.phase==Phase.Home && h.me==null && h.roster.Count==0 && h.wire==null
+                    && bodies.All(body=>body.removed),"practice exit retained bot state");
+            });
             Case("full roster replaces bot and clears target",()=>{
                 var h=Host(7);var b=h.roster[1];var last=h.roster.Last();
                 b.brain.target=last;b.brain.nextThink=Time.time+.2f;
