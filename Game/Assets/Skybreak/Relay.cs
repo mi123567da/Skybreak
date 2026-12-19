@@ -1,0 +1,369 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
+
+namespace Skybreak
+{
+    // The presentation and the listen server share this clock. Clients never decide hits.
+    public sealed partial class Relay : MonoBehaviour
+    {
+        enum Phase { Home, Connect, Match, Podium }
+        enum Panel { Main, Room, Join, Controls, Settings }
+        const float RoundLength = 300, Intermission = 9;
+        const int Capacity = 8;
+        static readonly string[] Callsigns = { "ROOK", "KITE", "JUNO", "EMBER", "ONYX", "AXIS", "SWIFT", "ECHO" };
+        static readonly int[] Mag = {30, 7};
+        static readonly float[] Delay = {.108f, .78f}, ReloadTime = {1.55f, 2.12f};
+        public struct Intent
+        {
+            public Vector2 axis;
+            public float yaw,pitch;
+            public bool sprint, jump, attack, focus, reload;
+            public int gun;
+        }
+
+        sealed class Pilot
+        {
+            public int id,peer,life,kills,deaths,hp,gun,streak;
+            public int[] clip={30,7}, stock={120,35};
+            public float yaw,pitch,fall,cool,shield,respawn,reload,sinceHurt,pace,steps,lastPacket;
+            public Vector3 move, targetPos, plan, correction;
+            public float targetYaw,targetPitch;
+            public string name;
+            public bool tap, bot, sprint, focus, grounded, received;
+            public Intent command;
+            public CharacterController motor;
+            public OperatorRig rig;
+            public Brain brain;
+            public Transform body;
+            public Vector3 Pos => body.position;
+            public Vector3 Eye => Pos + Vector3.up * 1.59f;
+            public Vector3 Aim => Quaternion.Euler(pitch,yaw,0) * Vector3.forward;
+            public bool Alive => hp>0;
+            public void Place(Vector3 at)
+            {
+                motor.enabled=false; body.position=at; targetPos=at;
+                if(Alive) motor.enabled=true;
+                correction=Vector3.zero;
+            }
+        }
+
+        readonly List<Pilot> roster=new List<Pilot>(Capacity);
+        Pilot me;
+        Phase phase;
+        Panel panel;
+        bool pause, hosting, client;
+        bool playing => phase==Phase.Match || phase==Phase.Podium;
+        bool busy => phase!=Phase.Match || pause;
+        int botCount=3, goal=12, difficulty=1, round, nextId, selected;
+        float remaining, ad, kick, wobble, swapDelay, footsteps, nextInput, lastNet, packetTimer, mouseGuard;
+        float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, flash, readyNotice;
+        string winner="", killer="", fragLabel="", notice="", playerName, address, localAddress;
+        bool headFx, killFx;
+        Camera view, gunCam;
+        ViewGun gun;
+        Soundscape sound;
+        ImpactFX effects;
+        ArenaNav nav;
+        Vector3[] starts;
+        Transform map;
+        System.Random rng=new System.Random();
+        float Rand(float low,float high)=>Mathf.Lerp(low,high,(float)rng.NextDouble());
+        InputActionMap actions;
+        InputAction walk,look,jump,fire,scope,run,reload,primary,second,wheel,escape,scores,enter;
+        Vector2 mouseTurn;
+        float Dt => Mathf.Min(.055f,Time.deltaTime);
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Load() => new GameObject("SKYBREAK // Relay 09").AddComponent<Relay>();
+        void Start()
+        {
+            Application.runInBackground=true;
+            QualitySettings.vSyncCount=0;
+            Application.targetFrameRate=120;
+            Physics.IgnoreLayerCollision(9,9);
+            sensitivity=PlayerPrefs.GetFloat("sens",.105f);
+            baseFov=PlayerPrefs.GetFloat("fov",68);
+            volume=PlayerPrefs.GetFloat("gain",.62f);
+            AudioListener.volume=volume;
+            playerName=PlayerPrefs.GetString("callsign","PILOT-"+rng.Next(100,1000));
+            address=PlayerPrefs.GetString("address","127.0.0.1");
+            localAddress=Addresses();
+            map=new GameObject("Relay 09").transform;
+            view=new GameObject("Pilot Camera").AddComponent<Camera>(); view.tag="MainCamera";
+            view.gameObject.AddComponent<AudioListener>();
+            view.nearClipPlane=.025f; view.farClipPlane=550;
+            view.cullingMask=~(1<<8);
+            var worldData=view.GetUniversalAdditionalCameraData();
+            worldData.renderPostProcessing=false;
+            starts=Arena.Build(map);
+            Skyline.Build(map,view);
+            Physics.SyncTransforms();
+            nav=new ArenaNav(); nav.Bake(starts);
+            gunCam=new GameObject("View model").AddComponent<Camera>();
+            gunCam.transform.SetParent(view.transform,false); gunCam.cullingMask=1<<8;
+            gunCam.nearClipPlane=.025f; gunCam.farClipPlane=6;
+            var gunData=gunCam.GetUniversalAdditionalCameraData();
+            gunData.renderType=CameraRenderType.Overlay;
+            worldData.cameraStack.Add(gunCam);
+            var holder=new GameObject("Loadout"); holder.transform.SetParent(view.transform,false);
+            gun=holder.AddComponent<ViewGun>(); gun.Init(view);
+            effects=gameObject.AddComponent<ImpactFX>(); effects.Init();
+            sound=gameObject.AddComponent<Soundscape>(); sound.Init();
+            Bind();
+            Home();
+            StartupOptions();
+        }
+        void Bind()
+        {
+            actions=new InputActionMap("Relay");
+            walk=actions.AddAction("Move",InputActionType.Value);
+            walk.AddCompositeBinding("2DVector").With("Up","<Keyboard>/w").With("Down","<Keyboard>/s")
+                .With("Left","<Keyboard>/a").With("Right","<Keyboard>/d");
+            look=actions.AddAction("Look",InputActionType.PassThrough,"<Mouse>/delta");
+            InputAction Key(string path) => actions.AddAction(path,InputActionType.Button,"<Keyboard>/"+path);
+            jump=Key("space"); run=Key("leftShift"); reload=Key("r"); escape=Key("escape");
+            primary=Key("1"); second=Key("2"); scores=Key("tab"); enter=Key("enter");
+            fire=actions.AddAction("Fire",InputActionType.Button,"<Mouse>/leftButton");
+            scope=actions.AddAction("Aim",InputActionType.Button,"<Mouse>/rightButton");
+            wheel=actions.AddAction("Cycle",InputActionType.PassThrough,"<Mouse>/scroll/y");
+            actions.Enable();
+        }
+        void OnDestroy()
+        {
+            Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
+        }
+        void OnApplicationFocus(bool focused)
+        {
+            if (!focused && phase==Phase.Match && !testing && !pause) Pause(true);
+        }
+        void CursorMode(bool aim)
+        {
+            Cursor.lockState=aim&&!testing ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible=!aim && !testing;
+            mouseGuard=Time.unscaledTime+.17f;
+        }
+        void Pause(bool on)
+        {
+            pause=on; CursorMode(!on && phase==Phase.Match); panel=Panel.Main;
+            sound.Cue("click");
+        }
+        void Save()
+        {
+            playerName=CleanName(playerName);
+            PlayerPrefs.SetString("callsign",playerName);
+            PlayerPrefs.SetString("address",address);
+            PlayerPrefs.SetFloat("sens",sensitivity);
+            PlayerPrefs.SetFloat("gain",volume);
+            PlayerPrefs.SetFloat("fov",baseFov);
+            PlayerPrefs.Save();
+        }
+        void Home(string reason="")
+        {
+            Disconnect();
+            foreach(var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
+            roster.Clear(); me=null; feed.Clear();
+            phase=Phase.Home; panel=Panel.Main; pause=false; client=hosting=false;
+            mouseTurn=Vector2.zero;
+            notice=reason;
+            gun.gameObject.SetActive(false); gunCam.enabled=false;
+            CursorMode(false); sound.Menu(true);
+            MenuCamera();
+        }
+        void MenuCamera()
+        {
+            float t=Time.unscaledTime*.065f;
+            Vector3 eye=new Vector3(17+1.35f*Mathf.Sin(t),9.1f+.35f*Mathf.Sin(t*1.3f),-16);
+            view.transform.position=eye;
+            view.transform.LookAt(new Vector3(-4,3.55f,-1));
+            view.fieldOfView=52;
+        }
+        void Begin(bool host)
+        {
+            Home(); if(!testing)Save(); hosting=host;
+            if(!hosting) botCount=Mathf.Max(1,botCount);
+            if(host && !OpenHost()) return;
+            sound.Menu(false);
+            nextId=0; round=0;
+            me=AddPilot(++nextId,playerName,false,-1);
+            for(int i=0;i<botCount;i++) AddPilot(++nextId,Callsigns[i],true,-1);
+            Restart();
+            Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+botCount+" map starts="+starts.Length);
+        }
+        Pilot AddPilot(int id,string name,bool bot,int peer)
+        {
+            var obj=new GameObject(name); obj.layer=9;
+            var p=new Pilot{id=id,name=name,bot=bot,peer=peer,body=obj.transform,brain=new Brain()};
+            p.motor=obj.AddComponent<CharacterController>();
+            p.motor.radius=.36f; p.motor.height=1.8f; p.motor.center=new Vector3(0,.90f,0);
+            p.motor.stepOffset=.32f; p.motor.skinWidth=.045f; p.motor.slopeLimit=46;
+            p.motor.minMoveDistance=0; p.motor.enabled=false;
+            if(peer!=-1 || bot) {
+                var outfit=new GameObject("Armor"); outfit.transform.SetParent(p.body,false);
+                p.rig=outfit.AddComponent<OperatorRig>(); p.rig.Init(id);
+            }
+            roster.Add(p);
+            return p;
+        }
+        void Respawn(Pilot p)
+        {
+            float best=-1e8f; Vector3 pos=starts[0];
+            foreach(var candidate in starts) {
+                float value=Rand(0,2.2f), nearest=48;
+                foreach(var other in roster)
+                {
+                    if(other==p || !other.Alive)continue;
+                    float d=Vector3.Distance(other.Pos,candidate);
+                    nearest=Mathf.Min(nearest,d);
+                    if(d<19 && !Physics.Linecast(other.Eye,candidate+Vector3.up*1.55f,1,QueryTriggerInteraction.Ignore))value-=7;
+                }
+                value+=nearest;
+                if(value>best){pos=candidate;best=value;}
+            }
+            p.tap=false;p.life++;p.hp=100;p.clip[0]=30;p.clip[1]=7;p.stock[0]=120;p.stock[1]=35;
+            p.gun=p.bot && p.id%3==0?1:0;
+            p.shield=2.1f;p.respawn=p.reload=p.fall=p.sinceHurt=p.streak=0;
+            p.cool=.28f;p.move=p.plan=Vector3.zero;p.pace=0;p.sprint=p.focus=false;
+            p.Place(pos+Vector3.up*.08f);
+            p.yaw=Mathf.Atan2(-pos.x,-pos.z)*Mathf.Rad2Deg; p.pitch=0;
+            p.command=new Intent {yaw=p.yaw,gun=p.gun};
+            p.brain=new Brain(); nav.Forget(p.id);
+            effects.Spawn(pos);
+            if(p==me) FreshLife(p);
+        }
+        void FreshLife(Pilot p)
+        {
+            selected=p.gun; ad=kick=wobble=swapDelay=damageFx=flash=hitFx=fragFx=0; killer="";
+            mouseGuard=Time.unscaledTime+.16f; sound.Cue("spawn");
+        }
+        void Restart()
+        {
+            phase=Phase.Match; remaining=RoundLength; winner=""; round++; feed.Clear();
+            foreach(var p in roster) p.hp=p.kills=p.deaths=0;
+            foreach(var p in roster) Respawn(p);
+            CursorMode(!pause); readyNotice=4;
+            SendSnapshot();
+        }
+        void Finish()
+        {
+            var first=Ranks()[0];
+            winner=first.name;
+            phase=Phase.Podium; remaining=Intermission; pause=false;
+            CursorMode(false); sound.Cue(first==me?"victory":"down");
+            Debug.Log("[Skybreak] Round "+round+" won by "+winner+" at "+first.kills);
+            SendSnapshot();
+        }
+        List<Pilot> Ranks() => roster.OrderByDescending(p=>p.kills).ThenBy(p=>p.deaths).ThenBy(p=>p.id).ToList();
+        Intent ReadControls(Pilot p)
+        {
+            var c=new Intent{yaw=p.yaw,pitch=p.pitch,gun=selected};
+            mouseTurn=Vector2.zero;
+            if(pause||!p.Alive||Time.unscaledTime<mouseGuard) return c;
+            if(driver) return Drive(p);
+            if(primary.WasPressedThisFrame())selected=0;
+            if(second.WasPressedThisFrame())selected=1;
+            if(Mathf.Abs(wheel.ReadValue<float>())>.01f && swapDelay<=0) {selected=1-selected;swapDelay=.18f;}
+            mouseTurn=look.ReadValue<Vector2>()*sensitivity*Mathf.Lerp(1,.62f,ad);
+            c.yaw=Mathf.Repeat(p.yaw+mouseTurn.x,360);
+            c.pitch=Mathf.Clamp(p.pitch-mouseTurn.y,-85,85);
+            c.axis=Vector2.ClampMagnitude(walk.ReadValue<Vector2>(),1);
+            c.gun=selected;c.jump=jump.WasPressedThisFrame();
+            c.attack=fire.IsPressed()||fire.WasPressedThisFrame();
+            c.focus=scope.IsPressed();c.reload=reload.WasPressedThisFrame();
+            c.sprint=run.IsPressed() && c.axis.y>0 && !c.focus && !c.attack;
+            return c;
+        }
+        void Update()
+        {
+            if(actions==null)return;
+            if(escape.WasPressedThisFrame()){
+                if(phase==Phase.Match && panel==Panel.Main) Pause(!pause);
+                else if(panel!=Panel.Main) panel=Panel.Main;
+                else if(phase!=Phase.Home)Home();
+            }
+            if(phase==Phase.Home && panel==Panel.Main && enter.WasPressedThisFrame())Begin(false);
+            if(wire!=null) NetworkTick();
+            ProofTick();
+            if(!playing){ MenuCamera();return; }
+            if(pause&&!hosting&&!client)return;
+            float dt=Dt;
+            swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;flash-=dt;readyNotice-=dt;
+            remaining=Mathf.Max(0,remaining-dt);
+            if (phase==Phase.Podium) {
+                if(!client && remaining<=0)Restart();
+                return;
+            }
+            var input=ReadControls(me);
+            if(client) {
+                if(me.Alive) { Move(me,input,dt); PredictEffects(me,input,dt); }
+                Submit(input);
+                foreach(var p in roster) if(p!=me) {
+                    p.body.position=Vector3.Lerp(p.Pos,p.targetPos,1-Mathf.Exp(-dt*21));
+                    p.yaw=Mathf.LerpAngle(p.yaw,p.targetYaw,1-Mathf.Exp(-dt*21));
+                    p.pitch=Mathf.LerpAngle(p.pitch,p.targetPitch,1-Mathf.Exp(-dt*21));
+                }
+            } else {
+                me.command=input;
+                foreach(var p in roster) {
+                    if(!p.Alive) {p.respawn-=dt; if(p.respawn<=0)Respawn(p);continue;}
+                    if(p.bot)p.command=Think(p,dt);
+                    if(p.peer>=0 && Time.unscaledTime-p.lastPacket>.32f)
+                        p.command=new Intent{yaw=p.yaw,pitch=p.pitch,gun=p.gun};
+                    var active=p.command;
+                    active.attack|=p.tap; p.tap=false;
+                    Move(p,active,dt);
+                    Simulate(p,active,dt);
+                    p.command.jump=false;p.command.reload=false;
+                    if(phase!=Phase.Match)break;
+                }
+                if(phase==Phase.Match && remaining<=0)Finish();
+                if(hosting&&(packetTimer-=dt)<=0){packetTimer=1/25f;SendSnapshot();}
+            }
+            Present(dt);
+        }
+
+        void Move(Pilot p,Intent input,float dt)
+        {
+            p.yaw=input.yaw; p.pitch=input.pitch;p.focus=input.focus;
+            p.sprint=input.sprint && !input.attack && !input.focus && input.axis.y>.1f;
+            float speed=p.sprint ? 8.5f : p.focus ? 3.6f : 5.95f;
+            if(p.bot)speed*=.73f;
+            var target=Quaternion.Euler(0,p.yaw,0)*new Vector3(input.axis.x,0,input.axis.y)*speed;
+            p.move=Vector3.MoveTowards(p.move,target,dt*(p.grounded?46:19));
+            p.pace=p.move.magnitude/8.5f;
+            if(p.grounded&&p.fall<0)p.fall=-2.6f;
+            if(input.jump&&p.grounded){p.fall=7.25f;if(p==me)sound.Cue("jump");}
+            p.fall-=23*dt;
+            var adj=p.correction*(1-Mathf.Exp(-dt*8));p.correction-=adj;
+            var flags=p.motor.Move((p.move+Vector3.up*p.fall)*dt+adj);
+            if((flags&CollisionFlags.Above)!=0)p.fall=Mathf.Min(p.fall,0);
+            p.grounded=(flags&CollisionFlags.Below)!=0;
+            if(p.Pos.y < -6 && !client)Respawn(p);
+        }
+        void Present(float dt)
+        {
+            foreach(var p in roster){
+                p.body.rotation=Quaternion.Euler(0,p.yaw,0);
+                if(p.rig!=null)p.rig.Pose(p.pitch,p.pace,p.Alive,p.gun,p.shield>0);
+                if(p.Alive && p.pace>.18f && (p.grounded||client) && (p.steps-=dt)<=0){
+                    p.steps=Mathf.Lerp(.52f,.26f,p.pace);sound.Step(p.Pos,p==me);
+                }
+            }
+            gun.gameObject.SetActive(me.Alive);gunCam.enabled=me.Alive;
+            ad=Mathf.MoveTowards(ad,me.focus&&me.Alive&&me.reload<=0 ? 1:0,dt*7.25f);
+            footsteps+=dt*me.pace*12;
+            float bob=me.grounded?me.pace*(1-ad)*.028f:0;
+            kick=Mathf.MoveTowards(kick,0,dt*13);
+            wobble=Mathf.MoveTowards(wobble,0,dt*10);
+            float tilt=me.Alive ? -me.command.axis.x*.65f : -13;
+            view.transform.SetPositionAndRotation(me.Pos+Vector3.up*(me.Alive ? 1.59f+Mathf.Sin(footsteps*2)*bob : .80f),
+                Quaternion.Euler(me.pitch-kick,me.yaw+wobble,tilt));
+            view.fieldOfView=Mathf.Lerp(view.fieldOfView,Mathf.Lerp(baseFov+(me.sprint?6:0),baseFov-20,ad),1-Mathf.Exp(-dt*17));
+            gunCam.fieldOfView=Mathf.Lerp(68,48,ad);
+            float progress=me.reload>0 ? 1-Mathf.Clamp01(me.reload/ReloadTime[me.gun]):-1;
+            if(me.Alive)gun.Pose(me.gun,ad,me.pace,progress,mouseTurn.x,mouseTurn.y,me.sprint);
+        }
+    }
+}

@@ -1,0 +1,654 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Skybreak
+{
+    /// <summary>Runtime backdrop for Relay 09. All distances are in world metres.</summary>
+    public static class Skyline
+    {
+        static readonly Vector3 Sun = new Vector3(-0.62f, 0.68f, -0.39f).normalized;
+        static readonly Vector3 Wind = new Vector3(0.5f, 0, -0.8660254f);
+        static readonly Vector3 Up = Vector3.up;
+        const string RootName = "Relay 09 | Cloud shelf";
+
+        public static void Build(Transform parent, Camera cam)
+        {
+            if (cam)
+            {
+                cam.farClipPlane = Mathf.Max(520, cam.farClipPlane);
+                cam.clearFlags = CameraClearFlags.Skybox;
+                cam.backgroundColor = new Color(0.47f, 0.81f, 0.95f);
+            }
+
+            var existing = parent ? parent.Find(RootName) : null;
+            if (existing && existing.GetComponent<SkylineAssets>()) return;
+
+            var root = new GameObject(RootName);
+            root.transform.SetParent(parent, true);
+            var assets = root.AddComponent<SkylineAssets>();
+            var shader = Resources.Load<Shader>("SkyDome");
+            if (!shader) shader = Shader.Find("Skybreak/SkyDome");
+            if (shader && shader.isSupported)
+            {
+                assets.cells = CloudCells();
+                assets.sky = new Material(shader) { name = "Relay | High noon" };
+                assets.sky.SetTexture("_Cells", assets.cells);
+                assets.sky.SetVector("_SunDir", Sun);
+                RenderSettings.skybox = assets.sky;
+            }
+            ConfigureDaylight(root.transform);
+            if (!assets.sky)
+            {
+                Debug.LogWarning("Relay 09 needs Resources/SkyDome.shader for the cloud shelf and canyon.");
+                return;
+            }
+
+            assets.paint = new Material(shader) { name = "Relay | Distant scenery" };
+            assets.paint.EnableKeyword("RELAY_SCENERY");
+            assets.paint.SetVector("_SunDir", Sun);
+            assets.paint.SetVector("_WindDir", Wind);
+            assets.paint.SetFloat("_WriteDepth", 1);
+            assets.paint.SetFloat("_Faces", (float)CullMode.Back);
+            assets.paint.SetOverrideTag("RenderType", "Opaque");
+            assets.paint.renderQueue = (int)RenderQueue.Geometry + 400;
+            new Landscape(assets).Generate();
+            DynamicGI.UpdateEnvironment();
+        }
+
+        static void ConfigureDaylight(Transform root)
+        {
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.65f, 0.81f, 0.99f);
+            RenderSettings.ambientEquatorColor = new Color(0.52f, 0.65f, 0.77f);
+            RenderSettings.ambientGroundColor = new Color(0.58f, 0.45f, 0.40f);
+            RenderSettings.ambientIntensity = 1;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            RenderSettings.reflectionIntensity = 0.72f;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.76f, 0.89f, 0.96f);
+            RenderSettings.fogStartDistance = 42;
+            RenderSettings.fogEndDistance = 315;
+
+            Light key = RenderSettings.sun;
+            if (!key || key.type != LightType.Directional || !key.isActiveAndEnabled)
+            {
+                key = null;
+                foreach (var light in Object.FindObjectsByType<Light>())
+                {
+                    if (light.type == LightType.Directional && light.isActiveAndEnabled &&
+                        light.gameObject.scene == root.gameObject.scene)
+                    {
+                        key = light;
+                        break;
+                    }
+                }
+            }
+            if (!key)
+            {
+                key = new GameObject("Relay | Afternoon sun").AddComponent<Light>();
+                key.transform.SetParent(root, false);
+            }
+            key.type = LightType.Directional;
+            key.transform.rotation = Quaternion.LookRotation(-Sun, Up);
+            key.color = Color.white;
+            key.useColorTemperature = true;
+            key.colorTemperature = 5650;
+            key.intensity = 1.22f;
+            key.shadows = LightShadows.Soft;
+            key.shadowStrength = 0.82f;
+            key.shadowBias = 0.035f;
+            key.shadowNormalBias = 0.34f;
+            RenderSettings.sun = key;
+        }
+
+        // Interpolate a tileable lattice once. Mip levels keep the horizon free of shimmer.
+        static Texture2D CloudCells()
+        {
+            const int size = 128;
+            var random = new System.Random(9021);
+            var knots = new float[32, 32];
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                    knots[x, y] = (float)random.NextDouble();
+            var data = new byte[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                int j = y >> 2, j1 = (j + 1) & 31;
+                float v = Mathf.SmoothStep(0, 1, (y & 3) * 0.25f);
+                for (int x = 0; x < size; x++)
+                {
+                    int i = x >> 2, i1 = (i + 1) & 31;
+                    float u = Mathf.SmoothStep(0, 1, (x & 3) * 0.25f);
+                    float a = Mathf.Lerp(knots[i, j], knots[i1, j], u);
+                    float b = Mathf.Lerp(knots[i, j1], knots[i1, j1], u);
+                    data[y * size + x] = (byte)(255 * Mathf.Lerp(a, b, v));
+                }
+            }
+            var texture = new Texture2D(size, size, TextureFormat.R8, true, true)
+            {
+                name = "Relay | Cloud cells", wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear
+            };
+            texture.SetPixelData(data, 0);
+            texture.Apply(true, true);
+            return texture;
+        }
+
+        static Color32 Paint(uint rgb, byte kind = 255)
+        {
+            return new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, kind);
+        }
+
+        static readonly Color32
+            Iron = Paint(0x263c51), Shadow = Paint(0x142839), Alloy = Paint(0x668397),
+            White = Paint(0xfff4db), Orange = Paint(0xff601c), Panel = Paint(0x244d75),
+            Glass = Paint(0x1b829c), Mint = Paint(0x46fff2, 80), Beacon = Paint(0xff5a15, 80),
+            Cloud = Paint(0xffffff, 0);
+
+        static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
+        static Vector3 Bearing(float degrees, float radius, float height = 0)
+        {
+            float a = degrees * Mathf.Deg2Rad;
+            return V(radius * Mathf.Sin(a), height, radius * Mathf.Cos(a));
+        }
+
+        // One flat normal per face. The same paint material covers all pieces, including lamps.
+        sealed class Batch
+        {
+            readonly List<Vector3> points = new List<Vector3>();
+            readonly List<Vector3> normals = new List<Vector3>();
+            readonly List<Color32> colors = new List<Color32>();
+            readonly List<Vector4> motion = new List<Vector4>();
+            readonly List<int> indices = new List<int>();
+            public Vector4 movement;
+
+            void Point(Vector3 position, Vector3 normal, Color32 color)
+            {
+                points.Add(position);
+                normals.Add(normal);
+                colors.Add(color);
+                motion.Add(movement);
+            }
+
+            public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 color)
+            {
+                int first = points.Count;
+                Vector3 normal = Vector3.Cross(c - a, d - b).normalized;
+                Point(a, normal, color); Point(b, normal, color);
+                Point(c, normal, color); Point(d, normal, color);
+                indices.Add(first); indices.Add(first + 1); indices.Add(first + 2);
+                indices.Add(first); indices.Add(first + 2); indices.Add(first + 3);
+            }
+
+            // Rings run from +X towards +Z around a vertical extrusion.
+            public void Join(Vector3[] lower, Vector3[] upper, Color32 color)
+            {
+                int last = lower.Length - 1;
+                for (int i = 0; i < lower.Length; last = i++)
+                    Quad(lower[last], upper[last], upper[i], lower[i], color);
+            }
+
+            public void Cap(Vector3[] ring, Vector3 center, Color32 color, bool bottom = false)
+            {
+                int last = ring.Length - 1;
+                for (int i = 0; i < ring.Length; last = i++)
+                {
+                    Vector3 a = ring[bottom ? last : i], b = ring[bottom ? i : last];
+                    Vector3 n = Vector3.Cross(a - center, b - center).normalized;
+                    int first = points.Count;
+                    Point(center, n, color); Point(a, n, color); Point(b, n, color);
+                    indices.Add(first); indices.Add(first + 1); indices.Add(first + 2);
+                }
+            }
+
+            // Rectangular spar. Supply its two half-widths so any face may be tilted.
+            public void Spar(Vector3 a, Vector3 b, Vector3 u, Vector3 v, Color32 color, float taper = 1)
+            {
+                if (Vector3.Dot(Vector3.Cross(u, v), b - a) > 0) v = -v;
+                Vector3 x = u + v, z = u - v, tx = x * taper, tz = z * taper;
+                Quad(a - x, b - tx, b + tz, a + z, color);
+                Quad(a + z, b + tz, b + tx, a + x, color);
+                Quad(a + x, b + tx, b - tz, a - z, color);
+                Quad(a - z, b - tz, b - tx, a - x, color);
+                Quad(a - x, a + z, a + x, a - z, color);
+                Quad(b - tx, b - tz, b + tx, b + tz, color);
+            }
+
+            public void Box(Vector3 c, float x, float y, float z, Color32 color)
+            {
+                Vector3 h = Up * (y * 0.5f);
+                Spar(c - h, c + h, V(x * 0.5f, 0, 0), V(0, 0, z * 0.5f), color);
+            }
+
+            public void Beam(Vector3 a, Vector3 b, float width, Color32 color, float taper = 1)
+            {
+                Vector3 axis = (b - a).normalized;
+                Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) > 0.96f ? Vector3.forward : Up).normalized;
+                Spar(a, b, u * (width * 0.5f), Vector3.Cross(u, axis) * (width * 0.5f), color, taper);
+            }
+
+            public void Cylinder(Vector3 a, Vector3 b, float r0, float r1, Color32 color, int sides = 8)
+            {
+                Vector3 axis = (b - a).normalized;
+                Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) > 0.96f ? Vector3.forward : Up).normalized;
+                Vector3 v = Vector3.Cross(u, axis);
+                var start = new Vector3[sides];
+                var end = new Vector3[sides];
+                for (int i = 0; i < sides; i++)
+                {
+                    float t = i * (2 * Mathf.PI / sides);
+                    Vector3 d = u * Mathf.Cos(t) + v * Mathf.Sin(t);
+                    start[i] = a + d * r0;
+                    end[i] = b + d * r1;
+                }
+                Join(start, end, color);
+                Cap(start, a, color, true);
+                Cap(end, b, color);
+            }
+
+            public void Finish(SkylineAssets owner, string name, bool animated = false)
+            {
+                var mesh = new Mesh { name = name };
+                if (points.Count >= 65535) mesh.indexFormat = IndexFormat.UInt32;
+                mesh.SetVertices(points);
+                mesh.SetNormals(normals);
+                mesh.SetColors(colors);
+                mesh.SetUVs(0, motion);
+                mesh.SetTriangles(indices, 0);
+                if (animated) mesh.bounds = new Bounds(V(0, 36, 0), V(400, 150, 400));
+                mesh.UploadMeshData(true);
+                owner.meshes.Add(mesh);
+                var go = new GameObject(name);
+                go.transform.SetParent(owner.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = owner.paint;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                renderer.lightProbeUsage = LightProbeUsage.Off;
+                renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                renderer.motionVectorGenerationMode = MotionVectorGenerationMode.Camera;
+            }
+        }
+
+        sealed class Landscape
+        {
+            readonly SkylineAssets owner;
+            readonly System.Random rng = new System.Random(91573);
+            readonly Batch moving = new Batch();
+            Batch land;
+
+            public Landscape(SkylineAssets assets) { owner = assets; }
+            float Range(float lo, float hi) => Mathf.Lerp(lo, hi, (float)rng.NextDouble());
+
+            public void Generate()
+            {
+                // Sector boundaries are only for frustum culling. Leave windows to the cloud sea.
+                for (int sector = 0; sector < 4; sector++)
+                {
+                    land = new Batch();
+                    float start = sector * 90 - 45;
+                    for (int i = 0; i < 7; i++)
+                    {
+                        float angle = start + i * 13 + Range(-3, 3);
+                        float height = Range(23, 82) * (i % 3 == 0 ? 0.5f : 1);
+                        Mesa(Bearing(angle, Range(236, 312), height), Range(23, 51), Range(20, 45), false);
+                    }
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float angle = start + 3 + i * 24 + Range(-7, 7);
+                        float rise = Range(10, 50);
+                        Vector3 center = Bearing(angle, Range(150, 205), rise);
+                        Mesa(center, Range(12, 27), Range(14, 29), true);
+                        Mesa(center + Bearing(angle + 90, 22, -rise * 0.39f), 9, 13, false);
+                    }
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float a = start + i * 18 + Range(-6, 6);
+                        Bank(Bearing(a, Range(74, 108), Range(-33, -27)), a, Range(12, 20), false);
+                    }
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float a = start + 7 + i * 31 + Range(-9, 9);
+                        Bank(Bearing(a, Range(294, 344), Range(35, 74)), a, Range(26, 46), true);
+                    }
+                    land.Finish(owner, "Relay | Rim " + (sector + 1));
+                }
+
+                land = new Batch();
+                // Deliberately asymmetric skyline. The nearest silhouettes are below the flight lanes.
+                Bluff(-18, 94, 7, 12, 15);
+                Bluff(-87, 85, 6, 13, 18);
+                Bluff(-115, 112, 27, 19, 23);
+                Bluff(-139, 91, 12, 13, 18);
+                Bluff(176, 101, 4, 12, 21);
+                Bluff(111, 112, 25, 14, 19);
+                Bluff(94, 87, 8, 11, 13);
+                Bluff(61, 104, 15, 15, 14);
+                Windmill(-36, 120, 15, 29, 13);
+                Windmill(-50, 106, 9, 24, 11);
+                Windmill(-65, 143, 17, 27, 12);
+                Windmill(132, 123, 11, 28, 13);
+                Windmill(149, 103, 6, 22, 10);
+                Windmill(160, 152, 19, 30, 14);
+                land.Finish(owner, "Relay | Wind farms");
+
+                land = new Batch();
+                Harbour();
+                Cableway();
+                land.Finish(owner, "Relay | Suspended docks");
+
+                Airship(-21, 66, 25);
+                Shuttle(78, 56, 11, 0.052f, 1);
+                Shuttle(67, 57, 13, 0.052f, 0.78f);
+                Shuttle(203, 62, 17, 0.039f, 1.24f);
+                moving.Finish(owner, "Relay | Wind rotors and traffic", true);
+            }
+
+            void Bluff(float angle, float radius, float y, float width, float depth)
+            {
+                Vector3 c = Bearing(angle, radius, y);
+                Mesa(c, width, depth, true);
+                Mesa(c + Bearing(angle + 77, width * 0.92f, -Range(4, 12)), width * 0.48f, depth * 0.61f, true);
+            }
+
+            // A single irregular footprint runs through every stratum. The lower courses flare
+            // into scree, while the hard, pale cap projects past a recessed red seam.
+            void Mesa(Vector3 crown, float rx, float rz, bool detailed)
+            {
+                int sides = detailed ? 13 : 9;
+                var rim = new Vector3[sides];
+                var dip = new float[sides];
+                float turn = Range(0, 2 * Mathf.PI);
+                float tilt = Range(-0.85f, 0.85f);
+                float shade = Range(0.85f, 1.06f);
+                for (int i = 0; i < sides; i++)
+                {
+                    float a = turn + (i + Range(-0.21f, 0.21f)) * 2 * Mathf.PI / sides;
+                    float k = Range(0.81f, 1.14f);
+                    rim[i] = V(rx * k * Mathf.Cos(a), 0, rz * k * Mathf.Sin(a));
+                    dip[i] = tilt * Mathf.Cos(a) + Range(-0.26f, 0.26f);
+                }
+
+                Vector3[] prev = null;
+                void Course(float y, float scale, uint rgb)
+                {
+                    var ring = new Vector3[sides];
+                    for (int i = 0; i < sides; i++)
+                    {
+                        float wear = Range(-0.032f, 0.032f);
+                        ring[i] = crown + rim[i] * (scale + wear) + Up * (y + dip[i]);
+                    }
+                    Color32 rock = Paint(rgb, 180);
+                    rock.r = (byte)Mathf.Min(255, rock.r * shade);
+                    rock.g = (byte)Mathf.Min(255, rock.g * shade);
+                    rock.b = (byte)Mathf.Min(255, rock.b * shade);
+                    if (prev != null) land.Join(prev, ring, rock);
+                    prev = ring;
+                }
+
+                float h = crown.y + 42;
+                Course(-h, 1.43f, 0);
+                Course(-h * 0.56f, 1.05f, 0xaf5052);
+                if (detailed)
+                {
+                    Course(-h * 0.40f, 1.00f, 0xd46853);
+                    Course(-h * 0.38f, 1.03f, 0xff9767);
+                    Course(-h * 0.28f, 0.94f, 0xc9584b);
+                }
+                Course(-h * 0.17f, 0.90f, 0xe57654);
+                Course(-h * 0.14f, 0.86f, 0xf9a375);
+                Course(-2.3f, 0.85f, 0xe4694f);
+                Course(-1.75f, 0.91f, 0xa8423d);
+                Course(-0.55f, 0.92f, 0xf58258);
+                Course(0, 0.83f, 0xffb979);
+                land.Cap(prev, crown, Paint(0xf7a169, 180));
+            }
+
+            void Bank(Vector3 center, float bearing, float size, bool high)
+            {
+                Vector3 along = Bearing(bearing + 90, size);
+                for (int i = -3; i <= 3; i++)
+                {
+                    float r = size * (1.15f - 0.17f * Mathf.Abs(i)) * Range(0.72f, 1.22f);
+                    Vector3 p = center + along * (i * 0.58f) + Bearing(bearing, Range(-0.4f, 0.4f) * size);
+                    float rise = r * Range(0.50f, high ? 1.10f : 0.74f);
+                    Puff(p, r, rise);
+                    if (i % 2 == 0) Puff(p - Bearing(bearing, r * 0.74f), r * 0.6f, rise * 0.44f);
+                }
+            }
+
+            void Puff(Vector3 center, float radius, float height)
+            {
+                const int n = 9;
+                var baseRing = new Vector3[n];
+                var middle = new Vector3[n];
+                var top = new Vector3[n];
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 offset = Bearing(-360f * i / n, radius * Range(0.88f, 1.10f));
+                    baseRing[i] = center + offset * 0.81f - Up * height * 0.12f;
+                    middle[i] = center + offset + Up * height * Range(0.17f, 0.37f);
+                    top[i] = center + offset * 0.61f + Up * height * Range(0.68f, 0.88f);
+                }
+                land.Cap(baseRing, center - Up * height * 0.21f, Cloud, true);
+                land.Join(baseRing, middle, Cloud);
+                land.Join(middle, top, Cloud);
+                land.Cap(top, center + Up * height, Cloud);
+            }
+
+            void Windmill(float angle, float distance, float y, float height, float radius)
+            {
+                Vector3 foot = Bearing(angle, distance, y);
+                Mesa(foot, Range(11, 18), Range(12, 20), true);
+                Vector3 head = foot + height * Up;
+                Vector3 hub = head + Wind * 2.15f;
+                land.Cylinder(foot - Up, foot + 1.8f * Up, 3.5f, 2.9f, Iron);
+                land.Cylinder(foot + 1.8f * Up, foot + 3 * Up, 2.6f, 2.2f, Orange);
+                land.Cylinder(foot + 3 * Up, head, 0.95f, 0.46f, White);
+                land.Cylinder(head - Wind * 3.5f, head + Wind * 1.7f, 0.78f, 1.12f, White);
+                land.Cylinder(head - Wind * 3.55f, head - Wind * 2.5f, 0.82f, 0.97f, Orange);
+                land.Cylinder(head + Wind * 1.7f, hub + Wind * 1.25f, 1.15f, 0.38f, Iron);
+                land.Cylinder(hub + Wind * 1.22f, hub + Wind * 1.4f, 0.41f, 0.25f, Mint);
+
+                moving.movement = new Vector4(hub.x, hub.y, hub.z, Range(0.49f, 0.81f));
+                float phase = Range(0, 2 * Mathf.PI);
+                for (int i = 0; i < 3; i++)
+                {
+                    float a = phase + i * (2 * Mathf.PI / 3);
+                    Vector3 span = Up * Mathf.Cos(a) + Vector3.Cross(Wind, Up) * Mathf.Sin(a);
+                    Vector3 sweep = Vector3.Cross(Wind, span);
+                    Vector3 elbow = hub + span * (0.29f * radius);
+                    Vector3 stripe = hub + (span * 0.83f - sweep * 0.05f) * radius;
+                    Vector3 tip = hub + (span - sweep * 0.082f) * radius;
+                    moving.Spar(hub, elbow, sweep * 0.30f, Wind * 0.15f, Alloy, 2);
+                    moving.Spar(elbow, stripe, sweep * 0.60f, Wind * 0.30f, White, 0.52f);
+                    moving.Spar(stripe, tip, sweep * 0.32f, Wind * 0.16f, Orange, 0.50f);
+                }
+            }
+
+            void Cable(Vector3 a, Vector3 b, float sag, float width)
+            {
+                Vector3 prev = a;
+                for (int i = 1; i <= 14; i++)
+                {
+                    float t = i / 14f;
+                    Vector3 next = Vector3.Lerp(a, b, t) - Up * (4 * sag * t * (1 - t));
+                    land.Beam(prev, next, width, Iron);
+                    prev = next;
+                }
+            }
+
+            void Pylon(Vector3 p, float height)
+            {
+                land.Cylinder(p - Up * 1.4f, p + Up, 4.4f, 3.6f, Iron);
+                land.Beam(p + Up, p + Up * height, 2.6f, White, 0.6f);
+                land.Box(p + Up * (height - 1), 2.25f, 3, 2.25f, Orange);
+                land.Box(p + Up * height, 3.3f, 0.84f, 8, Iron);
+                land.Box(p + Up * (height + 0.72f), 0.8f, 0.7f, 0.8f, Beacon);
+            }
+
+            void Harbour()
+            {
+                // Two anchored saddles support the deck and the underslung cargo cradles.
+                Vector3 west = V(-9, 31, 113), east = V(85, 38, 109);
+                Mesa(west, 11, 17, true);
+                Mesa(west + V(-9, -14, -7), 7, 11, true);
+                Mesa(east, 19, 21, true);
+                Mesa(east + V(-13, -24, -12), 6, 11, true);
+                Pylon(west, 13);
+                Pylon(east, 14);
+                Vector3 deck = V(35, 19, 99);
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 left = west + V(0, 13, side * 3.6f);
+                    Vector3 right = east + V(0, 14, side * 3.6f);
+                    Cable(left, deck + V(-23, 0, side * 6), 1.5f, 0.32f);
+                    Cable(left, deck + V(-6, 0, side * 6), 3.4f, 0.23f);
+                    Cable(right, deck + V(21, 0, side * 6), 1.8f, 0.32f);
+                    Cable(right, deck + V(6, 0, side * 6), 4, 0.23f);
+                }
+
+                void Box(float x, float y, float z, float w, float h, float d, Color32 c)
+                    => land.Box(deck + V(x, y, z), w, h, d, c);
+
+                Box(0, 0, 0, 49, 1.5f, 13, Iron);
+                Box(0, 0.88f, 0, 48, 0.38f, 12.4f, White);
+                Box(-1, -2, 0, 42, 2.7f, 11.8f, Alloy);
+                Box(-1, -3.9f, 0, 33, 1.4f, 9.7f, Shadow);
+                Box(-1, -4.7f, -4.2f, 30, 0.25f, 0.38f, Mint);
+                for (int i = -3; i <= 3; i++)
+                {
+                    float x = i * 6;
+                    Box(x, -1.7f, -6, 5.6f, 1.58f, 1, i % 3 == 0 ? Orange : White);
+                    Box(x, -0.12f, -6.54f, 4.1f, 0.20f, 0.22f, Mint);
+                    land.Beam(deck + V(x - 2, -3.5f, -5), deck + V(x + 1, -5.8f, -4), 0.6f, Iron);
+                    Box(x + 1, -5.9f, -1, 4.7f, 2.4f, 6.1f, i % 2 == 0 ? Orange : Alloy);
+                }
+
+                // Cantilevered flight control cab, a continuous window and an orange service core.
+                Box(-7, 5, 0, 6, 8.3f, 7, Orange);
+                Box(-7, 7, 0, 11, 1.45f, 9.6f, Iron);
+                Box(-7, 8.75f, 0, 10.5f, 2.1f, 9, Glass);
+                Box(-7, 9.94f, 0, 12.8f, 0.84f, 10.6f, White);
+                Box(-7, 10.6f, 0, 7.8f, 0.5f, 8, Iron);
+                for (int i = 0; i < 4; i++)
+                    Box(-11.3f + i * 2.86f, 8.8f, -4.55f, 0.23f, 2.1f, 0.3f, Iron);
+                Box(-9, 13.6f, 0, 0.42f, 6, 0.42f, Alloy);
+                Box(-9, 16.6f, 0, 0.55f, 0.56f, 0.55f, Beacon);
+                Box(-9, 14, 0, 2.6f, 0.32f, 0.6f, White);
+                Box(-16, 2, 0, 7.6f, 2, 8, White);
+                for (int i = 0; i < 4; i++)
+                {
+                    float x = -19 + 1.94f * i;
+                    land.Spar(deck + V(x, 3.2f, -3.9f), deck + V(x, 5.25f, 3.9f),
+                              V(0.88f, 0, 0), Up * 0.13f, Panel);
+                }
+
+                // The loading boom holds its cargo clear of the deck.
+                Box(15, 6, 0, 1.6f, 11, 1.8f, White);
+                Box(15, 10, 0, 2.6f, 2.3f, 2.5f, Iron);
+                Vector3 hook = deck + V(27, 12, -2);
+                land.Beam(deck + V(9, 8, 1), hook, 1.42f, Orange, 0.5f);
+                land.Beam(deck + V(15, 4, 0), deck + V(21, 10.5f, -1), 0.61f, Iron);
+                land.Beam(hook, hook - 9 * Up, 0.19f, Iron);
+                Box(27, 2.6f, -2, 3.4f, 2, 2.5f, Orange);
+                Box(27, 3.76f, -2, 3.8f, 0.42f, 2.8f, Iron);
+                for (int i = 0; i < 3; i++)
+                    Box(3 + i * 3.3f, 2.22f, 1, 3.05f, 2.2f, 6, i == 1 ? Orange : White);
+            }
+
+            void Cableway()
+            {
+                Vector3 a = Bearing(-115, 112, 27);
+                Vector3 b = Bearing(-139, 91, 12);
+                Pylon(a, 8);
+                Pylon(b, 8);
+                a += Up * 8; b += Up * 8;
+                Cable(a, b, 5.5f, 0.23f);
+                for (int i = 0; i < 3; i++)
+                {
+                    float t = 0.17f + i * 0.3f;
+                    Vector3 p = Vector3.Lerp(a, b, t) - Up * (22 * t * (1 - t));
+                    land.Beam(p, p - Up * 2.5f, 0.23f, Iron);
+                    land.Box(p - Up * 2, 3.6f, 0.53f, 3.5f, Iron);
+                    land.Box(p - Up * 3.65f, 3.4f, 2.7f, 3.3f, i == 1 ? White : Orange);
+                    land.Box(p - Up * 3, 3.5f, 0.5f, 3.4f, Glass);
+                }
+            }
+
+            // Local +X runs along the tangent of each flight lane, local +Z points outwards.
+            void Airship(float heading, float radius, float y)
+            {
+                moving.movement = new Vector4(heading, 0, 0, -0.017f);
+                Vector3 c = Bearing(heading, radius, y);
+                Vector3 x = Bearing(heading + 90, 1), z = Bearing(heading, 1);
+                Vector3 P(float a, float b, float d) => c + x * a + Up * b + z * d;
+                float[] stations = { -12, -9, -6.3f, -5.35f, 2.2f, 2.65f, 6.8f, 9.5f, 11 };
+                float[] radii = { 0.54f, 1.62f, 2.54f, 2.76f, 3, 2.98f, 2.53f, 1.75f, 0.61f };
+                Color32[] paint = { Iron, Orange, Iron, White, Orange, White, Orange, White };
+                Vector3[] last = null;
+                for (int i = 0; i < stations.Length; i++)
+                {
+                    var ring = new Vector3[12];
+                    for (int j = 0; j < 12; j++)
+                    {
+                        float a = j * (Mathf.PI / 6);
+                        ring[j] = P(stations[i], radii[i] * Mathf.Sin(a), radii[i] * Mathf.Cos(a));
+                    }
+                    if (last == null) moving.Cap(ring, P(stations[i], 0, 0), Iron, true);
+                    else moving.Join(last, ring, paint[i - 1]);
+                    last = ring;
+                }
+                moving.Cap(last, P(11, 0, 0), Glass);
+                moving.Spar(P(-4, -2.9f, 0), P(4.5f, -2.9f, 0), Up * 0.8f, z, Iron, 0.76f);
+                moving.Spar(P(2, -3.3f, 0), P(4.1f, -3.3f, 0), Up * 0.27f, z * 1.05f, Mint);
+                moving.Spar(P(-8, 0, 0), P(-10.8f, 4.1f, 0), x * 2.2f, z * 0.38f, Orange, 0.35f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    moving.Spar(P(-7, 0, 0), P(-10, 0.2f, s * 4.3f), x * 1.7f, Up * 0.24f, White, 0.55f);
+                    moving.Beam(P(-3, -1, s * 1.5f), P(-3, -2, s * 3.6f), 0.42f, Alloy);
+                    moving.Cylinder(P(-5, -2, s * 3.6f), P(-1.2f, -2, s * 3.6f), 0.71f, 0.48f, Iron);
+                    moving.Cylinder(P(-5.2f, -2, s * 3.6f), P(-5, -2, s * 3.6f), 0.55f, 0.65f, Mint);
+                }
+            }
+
+            void Shuttle(float heading, float radius, float y, float rate, float scale)
+            {
+                moving.movement = new Vector4(heading, 0, 0, -rate);
+                Vector3 c = Bearing(heading, radius, y);
+                Vector3 x = Bearing(heading + 90, scale), z = Bearing(heading, scale);
+                Vector3 P(float a, float b, float d) => c + x * a + Up * (b * scale) + z * d;
+                moving.Cylinder(P(-3.6f, 0, 0), P(2, 0, 0), scale, 0.85f * scale, White);
+                moving.Cylinder(P(2, 0, 0), P(4.3f, -0.18f, 0), 0.86f * scale, 0.32f * scale, Glass);
+                moving.Spar(P(-1, -0.92f, 0), P(2.7f, -0.92f, 0), Up * (0.41f * scale), z * 0.78f, Orange, 0.74f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    moving.Spar(c, P(-1.42f, 0.31f, s * 3.12f), x * 1.45f, Up * (0.23f * scale), Alloy, 0.62f);
+                    moving.Spar(P(-2.6f, 0, s * 0.46f), P(-3.9f, 1.82f, s * 1.4f), x, z * 0.16f, Orange, 0.44f);
+                    moving.Cylinder(P(-3.1f, 0.3f, s * 3), P(0, 0.3f, s * 3), 0.6f * scale, 0.4f * scale, Iron);
+                    moving.Cylinder(P(-3.35f, 0.3f, s * 3), P(-3.1f, 0.3f, s * 3), 0.45f * scale, 0.56f * scale, Mint);
+                }
+            }
+        }
+    }
+
+    // Own only objects allocated during Build, including across repeated match loads.
+    internal sealed class SkylineAssets : MonoBehaviour
+    {
+        internal Material sky, paint;
+        internal Texture2D cells;
+        internal readonly List<Mesh> meshes = new List<Mesh>();
+
+        void OnDestroy()
+        {
+            if (sky && RenderSettings.skybox == sky) RenderSettings.skybox = null;
+            foreach (var mesh in meshes) Destroy(mesh);
+            if (paint) Destroy(paint);
+            if (sky) Destroy(sky);
+            if (cells) Destroy(cells);
+        }
+    }
+}

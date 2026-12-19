@@ -1,0 +1,880 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Skybreak
+{
+    /// <summary>Relay 09 interceptor. All joints are in feet-local space, facing +Z.</summary>
+    public sealed class OperatorRig : MonoBehaviour
+    {
+        const float RifleTip = .852f, ShotgunTip = .744f;
+        const float Thigh = .45f, Shin = .445f, Arm = .305f, Forearm = .275f;
+        const float Cycle = 2f * Mathf.PI;
+        enum Joint { Hips, Chest, Helmet, LThigh, LShin, LFoot, RThigh, RShin, RFoot,
+                     LArm, LForearm, RArm, RForearm, Count }
+
+        // The shared mesh has one rigid weight per vertex. Identity bind poses let
+        // every plate be authored directly in the local coordinates of its bone.
+        static Parts shared;
+        Parts parts;
+        Transform visual, gun, flare, field;
+        Transform[] joints;
+        SkinnedMeshRenderer body;
+        MeshFilter weaponMesh, numberPlate;
+        Mesh digits;
+        bool alive, shotgun, protectedSpawn, flashing;
+        int unit, lastFrame;
+        float pitch, speed, gait, phase, fired, struck, flinchSide;
+        Vector3 lastPosition, travel;
+
+        public Vector3 Muzzle => gun == null ? transform.position :
+            gun.TransformPoint(new Vector3(0f, 0f, shotgun ? ShotgunTip : RifleTip));
+
+        public void Init(int id)
+        {
+            if (visual == null)
+            {
+                if (shared == null) shared = new Parts();
+                parts = shared;
+                ++parts.users;
+                visual = Child(transform, "Interceptor");
+                joints = new Transform[(int)Joint.Count];
+                for (int i = 0; i < joints.Length; ++i)
+                    joints[i] = Child(visual, ((Joint)i).ToString());
+
+                body = visual.gameObject.AddComponent<SkinnedMeshRenderer>();
+                body.sharedMesh = parts.suit;
+                body.bones = joints;
+                body.rootBone = visual;
+                body.quality = SkinQuality.Bone1;
+                body.localBounds = new Bounds(new Vector3(0f, .99f, .10f), new Vector3(1.45f, 2.18f, 1.78f));
+                body.sharedMaterials = parts.paint;
+
+                numberPlate = Attach(Child(joints[(int)Joint.Chest], "Serial"), null, parts.solid, false);
+                gun = Child(visual, "Weapon");
+                weaponMesh = Attach(gun, parts.rifle, parts.paint, true);
+                flare = Child(gun, "Ignition");
+                Attach(flare, parts.flash, parts.lights, false);
+                field = Child(visual, "Spawn field");
+                Attach(field, parts.shield, parts.lights, false);
+            }
+
+            int serial = Mathf.Clamp(id, 1, 99);
+            if (unit != serial)
+            {
+                unit = serial;
+                if (digits != null) Destroy(digits);
+                digits = Forge.Number(unit);
+                numberPlate.sharedMesh = digits;
+            }
+            ResetMotion();
+            Pose(0f, 0f, true, 0, false);
+        }
+
+        static Transform Child(Transform parent, string label)
+        {
+            var child = new GameObject(label) { layer = parent.gameObject.layer };
+            child.transform.SetParent(parent, false);
+            return child.transform;
+        }
+
+        static MeshFilter Attach(Transform t, Mesh mesh, Material[] materials, bool shadows)
+        {
+            var filter = t.gameObject.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            var renderer = t.gameObject.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = materials;
+            if (!shadows)
+            {
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+            return filter;
+        }
+
+        void OnDestroy()
+        {
+            if (visual != null) Destroy(visual.gameObject);
+            if (digits != null) Destroy(digits);
+            if (parts != null && --parts.users == 0)
+            {
+                parts.Release();
+                shared = null;
+            }
+        }
+
+        void ResetMotion()
+        {
+            alive = true;
+            lastPosition = transform.position;
+            travel = Vector3.forward;
+            phase = Mathf.Repeat(unit * .618034f, 1f);
+            gait = 0f;
+            flinchSide = (unit & 1) == 0 ? 1f : -1f;
+            lastFrame = -1;
+            fired = struck = -100f;
+            SetFlash(false);
+            visual.gameObject.SetActive(true);
+            flare.gameObject.SetActive(false);
+        }
+
+        /// <summary>Call after moving the owner. Pitch is positive down, speed is normalized.</summary>
+        public void Pose(float pitch, float speed, bool alive, int weapon, bool shield)
+        {
+            if (visual == null) Init(1);
+            if (!alive)
+            {
+                if (this.alive) visual.gameObject.SetActive(false);
+                this.alive = false;
+                return;
+            }
+            if (!this.alive) ResetMotion();
+            this.pitch = Mathf.Clamp(pitch, -90f, 90f);
+            this.speed = Mathf.Clamp01(speed);
+            if (shotgun != (weapon == 1))
+            {
+                shotgun = weapon == 1;
+                weaponMesh.sharedMesh = shotgun ? parts.shotgun : parts.rifle;
+                fired = -100f;
+            }
+            protectedSpawn = shield;
+            Animate();
+        }
+
+        public void Fire()
+        {
+            if (!alive) return;
+            fired = Time.time;
+            Animate();
+        }
+
+        public void Hit()
+        {
+            if (!alive) return;
+            struck = Time.time;
+            flinchSide = -flinchSide;
+            Animate();
+        }
+
+        // Keep short pulses and the idle cycle alive between network pose samples.
+        void LateUpdate()
+        {
+            if (alive && lastFrame != Time.frameCount) Animate();
+        }
+
+        void SetFlash(bool enabled)
+        {
+            if (flashing == enabled) return;
+            flashing = enabled;
+            body.sharedMaterials = enabled ? parts.hit : parts.paint;
+        }
+
+        void Animate()
+        {
+            int frame = Time.frameCount;
+            if (lastFrame != frame)
+            {
+                lastFrame = frame;
+                float dt = Mathf.Min(Time.deltaTime, .08f);
+                gait = Mathf.Lerp(gait, speed, 1f - Mathf.Exp(-13f * dt));
+                phase = Mathf.Repeat(phase + dt * gait * (2.9f - .92f * gait), 1f);
+                Vector3 world = transform.position;
+                Vector3 v = transform.InverseTransformDirection(world - lastPosition);
+                v.y = 0f;
+                if (speed > .03f && v.sqrMagnitude > .000001f && v.sqrMagnitude < 2.25f)
+                    travel = Vector3.Lerp(travel, v.normalized, 1f - Mathf.Exp(-17f * dt));
+                else if (gait < .02f) travel = Vector3.forward;
+                lastPosition = world;
+            }
+
+            float now = Time.time;
+            float shotAge = now - fired, hitAge = now - struck;
+            float recoil = Mathf.Exp(-(shotgun ? 12f : 21f) * shotAge);
+            float stun = Mathf.Exp(-11f * hitAge);
+            float twist = stun * flinchSide * Mathf.Cos(hitAge * 22f);
+            SetFlash(hitAge < .068f);
+            float wave = Mathf.Sin(phase * Cycle) * gait;
+            float bob = gait * (.024f * Mathf.Cos((phase + .05f) * Cycle * 2f) - .076f);
+            float breath = .004f * (Mathf.Sin(now * 2.8f + unit) - 1f) * (1f - gait);
+            Vector3 hip = new Vector3(.03f * wave, .942f + bob - .027f * stun, 0f);
+            Quaternion belt = Quaternion.Euler(0f, 8f * wave, 3f * wave);
+            Place(Joint.Hips, hip, belt);
+            Leg(false, hip, belt, phase);
+            Leg(true, hip, belt, Mathf.Repeat(phase + .5f, 1f));
+
+            Vector3 waist = hip + new Vector3(.025f * twist, .108f + breath, 0f);
+            Quaternion chest = Quaternion.Euler(4f + 7f * gait + pitch * .16f - 12f * stun - 3f * recoil,
+                                                14f - 4f * wave + 9f * twist, -2f * wave - 6f * twist);
+            Place(Joint.Chest, waist, chest);
+            Vector3 crown = waist + chest * new Vector3(-.01f, .489f, .009f);
+            Vector3 head = crown + new Vector3(.022f, .123f, .034f);
+            Place(Joint.Helmet, head, Quaternion.Euler(.73f * pitch - 14f * stun, 6f * twist, -8f * twist));
+
+            // Aim is independent of walk, breathing and flinch. Kick moves the
+            // weapon on the bore axis, so the barrel still follows the supplied pitch.
+            Quaternion aim = Quaternion.Euler(pitch, 0f, 0f);
+            Vector3 right = waist + chest * new Vector3(.216f, .375f, 0f);
+            Vector3 left = waist + chest * new Vector3(-.216f, .375f, 0f);
+            float steep = Mathf.SmoothStep(0f, 1f, (Mathf.Abs(pitch) - 22f) / 60f);
+            Vector3 breech = right + new Vector3(-.074f + steep * .067f, .015f, .068f + steep * .055f);
+            breech -= aim * new Vector3(0f, 0f, (shotgun ? .061f : .034f) * recoil);
+            gun.SetLocalPositionAndRotation(breech, aim);
+            Sleeve(true, right, breech + aim * new Vector3(.014f, -.088f, .184f));
+            Sleeve(false, left, breech + aim * new Vector3(-.036f, -.062f, shotgun ? .385f : .426f));
+
+            float life = 1f - shotAge / (shotgun ? .083f : .061f);
+            if (flare.gameObject.activeSelf != (life > 0f)) flare.gameObject.SetActive(life > 0f);
+            if (life > 0f)
+            {
+                flare.SetLocalPositionAndRotation(new Vector3(0f, 0f, shotgun ? ShotgunTip : RifleTip),
+                    Quaternion.Euler(0f, 0f, fired * 1703f));
+                flare.localScale = Vector3.one * ((shotgun ? 1.45f : 1f) * Mathf.Sqrt(life));
+            }
+            if (field.gameObject.activeSelf != protectedSpawn) field.gameObject.SetActive(protectedSpawn);
+            if (protectedSpawn)
+            {
+                field.SetLocalPositionAndRotation(new Vector3(0f, .94f + .037f * Mathf.Sin(now * 5f), 0f),
+                    Quaternion.Euler(0f, now * 66f + unit * 17f, 0f));
+            }
+        }
+
+        void Place(Joint joint, Vector3 p, Quaternion q) => joints[(int)joint].SetLocalPositionAndRotation(p, q);
+
+        void Leg(bool right, Vector3 hip, Quaternion belt, float t)
+        {
+            float side = right ? 1f : -1f;
+            Vector3 start = hip + belt * new Vector3(.101f * side, 0f, 0f);
+            // Constant velocity during stance. The trailing foot folds under
+            // the thigh, rolls over the toe, then sets the heel down first.
+            float swing = Mathf.Clamp01((t - .4f) / .6f);
+            float stride = t <= .4f ? 1f - 5f * t : -Mathf.Cos(Mathf.PI * swing);
+            float lift = Mathf.Sin(Mathf.PI * swing) * gait;
+            float roll = lift * (14f + 35f * Mathf.Cos(Mathf.PI * swing));
+            Vector3 foot = new Vector3(side * (.163f - .036f * gait), .088f + lift * (.212f - .067f * stride),
+                -side * .109f * (1f - gait));
+            foot += new Vector3(.176f * travel.x, 0f, .32f * travel.z) * (stride * gait);
+            Vector3 pole = new Vector3(.18f * side, 0f, 1f);
+            Joint top = right ? Joint.RThigh : Joint.LThigh;
+            Bend(top, start, foot, pole, Thigh, Shin, true);
+            Place(right ? Joint.RFoot : Joint.LFoot, foot, Quaternion.Euler(roll, side * 9f, 0f));
+        }
+
+        void Sleeve(bool right, Vector3 start, Vector3 palm)
+        {
+            Vector3 pole = new Vector3(right ? .54f : -.39f, -1f, -.29f);
+            Bend(right ? Joint.RArm : Joint.LArm, start, palm, pole, Arm, Forearm, false);
+        }
+
+        // Two-link IK. The pole sets the bend plane and the facing of the
+        // knee/elbow plates. Only overextended reaches need a length adjustment.
+        void Bend(Joint first, Vector3 start, Vector3 end, Vector3 pole, float a, float b, bool leg)
+        {
+            Vector3 delta = end - start;
+            float length = Mathf.Max(.001f, delta.magnitude);
+            Vector3 axis = delta / length;
+            Vector3 guide = Vector3.ProjectOnPlane(pole, axis);
+            if (guide.sqrMagnitude < .0001f) guide = Vector3.ProjectOnPlane(Vector3.right, axis);
+            guide.Normalize();
+            float scale = Mathf.Max(1f, length / (a + b));
+            a *= scale;
+            b *= scale;
+            float along = (length * length + a * a - b * b) / (2f * length);
+            Vector3 mid = start + axis * along + guide * Mathf.Sqrt(Mathf.Max(0f, a * a - along * along));
+            Vector3 lateral = Vector3.Cross(guide, axis).normalized;
+            if (!leg) lateral = -lateral;
+            Link(joints[(int)first], start, mid, lateral, scale);
+            Link(joints[(int)first + 1], mid, end, lateral, scale);
+        }
+
+        static void Link(Transform bone, Vector3 from, Vector3 to, Vector3 lateral, float scale)
+        {
+            Vector3 up = from - to;
+            bone.SetLocalPositionAndRotation(from, Quaternion.LookRotation(Vector3.Cross(lateral, up), up));
+            bone.localScale = new Vector3(1f, scale, 1f);
+        }
+
+        enum Ink
+        {
+            Black, Rubber, Blue, Slate, Edge, Silver, Ivory, Oxblood, Red, Orange, Brass,
+            Signal, Fire, Amber, White, Teal, Mint, Ice
+        }
+
+        sealed class Parts
+        {
+            internal int users;
+            internal readonly Mesh suit, rifle, shotgun, flash, shield;
+            internal readonly Material[] paint, solid, lights, hit;
+            readonly Texture2D palette;
+
+            internal Parts()
+            {
+                int[] rgb =
+                {
+                    0x0c1320, 0x192536, 0x233950, 0x38536b, 0x57738a, 0x94b3c1,
+                    0xf4ebd9, 0x76192c, 0xdb2934, 0xff551d, 0xc9904c,
+                    0xff1837, 0xff491b, 0xffae31, 0xfff6cc, 0x00c7bf, 0x65fff0, 0xc8ffff
+                };
+                var pixels = new Color32[32];
+                for (int i = 0; i < rgb.Length; ++i)
+                    pixels[i] = new Color32((byte)(rgb[i] >> 16), (byte)(rgb[i] >> 8), (byte)rgb[i], 255);
+                palette = new Texture2D(32, 1, TextureFormat.RGBA32, false, false)
+                {
+                    name = "Relay / Enamels", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+                };
+                palette.SetPixels32(pixels);
+                palette.Apply(false, true);
+
+                var alloy = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Relay / Alloy" };
+                alloy.SetTexture("_BaseMap", palette);
+                alloy.SetFloat("_Metallic", .26f);
+                alloy.SetFloat("_Smoothness", .39f);
+                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                var light = new Material(unlit) { name = "Relay / Diodes" };
+                light.SetTexture("_BaseMap", palette);
+                light.SetColor("_BaseColor", new Color(1.48f, 1.48f, 1.48f, 1f));
+                var pulse = new Material(unlit) { name = "Relay / Contact" };
+                pulse.SetColor("_BaseColor", new Color(1.45f, .59f, .31f, 1f));
+                paint = new[] { alloy, light };
+                solid = new[] { alloy };
+                lights = new[] { light };
+                hit = new[] { pulse, light };
+                suit = Forge.Armour();
+                rifle = Forge.Weapon(false);
+                shotgun = Forge.Weapon(true);
+                flash = Forge.Ignition();
+                shield = Forge.Shield();
+            }
+
+            internal void Release()
+            {
+                Destroy(suit); Destroy(rifle); Destroy(shotgun); Destroy(flash); Destroy(shield);
+                Destroy(paint[0]); Destroy(paint[1]); Destroy(hit[0]); Destroy(palette);
+            }
+        }
+
+        // One build pass per asset, with flat normals, colour samples at texel centres
+        // and a separate unlit submesh for identification marks and optical elements.
+        sealed class Forge
+        {
+            readonly List<Vector3> vertices = new List<Vector3>();
+            readonly List<Vector3> normals = new List<Vector3>();
+            readonly List<Vector2> uv = new List<Vector2>();
+            readonly List<int> panels = new List<int>();
+            readonly List<int> lamps = new List<int>();
+            readonly List<BoneWeight> skin = new List<BoneWeight>();
+            Joint bone = Joint.Count;
+
+            Mesh Finish(string name)
+            {
+                var m = new Mesh { name = "Relay / " + name };
+                m.SetVertices(vertices);
+                m.SetNormals(normals);
+                m.SetUVs(0, uv);
+                bool split = panels.Count > 0 && lamps.Count > 0;
+                m.subMeshCount = split ? 2 : 1;
+                m.SetTriangles(panels.Count > 0 ? panels : lamps, 0);
+                if (split) m.SetTriangles(lamps, 1);
+                if (skin.Count != 0)
+                {
+                    var bind = new Matrix4x4[(int)Joint.Count];
+                    for (int i = 0; i < bind.Length; ++i) bind[i] = Matrix4x4.identity;
+                    m.bindposes = bind;
+                    m.boneWeights = skin.ToArray();
+                }
+                m.RecalculateBounds();
+                return m;
+            }
+
+            void Vertex(Vector3 p, Vector3 normal, Ink k)
+            {
+                vertices.Add(p);
+                normals.Add(normal);
+                uv.Add(new Vector2(((int)k + .5f) / 32f, .5f));
+                if (bone != Joint.Count)
+                    skin.Add(new BoneWeight { boneIndex0 = (int)bone, weight0 = 1f });
+            }
+
+            void Face(Ink k, Vector3 a, Vector3 b, Vector3 c, Vector3? d = null)
+            {
+                int i = vertices.Count;
+                var indices = k < Ink.Signal ? panels : lamps;
+                Vector3 normal = Vector3.Cross(b - a, c - a).normalized;
+                Vertex(a, normal, k); Vertex(b, normal, k); Vertex(c, normal, k);
+                indices.Add(i); indices.Add(i + 1); indices.Add(i + 2);
+                if (!d.HasValue) return;
+                Vertex(d.Value, normal, k);
+                indices.Add(i); indices.Add(i + 2); indices.Add(i + 3);
+            }
+
+            void Box(Ink k, float x, float y, float z, float w, float h, float d,
+                     float pitch = 0f, float yaw = 0f, float roll = 0f)
+            {
+                Block(k, new Vector3(x, y, z), new Vector3(w, h, d), Quaternion.Euler(pitch, yaw, roll));
+            }
+
+            void Block(Ink k, Vector3 p, Vector3 size, Quaternion q)
+            {
+                Vector3 r = q * Vector3.right * (.5f * size.x);
+                Vector3 u = q * Vector3.up * (.5f * size.y);
+                Vector3 f = q * Vector3.forward * (.5f * size.z);
+                Face(k, p+f-r-u, p+f+r-u, p+f+r+u, p+f-r+u);
+                Face(k, p-f+r-u, p-f-r-u, p-f-r+u, p-f+r+u);
+                Face(k, p+r+f-u, p+r-f-u, p+r-f+u, p+r+f+u);
+                Face(k, p-r-f-u, p-r+f-u, p-r+f+u, p-r-f+u);
+                Face(k, p+u-r+f, p+u+r+f, p+u+r-f, p+u-r-f);
+                Face(k, p-u-r-f, p-u+r-f, p-u+r+f, p-u-r+f);
+            }
+
+            // Each cross section can taper and move off axis, for swept hard-surface silhouettes.
+            readonly struct Slice
+            {
+                internal readonly float y, w, d, z, x;
+                internal Slice(float y, float w, float d, float z = 0f, float x = 0f)
+                {
+                    this.y = y; this.w = w; this.d = d; this.z = z; this.x = x;
+                }
+            }
+
+            void Shell(Ink k, float x, float y, float z, params Slice[] cuts)
+            {
+                Loft(k, new Vector3(x, y, z), Quaternion.identity, cuts);
+            }
+
+            void Plate(Ink k, float x, float y, float z, float w, float h, float d,
+                       float pitch = 0f, float yaw = 0f, float roll = 0f)
+            {
+                float b = Mathf.Min(h * .23f, Mathf.Min(w, d) * .095f);
+                float a = h * .5f;
+                Loft(k, new Vector3(x, y, z), Quaternion.Euler(pitch, yaw, roll), new[]
+                {
+                    new Slice(-a, w - b, d - b), new Slice(b - a, w, d),
+                    new Slice(a - b, w, d), new Slice(a, w - 1.6f * b, d - 1.6f * b)
+                });
+            }
+
+            void Loft(Ink k, Vector3 p, Quaternion q, Slice[] cuts)
+            {
+                var a = new Vector3[8];
+                var b = new Vector3[8];
+                for (int i = 0; i < cuts.Length; ++i)
+                {
+                    Slice s = cuts[i];
+                    for (int j = 0; j < 8; ++j)
+                    {
+                        float x = (j == 0 || j >= 5 ? -.5f : .5f) * s.w;
+                        float z = (j < 3 || j == 7 ? -.5f : .5f) * s.d;
+                        if (j == 0 || j == 1 || j == 4 || j == 5) x *= .64f;
+                        else z *= .64f;
+                        b[j] = p + q * new Vector3(x + s.x, s.y, z + s.z);
+                    }
+                    if (i == 0 || i == cuts.Length - 1)
+                    {
+                        for (int j = 1; j < 7; ++j)
+                            if (i == 0) Face(k, b[0], b[j], b[j+1]);
+                            else Face(k, b[0], b[j+1], b[j]);
+                    }
+                    if (i > 0)
+                        for (int j = 0; j < 8; ++j)
+                        {
+                            int n = (j+1) & 7;
+                            Face(k, a[j], b[j], b[n], a[n]);
+                        }
+                    var temp = a; a = b; b = temp;
+                }
+            }
+
+            void Tube(Ink k, float x, float y, float z, float radius, float length,
+                      int count = 10, float pitch = 0f, float yaw = 0f)
+            {
+                Vector3 p = new Vector3(x,y,z);
+                Quaternion q = Quaternion.Euler(pitch, yaw, 0f);
+                Vector3 f = q * Vector3.forward * (length * .5f);
+                Vector3 a = p + q * new Vector3(radius, 0f, 0f);
+                for (int i = 1; i <= count; ++i)
+                {
+                    float t = Cycle * i / count;
+                    Vector3 b = p + q * new Vector3(radius * Mathf.Cos(t), radius * Mathf.Sin(t), 0f);
+                    Face(k, a-f, b-f, b+f, a+f);
+                    Face(k, p+f, a+f, b+f);
+                    Face(k, p-f, b-f, a-f);
+                    a = b;
+                }
+            }
+
+            internal static Mesh Armour()
+            {
+                var f = new Forge();
+                f.Belt();
+                f.Torso();
+                f.Reactor();
+                f.Helmet();
+                f.Limbs(-1);
+                f.Limbs(1);
+                return f.Finish("Interceptor");
+            }
+
+            void Belt()
+            {
+                bone = Joint.Hips;
+                Shell(Ink.Rubber, 0f, 0f, 0f, new Slice(-.104f,.214f,.183f),
+                    new Slice(-.021f,.35f,.226f), new Slice(.108f,.298f,.2f));
+                Plate(Ink.Blue, 0f,.074f,0f, .367f,.091f,.251f);
+                Plate(Ink.Slate, 0f,.004f,.092f, .153f,.147f,.062f, -14f);
+                Box(Ink.Black, 0f,.068f,.133f, .112f,.071f,.029f);
+                Box(Ink.Silver, 0f,.069f,.15f, .078f,.042f,.011f);
+                Box(Ink.Orange, 0f,.069f,.157f, .044f,.018f,.008f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Plate(Ink.Rubber, s*.119f,.073f,.112f, .084f,.124f,.069f, 0f,s*18f);
+                    Box(Ink.Edge, s*.122f,.099f,.146f, .077f,.038f,.018f, 0f,s*18f);
+                    Plate(Ink.Slate, s*.188f,.042f,-.036f, .069f,.144f,.147f, 0f,0f,s*7f);
+                    Box(Ink.Red, s*.224f,.064f,-.036f, .012f,.036f,.116f, 0f,0f,s*7f);
+                    Plate(Ink.Blue, s*.087f,.035f,-.119f, .141f,.134f,.066f, 0f,-s*12f);
+                }
+            }
+
+            void Torso()
+            {
+                bone = Joint.Chest;
+                Shell(Ink.Black, 0f,0f,0f, new Slice(-.026f,.274f,.195f),
+                    new Slice(.192f,.353f,.216f), new Slice(.36f,.432f,.24f),
+                    new Slice(.447f,.298f,.203f));
+                for (int i = 0; i < 3; ++i)
+                    Plate(i == 1 ? Ink.Blue : Ink.Slate, 0f,.057f+i*.052f,.063f, .25f+i*.024f,.063f,.122f, -9f);
+
+                // A split ceramic breastplate and the two descending rescue chevrons.
+                Shell(Ink.Blue, 0f,0f,.034f, new Slice(.15f,.259f,.188f),
+                    new Slice(.248f,.429f,.249f), new Slice(.357f,.452f,.247f),
+                    new Slice(.421f,.36f,.156f));
+                Tube(Ink.Rubber, 0f,.473f,0f, .102f,.132f, 12,90f);
+                Plate(Ink.Slate, 0f,.435f,-.016f, .31f,.072f,.27f, 5f);
+                Tube(Ink.Orange, 0f,.484f,0f, .108f,.018f, 12,90f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Plate(Ink.Slate, s*.108f,.303f,.129f, .198f,.135f,.079f, -9f,s*10f,s*13f);
+                    Box(Ink.Ivory, s*.122f,.361f,.154f, .154f,.032f,.031f, -9f,s*10f,s*13f);
+                    Box(Ink.Black, s*.11f,.282f,.17f, .147f,.041f,.014f, -8f,s*10f,s*13f);
+                    Box(Ink.Signal, s*.106f,.284f,.178f, .118f,.019f,.012f, -8f,s*10f,s*13f);
+                    Box(Ink.Orange, s*.142f,.212f,.146f, .035f,.052f,.02f, 12f,s*14f,-s*19f);
+                    Box(Ink.Silver, s*.196f,.303f,.111f, .017f,.086f,.046f, -9f,s*13f,s*9f);
+
+                    // Overlapping floating pauldrons, fixed at the shoulder sockets.
+                    Plate(Ink.Black, s*.248f,.352f,0f, .167f,.188f,.234f, 0f,0f,-s*17f);
+                    Shell(Ink.Oxblood, s*.247f,0f,0f, new Slice(.282f,.108f,.208f,0f,s*.051f),
+                        new Slice(.39f,.169f,.252f,0f,s*.016f), new Slice(.439f,.136f,.213f));
+                    Shell(Ink.Red, s*.247f,0f,0f, new Slice(.33f,.163f,.247f,0f,s*.034f),
+                        new Slice(.393f,.19f,.261f,0f,s*.018f), new Slice(.454f,.134f,.208f,0f,-s*.006f));
+                    Box(Ink.Ivory, s*.263f,.44f,.004f, .043f,.038f,.211f, 0f,0f,-s*14f);
+                    Box(Ink.Signal, s*.271f,.374f,.131f, .109f,.032f,.014f, 0f,0f,-s*8f);
+                    Box(Ink.Signal, s*.271f,.374f,-.131f, .109f,.032f,.014f, 0f,0f,-s*8f);
+                    Box(Ink.Signal, s*.364f,.365f,0f, .016f,.03f,.142f, 0f,0f,s*8f);
+                    for (int i = 0; i < 2; ++i)
+                        Box(Ink.Ivory, s*.369f,.361f,-.029f+i*.042f, .013f,.046f,.012f, -24f,0f,s*8f);
+                }
+                Plate(Ink.Black, 0f,.299f,.171f, .069f,.107f,.027f);
+                Box(Ink.Signal, 0f,.312f,.187f, .038f,.037f,.009f, 0f,0f,45f);
+                Box(Ink.Mint, 0f,.27f,.187f, .026f,.007f,.008f);
+            }
+
+            void Reactor()
+            {
+                Plate(Ink.Rubber, 0f,.245f,-.129f, .344f,.393f,.126f);
+                Plate(Ink.Slate, 0f,.25f,-.168f, .304f,.368f,.087f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Plate(Ink.Blue, s*.158f,.254f,-.159f, .085f,.348f,.129f, -5f);
+                    Plate(Ink.Red, s*.157f,.397f,-.178f, .091f,.102f,.144f, -5f);
+                    Box(Ink.Signal, s*.157f,.393f,-.253f, .065f,.034f,.014f, -5f);
+                    Box(Ink.Black, s*.157f,.25f,-.229f, .064f,.168f,.021f, -5f);
+                    for (int i = 0; i < 5; ++i)
+                        Box(Ink.Edge, s*.157f,.19f+i*.03f,-.24f-i*.0026f, .057f,.013f,.017f, -20f);
+                    Box(Ink.Orange, s*.157f,.126f,-.216f, .074f,.039f,.034f, -5f);
+                    Box(Ink.Ivory, s*.167f,.316f,-.135f, .074f,.06f,.169f);
+                }
+                const float cy = .278f;
+                Tube(Ink.Black, 0f,cy,-.225f, .134f,.063f, 12);
+                Tube(Ink.Edge, 0f,cy,-.255f, .121f,.026f, 12);
+                Tube(Ink.Teal, 0f,cy,-.268f, .103f,.014f, 12);
+                Tube(Ink.Blue, 0f,cy,-.276f, .083f,.024f, 12);
+                for (int i = 0; i < 12; ++i)
+                {
+                    float a = i * Cycle / 12f;
+                    float x = Mathf.Sin(a), y = Mathf.Cos(a);
+                    Box(i % 3 == 0 ? Ink.Orange : Ink.Slate, .103f*x,cy+.103f*y,-.275f,
+                        .023f,.039f,.019f, 0f,0f,-i*30f);
+                    Box(Ink.Silver, .064f*x,cy+.064f*y,-.289f, .011f,.029f,.009f, 0f,0f,21f-i*30f);
+                }
+                Tube(Ink.Black, 0f,cy,-.29f, .054f,.018f, 8);
+                Tube(Ink.Mint, 0f,cy,-.301f, .038f,.012f, 6);
+                Plate(Ink.Black, 0f,.092f,-.209f, .203f,.085f,.036f);
+                for (int s = -1; s <= 1; s += 2)
+                    Box(Ink.Signal, s*.075f,.092f,-.229f, .02f,.05f,.009f, 0f,0f,-s*20f);
+            }
+
+            // The small stencilled rear plate is the only unit-specific mesh.
+            internal static Mesh Number(int unit)
+            {
+                var f = new Forge();
+                int[] digits = { 63, 6, 91, 79, 102, 109, 125, 7, 127, 111 };
+                for (int d = 0; d < 2; ++d)
+                {
+                    int mask = digits[d == 0 ? unit / 10 : unit % 10];
+                    for (int i = 0; i < 7; ++i)
+                    {
+                        if ((mask & (1 << i)) == 0) continue;
+                        float x = (d == 0 ? -.021f : .021f) + (i == 1 || i == 2 ? .013f : i == 4 || i == 5 ? -.013f : 0f);
+                        float y = .092f + (i == 0 ? .025f : i == 3 ? -.025f : i == 6 ? 0f : i == 1 || i == 5 ? .0125f : -.0125f);
+                        bool vertical = i != 0 && i != 3 && i != 6;
+                        float w = vertical ? .0033f : .0126f, h = vertical ? .0108f : .0033f;
+                        f.Face(Ink.Ivory, new Vector3(x-w,y-h,-.229f), new Vector3(x-w,y+h,-.229f),
+                            new Vector3(x+w,y+h,-.229f), new Vector3(x+w,y-h,-.229f));
+                    }
+                }
+                return f.Finish("Unit " + unit.ToString("00"));
+            }
+
+            void Helmet()
+            {
+                bone = Joint.Helmet;
+                Shell(Ink.Blue, 0f,0f,0f, new Slice(-.139f,.166f,.179f,.014f),
+                    new Slice(-.057f,.259f,.252f), new Slice(.071f,.28f,.279f,-.006f),
+                    new Slice(.137f,.217f,.22f,-.016f), new Slice(.153f,.143f,.153f,-.02f));
+                Shell(Ink.Slate, 0f,0f,0f, new Slice(.063f,.291f,.299f,.004f),
+                    new Slice(.097f,.275f,.294f,.003f), new Slice(.148f,.211f,.2f,-.021f),
+                    new Slice(.158f,.141f,.133f,-.025f));
+                Box(Ink.Red, 0f,.15f,-.024f, .044f,.02f,.141f);
+                Box(Ink.Red, 0f,.122f,.09f, .044f,.017f,.112f, 32f);
+                Plate(Ink.Black, 0f,-.082f,.078f, .176f,.125f,.142f, -10f);
+                Plate(Ink.Slate, 0f,-.105f,.102f, .123f,.088f,.107f, -13f);
+                for (int i = 0; i < 3; ++i)
+                    Box(Ink.Black, 0f,-.088f-.016f*i,.159f-i*.0037f, .075f-.009f*i,.008f,.012f, -13f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Plate(Ink.Ivory, s*.096f,-.076f,.102f, .061f,.121f,.077f, -13f,s*28f,-s*31f);
+                    Box(Ink.Orange, s*.089f,-.077f,.146f, .018f,.053f,.01f, -12f,s*24f,-s*30f);
+                    Tube(Ink.Black, s*.131f,0f,-.035f, .079f,.053f, 10,0f,90f);
+                    Tube(Ink.Edge, s*.158f,0f,-.035f, .06f,.017f, 10,0f,90f);
+                    Tube(Ink.Red, s*.168f,0f,-.035f, .048f,.013f, 8,0f,90f);
+                    Box(Ink.Signal, s*.177f,.004f,-.035f, .009f,.017f,.062f, -18f);
+                    Box(Ink.Ivory, s*.098f,.103f,-.008f, .039f,.04f,.185f, 2f,0f,-s*39f);
+                    Box(Ink.Black, s*.079f,.027f,-.137f, .088f,.066f,.024f, 0f,-s*13f);
+                    Box(Ink.Signal, s*.079f,.029f,-.151f, .066f,.024f,.012f, 0f,-s*13f);
+                }
+                // Continuous faceted wraparound visor. A hot horizon reflection
+                // runs across two brow facets and drops toward the temples.
+                float[] sx = { -.145f,-.121f,-.067f,0f,.067f,.121f,.145f };
+                float[] sz = { .052f,.125f,.168f,.183f,.168f,.125f,.052f };
+                float[] lo = { -.019f,-.028f,-.05f,-.041f,-.05f,-.028f,-.019f };
+                float[] hi = { .061f,.069f,.079f,.071f,.079f,.069f,.061f };
+                for (int i = 0; i < 6; ++i)
+                {
+                    int j = i+1;
+                    Vector3 a = new Vector3(sx[i],lo[i],sz[i]), b = new Vector3(sx[j],lo[j],sz[j]);
+                    Vector3 c = new Vector3(sx[j],hi[j],sz[j]-.008f), d = new Vector3(sx[i],hi[i],sz[i]-.008f);
+                    Vector3 l = Vector3.Lerp(a,d,.115f), r = Vector3.Lerp(b,c,.115f);
+                    Vector3 m = Vector3.Lerp(a,d,.47f), n = Vector3.Lerp(b,c,.47f);
+                    Vector3 u = Vector3.Lerp(a,d,.72f), v = Vector3.Lerp(b,c,.72f);
+                    Vector3 o = Vector3.Lerp(a,d,.827f), p = Vector3.Lerp(b,c,.827f);
+                    Face(Ink.Black,a,b,r,l);
+                    Face(i == 0 || i == 5 ? Ink.Oxblood : Ink.Red,l,r,n,m);
+                    Face(i == 0 || i == 5 ? Ink.Signal : Ink.Fire,m,n,v,u);
+                    Face(i == 2 ? Ink.White : Ink.Amber,u,v,p,o);
+                    Face(Ink.Black,o,p,c,d);
+                    Vector3 back = new Vector3(0f,0f,-.056f);
+                    Face(Ink.Slate,d,c,c+back,d+back);
+                    Face(Ink.Black,b,a,a+back,b+back);
+                }
+            }
+
+            void Limbs(int side)
+            {
+                float s = side;
+                bool right = side > 0;
+                bone = right ? Joint.RThigh : Joint.LThigh;
+                Shell(Ink.Rubber, 0f,0f,0f, new Slice(-Thigh,.131f,.138f),
+                    new Slice(-.159f,.176f,.199f), new Slice(.018f,.16f,.174f));
+                Plate(Ink.Blue, 0f,-.19f,.019f, .179f,.288f,.194f, -3f);
+                Shell(Ink.Slate, 0f,0f,.066f, new Slice(-.314f,.09f,.065f,.006f),
+                    new Slice(-.195f,.157f,.119f), new Slice(-.086f,.148f,.117f,-.014f));
+                Box(Ink.Edge, s*.02f,-.177f,.126f, .076f,.022f,.012f, 0f,0f,s*18f);
+                Plate(Ink.Black, s*.088f,-.198f,-.017f, .052f,.203f,.149f);
+                Plate(right ? Ink.Orange : Ink.Edge, s*.114f,-.19f,-.015f, .023f,.158f,.12f);
+                Plate(Ink.Black, 0f,-.336f,0f, .16f,.053f,.174f);
+                Box(Ink.Ivory, s*.078f,-.335f,.012f, .015f,.032f,.097f);
+                Tube(Ink.Black, 0f,-Thigh,0f, .08f,.165f, 10,0f,90f);
+                Tube(Ink.Edge, s*.083f,-Thigh,0f, .055f,.022f, 8,0f,90f);
+
+                bone = right ? Joint.RShin : Joint.LShin;
+                Shell(Ink.Blue, 0f,0f,-.008f, new Slice(-Shin,.11f,.13f),
+                    new Slice(-.159f,.146f,.179f,-.017f), new Slice(-.036f,.141f,.146f));
+                Plate(Ink.Black, 0f,-.014f,.063f, .157f,.181f,.102f, -7f);
+                Shell(Ink.Slate, 0f,0f,.091f, new Slice(-.109f,.089f,.059f),
+                    new Slice(.004f,.166f,.098f), new Slice(.067f,.127f,.061f,-.006f));
+                Box(Ink.Orange, 0f,.004f,.139f, .084f,.027f,.011f, 0f,0f,s*8f);
+                Shell(Ink.Edge, 0f,0f,.058f, new Slice(-.385f,.076f,.054f),
+                    new Slice(-.148f,.126f,.094f), new Slice(-.096f,.108f,.068f));
+                Box(Ink.Blue, 0f,-.231f,.099f, .026f,.161f,.014f, 4f);
+                Box(Ink.Ivory, 0f,-.166f,.107f, .087f,.025f,.011f, 4f,0f,-s*14f);
+                Tube(Ink.Silver, s*.067f,-.252f,-.041f, .014f,.269f, 6,90f);
+                Plate(Ink.Black, 0f,-.37f,0f, .148f,.075f,.16f);
+                Box(Ink.Red, 0f,-.368f,-.078f, .089f,.027f,.014f);
+
+                bone = right ? Joint.RFoot : Joint.LFoot;
+                Plate(Ink.Black, 0f,-.062f,.044f, .156f,.052f,.296f);
+                Shell(Ink.Blue, 0f,0f,0f, new Slice(-.046f,.154f,.289f,.044f),
+                    new Slice(-.004f,.149f,.269f,.038f), new Slice(.061f,.132f,.153f,-.013f));
+                Plate(Ink.Slate, 0f,-.009f,.131f, .146f,.061f,.125f, 8f);
+                Box(Ink.Orange, 0f,-.026f,.193f, .081f,.012f,.011f, 8f);
+                Plate(Ink.Rubber, 0f,.044f,-.009f, .147f,.066f,.164f);
+                Box(Ink.Edge, 0f,-.014f,-.091f, .115f,.069f,.036f);
+
+                bone = right ? Joint.RArm : Joint.LArm;
+                Plate(Ink.Rubber, 0f,-.137f,0f, .129f,.326f,.146f);
+                Plate(Ink.Blue, 0f,-.156f,0f, .151f,.191f,.166f);
+                Plate(Ink.Slate, s*.063f,-.156f,.013f, .049f,.155f,.126f);
+                Plate(Ink.Red, 0f,-.216f,0f, .158f,.042f,.172f);
+                Tube(Ink.Black, 0f,-Arm,0f, .068f,.132f, 8,0f,90f);
+                Tube(Ink.Edge, s*.071f,-Arm,0f, .049f,.02f, 8,0f,90f);
+
+                bone = right ? Joint.RForearm : Joint.LForearm;
+                Shell(Ink.Rubber, 0f,0f,0f, new Slice(-Forearm,.087f,.101f),
+                    new Slice(-.08f,.128f,.142f), new Slice(.01f,.109f,.117f));
+                Plate(Ink.Blue, 0f,-.122f,0f, .143f,.158f,.154f);
+                Plate(right ? Ink.Slate : Ink.Ivory, s*.01f,-.112f,.043f, .13f,.18f,.093f, 4f);
+                Box(Ink.Black, s*.012f,-.098f,.088f, .068f,.085f,.019f, 4f);
+                for (int i = 0; i < 3; ++i)
+                    Box(right ? Ink.Orange : Ink.Mint, s*.012f,-.074f-i*.021f,.099f-i*.0015f, .042f,.008f,.006f, 4f);
+                Plate(Ink.Black, 0f,-.219f,0f, .119f,.055f,.126f);
+                Plate(Ink.Orange, 0f,-.202f,0f, .124f,.021f,.131f);
+            }
+
+            internal static Mesh Weapon(bool scatter)
+            {
+                var f = new Forge();
+                f.Receiver(scatter);
+                if (scatter) f.Shotgun();
+                else f.Rifle();
+                f.Gloves(scatter ? .385f : .426f);
+                return f.Finish(scatter ? "Scatter" : "Carbine");
+            }
+
+            void Receiver(bool scatter)
+            {
+                // Stock, cheek pad, trigger frame and a common reflex sight.
+                Plate(Ink.Black, 0f,-.018f,-.028f, .082f,.157f,.051f, 5f);
+                Plate(Ink.Slate, 0f,.004f,.051f, .074f,.078f,.15f);
+                Box(Ink.Blue, 0f,-.053f,.043f, .042f,.031f,.159f, -16f);
+                Plate(Ink.Black, 0f,-.093f,.177f, .048f,.163f,.059f, 16f);
+                Box(Ink.Edge, 0f,-.048f,.215f, .022f,.06f,.014f, 9f);
+                Box(Ink.Blue, 0f,-.081f,.23f, .024f,.014f,.089f);
+                Plate(Ink.Blue, 0f,0f,.237f, .104f,.125f,.266f);
+                Plate(scatter ? Ink.Orange : Ink.Ivory, 0f,.023f,.239f, .108f,.074f,.24f);
+                Box(Ink.Black, 0f,.067f,.234f, .061f,.02f,.31f);
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    Box(Ink.Black, s*.054f,.021f,.235f, .009f,.027f,.126f);
+                    Box(Ink.Silver, s*.06f,.022f,.262f, .007f,.017f,.054f);
+                    Box(Ink.Teal, s*.059f,.019f,.141f, .011f,.013f,.024f);
+                    Box(Ink.Slate, s*.029f,.099f,.214f, .013f,.05f,.075f, 0f,0f,s*10f);
+                }
+                Box(Ink.Blue, 0f,.124f,.214f, .06f,.014f,.074f);
+                Box(Ink.Fire, 0f,.098f,.201f, .043f,.034f,.008f);
+            }
+
+            void Rifle()
+            {
+                Plate(Ink.Blue, 0f,-.116f,.318f, .067f,.213f,.089f, -12f);
+                Plate(Ink.Black, 0f,-.202f,.337f, .074f,.042f,.098f, -12f);
+                Box(Ink.Orange, 0f,-.163f,.328f, .071f,.026f,.091f, -12f);
+                Plate(Ink.Slate, 0f,0f,.495f, .092f,.117f,.284f);
+                Box(Ink.Black, 0f,.065f,.478f, .053f,.019f,.261f);
+                for (int i = 0; i < 5; ++i)
+                {
+                    Box(Ink.Black, 0f,.02f,.405f+i*.043f, .096f,.039f,.021f, -22f);
+                    Box(Ink.Blue, 0f,.077f,.404f+i*.043f, .059f,.015f,.018f);
+                }
+                Plate(Ink.Orange, 0f,0f,.614f, .099f,.125f,.032f);
+                Tube(Ink.Black, 0f,0f,.693f, .028f,.162f);
+                Tube(Ink.Edge, 0f,0f,.669f, .037f,.042f);
+                Tube(Ink.Blue, 0f,0f,.805f, .043f,.088f, 8);
+                for (int i = 0; i < 3; ++i)
+                    Box(Ink.Black, 0f,0f,.779f+i*.022f, .088f,.029f,.012f);
+                Tube(Ink.Black, 0f,0f,RifleTip-.003f, .029f,.006f, 8);
+                Tube(Ink.Fire, 0f,0f,RifleTip-.002f, .015f,.005f, 8);
+            }
+
+            void Shotgun()
+            {
+                Tube(Ink.Slate, 0f,0f,.519f, .051f,.338f, 12);
+                Tube(Ink.Black, 0f,-.079f,.47f, .038f,.382f);
+                Tube(Ink.Orange, 0f,-.079f,.658f, .042f,.042f);
+                Plate(Ink.Blue, 0f,-.067f,.456f, .116f,.117f,.222f);
+                for (int i = 0; i < 6; ++i)
+                    Plate(Ink.Rubber, 0f,-.067f,.382f+i*.031f, .126f,.127f,.016f);
+                Box(Ink.Black, 0f,.051f,.502f, .046f,.023f,.289f);
+                Box(Ink.Signal, 0f,.066f,.615f, .017f,.023f,.039f);
+                for (int i = 0; i < 3; ++i)
+                {
+                    Tube(Ink.Red, -.065f,-.008f,.243f+i*.039f, .017f,.083f, 8,90f);
+                    Tube(Ink.Brass, -.065f,.036f,.243f+i*.039f, .018f,.021f, 8,90f);
+                }
+                Tube(Ink.Blue, 0f,0f,.686f, .063f,.104f, 12);
+                Tube(Ink.Orange, 0f,0f,.689f, .065f,.024f, 12);
+                Tube(Ink.Black, 0f,0f,ShotgunTip-.004f, .047f,.008f, 12);
+                Tube(Ink.Fire, 0f,0f,ShotgunTip-.002f, .027f,.005f, 12);
+            }
+
+            void Gloves(float support)
+            {
+                Plate(Ink.Rubber, .017f,-.089f,.181f, .099f,.109f,.115f, 12f);
+                Plate(Ink.Slate, .061f,-.086f,.167f, .026f,.077f,.083f, 12f);
+                Box(Ink.Rubber, .039f,-.055f,.226f, .043f,.025f,.076f, -7f);
+                Plate(Ink.Black, -.032f,-.075f,support, .115f,.103f,.118f, 0f,-12f);
+                Plate(Ink.Slate, -.083f,-.056f,support, .033f,.082f,.11f, 0f,-12f,-21f);
+                for (int i = 0; i < 4; ++i)
+                {
+                    Box(Ink.Blue, -.017f,-.063f-i*.022f,.224f-i*.005f, .074f,.019f,.029f, 12f);
+                    Box(Ink.Rubber, .035f,-.069f,support-.042f+i*.028f, .068f,.077f,.024f, 0f,0f,-12f);
+                }
+            }
+
+            internal static Mesh Ignition()
+            {
+                var f = new Forge();
+                f.Tube(Ink.White, 0f,0f,.045f, .035f,.096f, 7);
+                for (int i = 0; i < 9; ++i)
+                {
+                    float a = Cycle*i/9f;
+                    Vector3 r = new Vector3(Mathf.Cos(a),Mathf.Sin(a),0f);
+                    Vector3 t = new Vector3(-r.y,r.x,0f);
+                    Vector3 tip = r * (i%3 == 0 ? .105f : .048f) + Vector3.forward * (i%2 == 0 ? .224f : .131f);
+                    Vector3 l = r*.024f-t*.019f, h = r*.024f+t*.019f, mid = Vector3.forward*.119f;
+                    f.Face(Ink.Amber,l,h,tip);
+                    f.Face(Ink.White,l,tip,mid);
+                    f.Face(Ink.Fire,tip,h,mid);
+                    f.Face(Ink.Amber,h,l,mid);
+                }
+                return f.Finish("Plume");
+            }
+
+            internal static Mesh Shield()
+            {
+                var f = new Forge();
+                for (int i = 0; i < 12; ++i)
+                {
+                    float a = i*30f;
+                    float x = Mathf.Sin(a*Mathf.Deg2Rad), z = Mathf.Cos(a*Mathf.Deg2Rad);
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        f.Box(i%3 == 0 ? Ink.Ice : Ink.Teal, .367f*x,s*.777f,.367f*z, .143f,.013f,.015f, 0f,a);
+                        if ((i & 1) != 0) continue;
+                        f.Box(Ink.Mint, .393f*x,s*.717f,.393f*z, .024f,.13f,.013f, -s*23f,a);
+                        f.Box(Ink.Teal, .43f*x,s*.61f,.43f*z, .016f,.056f,.01f, -s*13f,a);
+                        f.Box(Ink.Mint, .472f*x,s*.11f,.472f*z, .043f,.012f,.013f, 0f,a);
+                    }
+                }
+                return f.Finish("Phase guard");
+            }
+        }
+    }
+}
