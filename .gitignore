@@ -57,3 +57,6 @@
 /Game/Assets/GeneratedStages.meta
 /Game/Assets/Resources/Stages/
 /Game/Assets/Resources/Stages.meta
+
+# Isolated independent night-batch worktrees
+/NightBatch/
