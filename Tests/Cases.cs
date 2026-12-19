@@ -268,6 +268,7 @@ namespace Skybreak
                 var h=Host(0);h.testing=true;h.playerName="TEST NAME";
                 h.Save();Check(h.playerName=="TEST NAME","test controls should skip Save");
             });
+            RunTimingChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);
             return failed==0?0:1;
         }

@@ -47,7 +47,7 @@ try {
     }
     $files=@($core | ForEach-Object {Join-Path $assets $_})
     $tests=$PSScriptRoot
-    & $dotnet $csc @flags /target:exe "/out:$work\Cases.exe" @files "$tests\Fixture.cs" "$tests\Cases.cs"
+    & $dotnet $csc @flags /target:exe "/out:$work\Cases.exe" @files "$tests\Fixture.cs" "$tests\Cases.cs" "$tests\TimingCases.cs"
     if($LASTEXITCODE){throw 'Managed test compilation failed.'}
     Copy-Item -LiteralPath "$UnityData\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
     & $mono "$work\Cases.exe"

@@ -103,9 +103,21 @@ namespace Skybreak
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
+        // Carry only the portion of this frame past an active deadline.
+        // Idle time must not accumulate into a burst when fire is pressed again.
+        static float TickWeaponTimer(ref float timer,float dt)
+        {
+            if(timer<=0)return 0;
+            timer-=dt;
+            if(timer>.00001f)return 0;
+            float excess=Mathf.Max(0,-timer);
+            timer=0;
+            return excess;
+        }
         void Simulate(Pilot p,Intent input,float dt)
         {
-            p.shield=Mathf.Max(0,p.shield-dt);p.cool=Mathf.Max(0,p.cool-dt);
+            p.shield=Mathf.Max(0,p.shield-dt);
+            float carry=TickWeaponTimer(ref p.cool,dt);
             p.sinceHurt+=dt;
             if(p.sinceHurt>=5 && p.hp<100){
                 int ticks=Mathf.FloorToInt((p.sinceHurt-5)*18)-Mathf.FloorToInt(Mathf.Max(0,p.sinceHurt-5-dt)*18);
@@ -117,24 +129,23 @@ namespace Skybreak
             }
             int w=p.gun;
             if(p.reload>0){
-                p.reload=Mathf.Max(0,p.reload-dt);
-                if(p.reload<=0){
-                    int load=Mathf.Min(Mag[w]-p.clip[w],p.stock[w]);
-                    p.clip[w]+=load;p.stock[w]-=load;
-                }
-                return;
+                carry=TickWeaponTimer(ref p.reload,dt);
+                if(p.reload>0)return;
+                int load=Mathf.Min(Mag[w]-p.clip[w],p.stock[w]);
+                p.clip[w]+=load;p.stock[w]-=load;
+                // A held trigger may fire on this very frame.
             }
             if(p.stock[w]==0&&p.clip[w]==0 && p.cool<=0) {
                 // The relay supplies a reserve magazine after an empty-weapon delay.
-                p.stock[w]=Mag[w];p.cool=1.3f;
+                p.stock[w]=Mag[w];p.cool=1.3f-carry;
             }
             if((input.reload||p.clip[w]==0 && p.cool<=0) && p.stock[w]>0 && p.clip[w]<Mag[w]){
-                p.reload=ReloadTime[w];
+                p.reload=ReloadTime[w]-(input.reload?0:carry);
                 if(p==me)sound.Cue("reload");
                 return;
             }
             if(!input.attack || p.cool>0 || p.clip[w]<=0)return;
-            p.shield=0;p.clip[w]--;p.cool=Delay[w];Shoot(p);
+            p.shield=0;p.clip[w]--;p.cool=Delay[w]-carry;Shoot(p);
         }
         // Analytical hit zones match the rig and ignore the shooter's own controller.
         static float Sphere(Vector3 from, Vector3 dir, Vector3 center,float radius)
@@ -147,13 +158,17 @@ namespace Skybreak
         void Shoot(Pilot p)
         {
             var origin=p.Eye;int w=p.gun;
+            // Resolve the first ray from the press without changing the pilot's
+            // latest pose. Damage can publish the final snapshot inside Shoot.
+            var aim=p.tap && p.press.gun==w ? p.press :
+                new Intent{yaw=p.yaw,pitch=p.pitch,focus=p.focus};
             int count=w==0?1:9;
             int[] hits=new int[Capacity];bool[] heads=new bool[Capacity];
             for(int i=0;i<count;i++){
-                float spread=w==1?(p.focus?3.65f:5.55f):(p.focus?.10f:.32f)+p.pace*.32f;
+                float spread=w==1?(aim.focus?3.65f:5.55f):(aim.focus?.10f:.32f)+p.pace*.32f;
                 var ang=Random.insideUnitCircle*spread;
                 if(i==0&&w==1)ang=Vector2.zero;
-                var ray=Quaternion.Euler(p.pitch+ang.y,p.yaw+ang.x,0)*Vector3.forward;
+                var ray=Quaternion.Euler(aim.pitch+ang.y,aim.yaw+ang.x,0)*Vector3.forward;
                 float distance=95;Vector3 normal=Vector3.zero;
                 if(Physics.Raycast(origin,ray,out var hit,95,1,QueryTriggerInteraction.Ignore)){
                     distance=hit.distance;normal=hit.normal;

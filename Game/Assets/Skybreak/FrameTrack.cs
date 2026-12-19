@@ -17,7 +17,10 @@ namespace Skybreak
             internal Keyboard keys;
             internal Mouse pointer;
             internal float delay, lastAngle, lastPitch, until;
-            internal int count, startGC, shot, foreground;
+            internal int count, startGC, shot, foreground, peakAt, slowCount;
+            internal float peak;
+            internal readonly int[] markers=new int[64];
+            internal readonly Vector4[] spikes=new Vector4[64];
             internal bool images, measuring;
             internal double last;
             internal string mode;
@@ -53,7 +56,6 @@ namespace Skybreak
             b.keys=InputSystem.AddDevice<Keyboard>();b.pointer=InputSystem.AddDevice<Mouse>();
             actions.devices = new UnityEngine.InputSystem.InputDevice[]{b.keys,b.pointer};
             InputSystem.onBeforeUpdate+=FeedControls;
-            b.delay=Time.unscaledTime;
             // Start the same practice lobby directly so shader warmup cannot swallow a short key press.
             Begin(false);
             b.delay=Time.realtimeSinceStartup+.40f;
@@ -99,7 +101,16 @@ namespace Skybreak
             if(t>=1.5f){
                 if(Application.isFocused)b.foreground++;
                 if(!b.measuring){b.measuring=true;b.startGC=GC.CollectionCount(0);}
-                else if(b.count<b.ms.Length) b.ms[b.count++]=(float)((now-b.last)*1000);
+                else if(b.count<b.ms.Length){
+                    float step=(float)((now-b.last)*1000);
+                    b.ms[b.count++]=step;
+                    if(step>b.peak){b.peak=step;b.peakAt=b.count;}
+                    if(step>14 && b.slowCount<b.markers.Length){
+                        int i=b.slowCount++;
+                        b.markers[i]=b.count;
+                        b.spikes[i]=new Vector4(t,step,me==null?-1:me.hp,GC.CollectionCount(0)-b.startGC);
+                    }
+                }
             }
             b.last=now;
             if(me!=null && me.Alive && phase==Phase.Match){
@@ -116,6 +127,10 @@ namespace Skybreak
             if(t<b.until)return;
             int n=b.count;
             if(n>0){
+                for(int i=0;i<b.slowCount;i++){
+                    Vector4 s=b.spikes[i];
+                    Debug.Log(FormattableString.Invariant($"[HITCH] frame={b.markers[i]} t={s.x:F3} durationMs={s.y:F2} hp={s.z} GC={s.w}"));
+                }
                 Array.Sort(b.ms,0,n);
                 double sum=0,slow=0;int h=0,j=0,nt=Math.Max(1,(int)Math.Ceiling(n*.01));
                 for(int i=0;i<n;i++){sum+=b.ms[i];if(i>=n-nt)slow+=b.ms[i];if(b.ms[i]>16.667f)h++;if(b.ms[i]>33.333f)j++;}

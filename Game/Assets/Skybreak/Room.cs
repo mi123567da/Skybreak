@@ -14,7 +14,10 @@ namespace Skybreak
         LanWire wire;
         readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
-        bool wantJump,wantReload,wantFire;
+        const float MatchSnapshotPeriod=1f/25f;
+        const double InputPeriod=1.0/60.0;
+        double nextInput;
+        Intent lastSample;
         static readonly UTF8Encoding SafeUtf8=new UTF8Encoding(false,true);
         static string Addresses()
         {
@@ -44,7 +47,7 @@ namespace Skybreak
         }
         void Disconnect()
         {
-            wire?.Dispose();wire=null;blocked.Clear();wantJump=wantFire=wantReload=false;
+            wire?.Dispose();wire=null;blocked.Clear();ResetInputClock();
         }
         bool OpenHost()
         {
@@ -81,16 +84,31 @@ namespace Skybreak
         {
             foreach(var p in roster)if(p.peer>=0)wire.Send(p.peer,data);
         }
+        void ResetInputClock()
+        {
+            nextInput=0;
+            lastSample=default;
+        }
+        static int AxisDirection(float v)=>v>.1f?1:v<-.1f?-1:0;
         void Submit(Intent c)
         {
-            wantJump|=c.jump;wantFire|=c.attack;wantReload|=c.reload;
-            if(Time.unscaledTime<nextInput)return;
-            nextInput=Time.unscaledTime+.015f;
+            // Send edges with their aim immediately. Periodic state packets stay
+            // on a fixed timeline even when render and send rates do not divide.
+            bool edge=c.attack!=lastSample.attack || c.focus!=lastSample.focus ||
+                c.gun!=lastSample.gun || c.sprint!=lastSample.sprint ||
+                AxisDirection(c.axis.x)!=AxisDirection(lastSample.axis.x) ||
+                AxisDirection(c.axis.y)!=AxisDirection(lastSample.axis.y) ||
+                (c.jump&&!lastSample.jump) || (c.reload&&!lastSample.reload);
+            lastSample=c;
+            double now=Time.unscaledTimeAsDouble;
+            if(now+.000001>=nextInput){
+                nextInput+=InputPeriod;
+                if(nextInput<=now)nextInput=now+InputPeriod;
+            }else if(!edge)return;
             wire.Send(0,Packet(Msg.Input,w=>{
                 w.Write(me.life);w.Write(c.axis.x);w.Write(c.axis.y);w.Write(c.yaw);w.Write(c.pitch);
-                w.Write((byte)c.gun);w.Write(c.sprint);w.Write(c.focus);w.Write(wantJump);w.Write(wantFire);w.Write(wantReload);
+                w.Write((byte)c.gun);w.Write(c.sprint);w.Write(c.focus);w.Write(c.jump);w.Write(c.attack);w.Write(c.reload);
             }));
-            wantJump=wantFire=wantReload=false;
         }
         void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
         {
@@ -182,7 +200,8 @@ namespace Skybreak
                 jump=r.ReadBoolean(),attack=r.ReadBoolean(),reload=r.ReadBoolean()};
             if(c.gun>1)throw new InvalidDataException();
             c.jump|=p.command.jump;c.reload|=p.command.reload;
-            p.tap|=c.attack;p.command=c;p.lastPacket=Time.unscaledTime;
+            if(c.attack && !p.command.attack){p.press=c;p.tap=true;}
+            p.command=c;p.lastPacket=Time.unscaledTime;
         }
         void ReadHost(Msg msg,BinaryReader r)
         {
@@ -230,7 +249,18 @@ namespace Skybreak
                     if(oldGun!=p.gun)sound.Cue("switch");
                     Vector3 error=at-p.Pos;
                     if(error.sqrMagnitude>4)p.Place(at);
-                    else if(error.sqrMagnitude>.025f) p.correction=error*.66f;
+                    else {
+                        // At most one snapshot of lead, limited to the host's actual
+                        // advance along our horizontal velocity. A stopped host wins.
+                        float speed2=p.move.sqrMagnitude;
+                        if(speed2>.01f){
+                            float lead=-Vector3.Dot(error,p.move)/speed2;
+                            float advance=Vector3.Dot(at-p.targetPos,p.move)/speed2;
+                            error+=p.move*Mathf.Clamp(Mathf.Min(lead,advance),0,MatchSnapshotPeriod);
+                        }
+                        p.targetPos=at;
+                        p.correction=error.sqrMagnitude>.0016f ? error*.66f : Vector3.zero;
+                    }
                 }else p.targetPos=at;
             }
             if(me==null||!me.received)throw new InvalidDataException();

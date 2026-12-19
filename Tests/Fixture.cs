@@ -33,7 +33,7 @@ namespace Skybreak
     public class ImpactFX : Component
     {
         public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){}
-        public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){}
+        public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){}
     }
     public class OperatorRig : Component
     {
@@ -60,6 +60,7 @@ namespace UnityEngine
     public static class Time
     {
         public static float unscaledTime,deltaTime;
+        public static double unscaledTimeAsDouble=>unscaledTime;
         public static float time=>unscaledTime;
         public static float unscaledDeltaTime=>deltaTime;
         public static float realtimeSinceStartup=>unscaledTime;
@@ -111,11 +112,11 @@ namespace UnityEngine
     {
         public float radius,height,stepOffset,skinWidth,slopeLimit,minMoveDistance;
         public Vector3 center;
-        public CollisionFlags Move(Vector3 d)
+        public bool testVoid; public CollisionFlags Move(Vector3 d)
         {
             if(!enabled)throw new Exception("Disabled controller moved");
             var pos=transform.position+d;
-            bool landed=pos.y<=0;
+            bool landed=!testVoid && pos.y<=0;
             if(landed)pos.y=0;
             transform.position=pos;
             return landed?CollisionFlags.Below:0;
@@ -132,7 +133,7 @@ namespace UnityEngine
         public static bool Raycast(Vector3 p,Vector3 dir,out RaycastHit hit,float d,int m,QueryTriggerInteraction q)
         { hit=new RaycastHit{distance=wall,normal=-dir}; return wall<d; }
     }
-    public static class Random { public static Vector2 insideUnitCircle=>default; public static Vector3 insideUnitSphere=>default; }
+    public static class Random { public static Vector2 testSpread; public static Vector2 insideUnitCircle=>testSpread; public static Vector3 insideUnitSphere=>default; }
     public static class Mathf
     {
         public const float Rad2Deg=57.29578f,Deg2Rad=1/Rad2Deg;

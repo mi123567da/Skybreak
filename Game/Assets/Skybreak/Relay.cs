@@ -35,7 +35,7 @@ namespace Skybreak
             public float targetYaw,targetPitch;
             public string name;
             public bool tap, bot, sprint, focus, grounded, received;
-            public Intent command;
+            public Intent command, press;
             public CharacterController motor;
             public OperatorRig rig;
             public Brain brain;
@@ -59,7 +59,7 @@ namespace Skybreak
         bool pause, hosting, client;
         bool playing => phase==Phase.Match || phase==Phase.Podium;
         int botCount=3, practiceBots=3, goal=12, difficulty=1, matchDifficulty, round, nextId, selected;
-        float remaining, ad, kick, wobble, swapDelay, footsteps, nextInput, lastNet, packetTimer, mouseGuard;
+        float remaining, ad, kick, wobble, swapDelay, footsteps, lastNet, packetTimer, mouseGuard;
         float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, readyNotice;
         string winner="", killer="", fragLabel="", notice="", playerName, address, localAddress;
         bool headFx, killFx;
@@ -253,7 +253,7 @@ namespace Skybreak
         void FreshLife(Pilot p)
         {
             selected=p.gun; ad=kick=wobble=swapDelay=damageFx=hitFx=fragFx=0; killer="";
-            predictedShot=aimBloom=nextInput=0; wantJump=wantFire=wantReload=false;
+            predictedShot=aimBloom=0; ResetInputClock();
             mouseGuard=Time.unscaledTime+.16f; sound.Cue("spawn");
         }
         void Restart()
@@ -261,7 +261,7 @@ namespace Skybreak
             phase=Phase.Match; remaining=RoundLength; winner=""; round++; feed.Clear();
             foreach(var p in roster) p.hp=p.kills=p.deaths=0;
             foreach(var p in roster) Respawn(p);
-            CursorMode(!pause); readyNotice=4;
+            CursorMode(!pause); readyNotice=4; packetTimer=MatchSnapshotPeriod;
             SendSnapshot();
         }
         static bool TiedForFirst(List<Pilot> ordered) =>
@@ -334,14 +334,21 @@ namespace Skybreak
                     if(p.peer>=0 && Time.unscaledTime-p.lastPacket>.32f)
                         p.command=new Intent{yaw=p.yaw,pitch=p.pitch,gun=p.gun};
                     var active=p.command;
-                    active.attack|=p.tap; p.tap=false;
+                    int life=p.life;
                     Move(p,active,dt);
+                    if(life!=p.life)continue;
+                    active.attack|=p.tap && p.press.gun==active.gun;
                     Simulate(p,active,dt);
+                    p.tap=false;
                     p.command.jump=false;p.command.reload=false;
                     if(phase!=Phase.Match)break;
                 }
                 if(phase==Phase.Match && remaining<=0)Finish();
-                if(hosting&&(packetTimer-=dt)<=0){packetTimer=1/25f;SendSnapshot();}
+                if(hosting && phase==Phase.Match && (packetTimer-=dt)<=.000001f){
+                    packetTimer+=MatchSnapshotPeriod;
+                    if(packetTimer<=0)packetTimer=MatchSnapshotPeriod;
+                    SendSnapshot();
+                }
             }
             Present(dt);
         }
@@ -353,13 +360,22 @@ namespace Skybreak
             float speed=p.sprint ? 8.5f : p.focus ? 3.6f : 5.95f;
             if(p.bot)speed*=.73f;
             var target=Quaternion.Euler(0,p.yaw,0)*new Vector3(input.axis.x,0,input.axis.y)*speed;
-            p.move=Vector3.MoveTowards(p.move,target,dt*(p.grounded?46:19));
+            // Integrate the accelerating segment, then coast if target speed was
+            // reached partway through the frame. Keep a single controller sweep.
+            var initial=p.move;
+            var delta=target-initial;
+            float gap=delta.magnitude, acceleration=p.grounded?46f:19f;
+            float ramp=Mathf.Min(dt,gap/acceleration);
+            p.move=gap>acceleration*dt ? initial+delta*(acceleration*dt/gap) : target;
+            var travel=p.move*dt+(initial-p.move)*(.5f*ramp);
             p.pace=p.move.magnitude/8.5f;
             if(p.grounded&&p.fall<0)p.fall=-2.6f;
             if(input.jump&&p.grounded){p.fall=7.25f;if(p==me)sound.Cue("jump");}
-            p.fall-=23*dt;
+            const float gravity=23f;
+            travel.y+=(p.fall-.5f*gravity*dt)*dt;
+            p.fall-=gravity*dt;
             var adj=p.correction*(1-Mathf.Exp(-dt*8));p.correction-=adj;
-            var flags=p.motor.Move((p.move+Vector3.up*p.fall)*dt+adj);
+            var flags=p.motor.Move(travel+adj);
             if((flags&CollisionFlags.Above)!=0)p.fall=Mathf.Min(p.fall,0);
             p.grounded=(flags&CollisionFlags.Below)!=0;
             if(p.Pos.y < -6 && !client)Respawn(p);
