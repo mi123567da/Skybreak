@@ -38,13 +38,13 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $settings[$key])
     }
-    $core = 'Relay.cs', 'Room.cs', 'Combat.cs', 'Playcheck.cs', 'HudSizing.cs'
+    $core = 'Relay.cs', 'Room.cs', 'Combat.cs', 'CombatFeedback.cs', 'Playcheck.cs', 'HudSizing.cs', 'FeelSpring.cs', 'BattleRecordFile.cs', 'BattleRecorder.cs', 'BotTactics.cs'
     foreach ($name in $core) {
         $filePath = Join-Path $source $name
         Write-Host ($name + ' ' + (Get-FileHash -LiteralPath $filePath).Hash.Substring(0, 12))
         [IO.File]::WriteAllText((Join-Path $assets $name), [IO.File]::ReadAllText($filePath).Replace("`r`n", "`n"))
     }
-    $flags = @('/nologo', '/noconfig', '/nostdlib+', '/langversion:9.0', '/optimize+', "/reference:$ref", "/reference:$scriptingRef")
+    $flags = @('/nologo', '/noconfig', '/nostdlib+', '/langversion:9.0', '/optimize+', '/define:UNITY_SCRIPTING', "/reference:$ref", "/reference:$scriptingRef")
     $files = @($core | ForEach-Object { Join-Path $assets $_ })
     $tests = $PSScriptRoot
     & $dotnet $csc @flags /target:exe "/out:$work\StressCases.exe" @files "$tests\Fixture.cs" "$tests\StressCases.cs"

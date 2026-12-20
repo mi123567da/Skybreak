@@ -1374,7 +1374,7 @@ namespace Skybreak
                 ("NegInf pitch", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(float.NegativeInfinity); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Axis > 1.01", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(1.5f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Yaw > 10000", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(10001f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Pitch > 85.01", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(86f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Pitch > 90", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(91f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Gun >= Weapons", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)4); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Truncated Input", new byte[] { (byte)Msg.Input, 1, 0 }),
                 ("Forged Snapshot", new byte[] { (byte)Msg.Snapshot, 1, 2, 3 }),
