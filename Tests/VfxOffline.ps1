@@ -24,7 +24,10 @@ $refs += '/reference:' + (Join-Path $root 'Game\Library\ScriptAssemblies\Unity.R
 $refs += '/reference:' + (Join-Path $root 'Game\Library\ScriptAssemblies\Unity.RenderPipelines.Universal.Runtime.dll')
 $exe = Join-Path $work 'VfxOfflineHarness.exe'
 $flags = @('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',('/out:' + $exe),'/target:exe')
-& $dotnet $csc @flags @refs $sourcePath (Join-Path $PSScriptRoot 'VfxOfflineHarness.cs') 2>&1 | Tee-Object -FilePath (Join-Path $work 'compile.log')
+$sources = @($sourcePath, (Join-Path $PSScriptRoot 'VfxOfflineHarness.cs'))
+$cachePath = Join-Path $root 'Game\Assets\Skybreak\RuntimeAssetCache.cs'
+if (Test-Path -LiteralPath $cachePath -PathType Leaf) { $sources += $cachePath }
+& $dotnet $csc @flags @refs @sources 2>&1 | Tee-Object -FilePath (Join-Path $work 'compile.log')
 if ($LASTEXITCODE) { throw 'VFX offline harness compilation failed.' }
 $oldMonoPath = $env:MONO_PATH
 $env:MONO_PATH = (Join-Path $UnityData 'Managed\UnityEngine') + ';' + (Join-Path $UnityData 'Managed')

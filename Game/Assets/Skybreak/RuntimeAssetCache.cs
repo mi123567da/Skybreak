@@ -98,13 +98,37 @@ namespace Skybreak
         internal static IEnumerator Preload<T>(string path, bool required, string owner) where T : Object
         {
             string key = Key<T>(path);
+            PrunePending(key);
             if (assets.TryGetValue(key, out var cached) && cached)
             {
+                if (pending.TryGetValue(key, out var done) && (done == null || done.isDone))
+                    pending.Remove(key);
                 ++cacheHits;
                 yield break;
             }
 
-            if (!pending.TryGetValue(key, out var request))
+            if (pending.TryGetValue(key, out var request))
+            {
+                if (request == null)
+                {
+                    pending.Remove(key);
+                }
+                else if (request.isDone)
+                {
+                    pending.Remove(key);
+                    var loaded = request.asset as T;
+                    if (loaded)
+                    {
+                        assets[key] = loaded;
+                        yield break;
+                    }
+                    if (required)
+                        ReportMissing<T>(path, owner);
+                    yield break;
+                }
+            }
+
+            if (!pending.TryGetValue(key, out request))
             {
                 request = Resources.LoadAsync<T>(path);
                 pending[key] = request;
@@ -136,6 +160,25 @@ namespace Skybreak
         internal static void Forget<T>(string path) where T : Object
         {
             assets.Remove(Key<T>(path));
+            PrunePending();
+        }
+
+        static void PrunePending(string skipKey = null)
+        {
+            if (pending.Count == 0) return;
+            List<string> stale = null;
+            foreach (var pair in pending)
+            {
+                if (pair.Key == skipKey) continue;
+                if (pair.Value == null || pair.Value.isDone)
+                {
+                    if (stale == null) stale = new List<string>(pending.Count);
+                    stale.Add(pair.Key);
+                }
+            }
+            if (stale == null) return;
+            for (int i = 0; i < stale.Count; ++i)
+                pending.Remove(stale[i]);
         }
 
         internal static void LogStats(string reason)

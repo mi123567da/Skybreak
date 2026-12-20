@@ -533,12 +533,12 @@ namespace Skybreak
                 farFactionMarker = Forge.FactionMarker(true);
                 factionPaint = new[]
                 {
-                    Accent("Ember", new Color(.82f, .07f, .035f, 1f)),
-                    Accent("Ember / Hit", new Color(1f, .56f, .08f, 1f)),
-                    Accent("Ember / Guard", new Color(.22f, .96f, .84f, 1f)),
-                    Accent("Tide", new Color(.035f, .67f, .72f, 1f)),
-                    Accent("Tide / Hit", new Color(1f, .56f, .08f, 1f)),
-                    Accent("Tide / Guard", new Color(.22f, .96f, .84f, 1f))
+                    Accent(lit, "Ember", new Color(.82f, .07f, .035f, 1f)),
+                    Accent(lit, "Ember / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent(lit, "Ember / Guard", new Color(.22f, .96f, .84f, 1f)),
+                    Accent(lit, "Tide", new Color(.035f, .67f, .72f, 1f)),
+                    Accent(lit, "Tide / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent(lit, "Tide / Guard", new Color(.22f, .96f, .84f, 1f))
                 };
                 weapons = new[]
                 {
@@ -560,9 +560,9 @@ namespace Skybreak
                 return material;
             }
 
-            static Material Accent(string name, Color colour)
+            static Material Accent(Shader shader, string name, Color colour)
             {
-                var material = new Material(Shader.Find("Universal Render Pipeline/Lit"))
+                var material = new Material(shader)
                 {
                     name = "Relay / Faction / " + name
                 };

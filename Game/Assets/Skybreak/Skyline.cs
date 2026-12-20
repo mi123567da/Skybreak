@@ -182,7 +182,7 @@ namespace Skybreak
             key.colorTemperature = 5850;
             key.intensity = 0.99f;
             // Keep broad stylized walls readable without shadow acne on the deck.
-            key.shadowStrength = .82f;
+            // Per-map shadowStrength is configured by SetDaylight().
             key.shadowBias = .045f;
             key.shadowNormalBias = .32f;
             key.shadowNearPlane = .1f;
