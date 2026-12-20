@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using UnityEngine;
+using Unity.Profiling;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.Rendering.Universal;
@@ -28,7 +29,41 @@ namespace Skybreak
             internal float maxRoll, maxOffset, maxZoom, viewError, pace;
             internal bool ads, secondary, loaded, jumping, fired, sprinting;
         }
+        sealed class PerfCounters : System.IDisposable
+        {
+            readonly string[] names={"Main Thread","Render Thread","GPU Frame Time","Draw Calls Count","SetPass Calls Count","Batches Count","Triangles Count","Vertices Count","System Used Memory","GC Used Memory"};
+            readonly ProfilerRecorder[] recorders;
+            float next;
+            internal PerfCounters()
+            {
+                recorders=new ProfilerRecorder[names.Length];
+                recorders[0]=Start(ProfilerCategory.Internal,names[0]);
+                recorders[1]=Start(ProfilerCategory.Internal,names[1]);
+                recorders[2]=Start(ProfilerCategory.Render,names[2],ProfilerRecorderOptions.GpuRecorder);
+                for(int i=3;i<=7;i++)recorders[i]=Start(ProfilerCategory.Render,names[i]);
+                recorders[8]=Start(ProfilerCategory.Memory,names[8]);
+                recorders[9]=Start(ProfilerCategory.Memory,names[9]);
+                for(int i=0;i<recorders.Length;i++)Debug.Log($"[PROF-RECORDER] {names[i]} valid={recorders[i].Valid}");
+            }
+            static ProfilerRecorder Start(ProfilerCategory category,string name,ProfilerRecorderOptions options=ProfilerRecorderOptions.Default)
+            {
+                try{return ProfilerRecorder.StartNew(category,name,15,options);}catch{return default;}
+            }
+            static long Value(ProfilerRecorder r)=>r.Valid&&r.Count>0?r.LastValue:-1;
+            internal void Sample(float t)
+            {
+                if(t<next)return;
+                next=t+.5f;
+                long main=Value(recorders[0]),render=Value(recorders[1]),gpu=Value(recorders[2]);
+                Debug.Log(FormattableString.Invariant($"[PROF] t={t:F2} mainMs={main/1000000.0:F3} renderMs={render/1000000.0:F3} gpuMs={gpu/1000000.0:F3} draws={Value(recorders[3])} setPass={Value(recorders[4])} batches={Value(recorders[5])} triangles={Value(recorders[6])} vertices={Value(recorders[7])} systemMiB={Value(recorders[8])/1048576.0:F1} gcMiB={Value(recorders[9])/1048576.0:F1}"));
+            }
+            public void Dispose()
+            {
+                for(int i=0;i<recorders.Length;i++)if(recorders[i].Valid)recorders[i].Dispose();
+            }
+        }
         Track track;
+        PerfCounters perf;
         partial void StartTrack()
         {
             string mode=Option("-skyTrack");
@@ -58,6 +93,7 @@ namespace Skybreak
             if(change=="shadows"||change=="aa"){pipe.mainLightShadowmapResolution=2048;pipe.shadowDistance=45;pipe.shadowCascadeCount=2;}
             if(change=="aa")pipe.msaaSampleCount=2;
             Debug.Log($"[TRACK] {mode} {change} screen={Screen.width}x{Screen.height} api={SystemInfo.graphicsDeviceType} Hz={Screen.currentResolution.refreshRateRatio.value:F1} vSync={QualitySettings.vSyncCount} fpsLimit={Application.targetFrameRate} Quality={QualitySettings.names[QualitySettings.GetQualityLevel()]} URP={pipe.name} HDR={pipe.supportsHDR} scale={pipe.renderScale} MSAA={pipe.msaaSampleCount} depth={pipe.supportsCameraDepthTexture} opaque={pipe.supportsCameraOpaqueTexture} shadow={pipe.mainLightShadowmapResolution}x{pipe.shadowCascadeCount}@{pipe.shadowDistance} features={pipe.rendererDataList[0].rendererFeatures.FindAll(f=>f && f.isActive).Count}");
+            perf=new PerfCounters();
             b.keys=InputSystem.AddDevice<Keyboard>();b.pointer=InputSystem.AddDevice<Mouse>();
             actions.devices = new UnityEngine.InputSystem.InputDevice[]{b.keys,b.pointer};
             InputSystem.onBeforeUpdate+=FeedControls;
@@ -97,6 +133,7 @@ namespace Skybreak
         }
         partial void StopTrack()
         {
+            perf?.Dispose();perf=null;
             if(track==null)return;
             InputSystem.onBeforeUpdate-=FeedControls;
             InputSystem.RemoveDevice(track.keys);InputSystem.RemoveDevice(track.pointer);track=null;
@@ -166,6 +203,7 @@ namespace Skybreak
                 }
             }
             b.last=now;
+            if(t>=1.5f)perf?.Sample(t);
             if(me!=null && me.Alive && phase==Phase.Match){
                 b.maxRoll=Mathf.Max(b.maxRoll,Mathf.Abs(Mathf.DeltaAngle(view.transform.eulerAngles.z,0)));
                 b.maxOffset=Mathf.Max(b.maxOffset,Vector3.Distance(view.transform.position,me.Eye));
