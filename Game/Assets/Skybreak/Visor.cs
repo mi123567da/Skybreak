@@ -27,14 +27,7 @@ namespace Skybreak
             float hurt=Mathf.Clamp01(damageFx*2);
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
                 HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),true);
-            if(hurt>0){
-                for(int n=-2;n<=2;n++){
-                    float ang=(hurtAngle+n*8)*Mathf.Deg2Rad;
-                    var p=new Vector2(x+Mathf.Sin(ang)*124,y-Mathf.Cos(ang)*124);
-                    Vector2 s=new Vector2(Mathf.Cos(ang),Mathf.Sin(ang))*9;
-                    Line(p-s,p+s,6,A(Rust,hurt*.84f));
-                }
-            }
+            DrawDamageIndicators(x,y);
             Color dark=A(Ink,.85f);
             float top=23;
             int best=0;foreach(var p in roster)if(p!=me)best=Mathf.Max(best,p.kills);
@@ -114,6 +107,7 @@ namespace Skybreak
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
+            DrawKillStreakBanner(x,y);
             if(HudSizing.UseHipReticle(ad)){
                 float dist=(6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 float gap=HudSizing.MinimumPixels(dist,scale,4f);
@@ -142,15 +136,7 @@ namespace Skybreak
                 Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),lineWidth,reticle);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(CrosshairTint,.9f));
             }
-            if(hitFx>0){
-                float hitWidth=HudSizing.MinimumPixels(3f,scale,1.5f);
-                float hitLength=HudSizing.MinimumPixels(8f,scale,3f);
-                for(int i=0;i<4;i++){
-                    var dir=new Vector2(i%2==0?1:-1,i<2?1:-1);
-                    Line(new Vector2(x,y)+dir*7,new Vector2(x,y)+dir*(7+hitLength),hitWidth,killFx?Rust:headFx?Acid:Paper);
-                }
-                Txt((headFx?"爆头  ":"")+lastDamage,x+30,y-40,137,35,19,headFx?Acid:Paper,0,1,true);
-            }
+            DrawHitConfirmation(x,y);
         }
         // Match the canvas coordinates at any aspect ratio, including a window resize.
         bool ExitHovered()

@@ -561,6 +561,7 @@ namespace Skybreak
                 });
             }
             RunTimingChecks();
+            RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);
             return failed==0?0:1;
         }
