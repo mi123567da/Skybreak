@@ -1398,6 +1398,9 @@ namespace Skybreak
                 Set(pos, yaw);
                 Solid(0, h * .5f, 0, w, h, d);
                 Casing(w, h, d, h > 1 ? Pale : White, false);
+                // A restrained top rail keeps low cover legible against the deck at
+                // player height and remains inside the existing collision volume.
+                Box(Edge, 0, h - .045f, 0, w * .82f, .07f, d * .82f, .02f);
             }
         }
     }
