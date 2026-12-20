@@ -146,8 +146,8 @@ namespace Skybreak
             Box(0,0,W,H,A(Ink,.64f));
             float left=W*.5f-378,top=H*.5f-320;
             Box(left,top,756,621,A(Ink,.91f));Box(left,top,756,5,Acid);
-            Txt(end?(winner=="平局"?"平局   /   DRAW":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
-            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     ROUND  "+round,left+37,top+83,660,32,17,Acid,0,1);
+            Txt(end?(winner=="平局"?"平局   /   本局无胜者":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
+            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     第 "+round+" 局",left+37,top+83,660,32,17,Acid,0,1);
             string[] heads={"排名","玩家","击杀","阵亡"};
             float[] cols={36,131,515,635};
             for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,130,37,16,Muted);
