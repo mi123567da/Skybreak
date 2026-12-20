@@ -338,6 +338,7 @@ namespace Skybreak
                 }else if(item.id==mine){
                     if(!p.Alive)p.motor.enabled=false;
                     if(oldReload<=0 && p.reload>0)sound.Cue("reload");
+                    else if(p.Alive && oldGun==p.gun && oldReload>0 && p.reload<=0)sound.Cue("reload_done");
                     if(oldGun!=p.gun)sound.Cue("switch");
                     Vector3 error=item.position-p.Pos;
                     if(error.sqrMagnitude>4)p.Place(item.position);

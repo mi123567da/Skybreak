@@ -454,7 +454,7 @@ namespace Skybreak
             foreach(var p in roster){
                 p.body.rotation=Quaternion.Euler(0,p.yaw,0);
                 if(p.rig!=null)p.rig.Pose(p.pitch,p.pace,p.Alive,p.gun,p.shield>0);
-                if(p.Alive && p.pace>.18f && (p.grounded||client) && (p.steps-=dt)<=0){
+                if(p.Alive && p.pace>.18f && (p.grounded || (client && p!=me)) && (p.steps-=dt)<=0){
                     p.steps=Mathf.Lerp(.52f,.26f,p.pace);sound.Step(p.Pos,p==me);
                 }
             }
