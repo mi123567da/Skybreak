@@ -27,7 +27,7 @@ namespace Skybreak
             var root = new GameObject(RootName);
             root.transform.SetParent(parent, true);
             var assets = root.AddComponent<SkylineAssets>();
-            var shader = Resources.Load<Shader>("SkyDome");
+            var shader = RuntimeAssetCache.Optional<Shader>("SkyDome", "skyline");
             if (!shader) shader = Shader.Find("Skybreak/SkyDome");
             if (shader && shader.isSupported)
             {
@@ -38,7 +38,8 @@ namespace Skybreak
             ConfigureDaylight(root.transform);
             if (!shader)
             {
-                Debug.LogWarning("Relay 09 needs Resources/SkyDome.shader for the cloud shelf and canyon.");
+                Debug.LogError("[ASSETS][MISSING] Resources/SkyDome.shader or supported Skybreak/SkyDome shader " +
+                    "is required by skyline.");
                 return;
             }
             if (!assets.sky)
