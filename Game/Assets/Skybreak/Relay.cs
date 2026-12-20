@@ -27,7 +27,8 @@ namespace Skybreak
         bool navReady;
         void SelectStage(int index)
         {
-            if(stage==index && starts!=null)return;
+            index=Mathf.Clamp(index,0,StageCount-1);
+            if(stage==index && starts!=null && starts.Length>=2)return;
             LoadStage(index);
             stage=index;
             navReady=false;
@@ -105,12 +106,12 @@ namespace Skybreak
             Physics.IgnoreLayerCollision(9,9);
             difficulty=Mathf.Clamp(PlayerPrefs.GetInt("skill",1),0,2);
             practiceBots=Mathf.Clamp(PlayerPrefs.GetInt("opponents",3),1,7);
-            sensitivity=PlayerPrefs.GetFloat("sens",.105f);
-            baseFov=PlayerPrefs.GetFloat("fov",68);
-            volume=PlayerPrefs.GetFloat("gain",.62f);
+            sensitivity=SafePreference(PlayerPrefs.GetFloat("sens",.105f),.105f,.025f,.30f);
+            baseFov=SafePreference(PlayerPrefs.GetFloat("fov",68),68,58,85);
+            volume=SafePreference(PlayerPrefs.GetFloat("gain",.62f),.62f,0,1);
             AudioListener.volume=volume;
-            playerName=PlayerPrefs.GetString("callsign","PILOT-"+rng.Next(100,1000));
-            address=PlayerPrefs.GetString("address","127.0.0.1");
+            playerName=CleanName(PlayerPrefs.GetString("callsign","PILOT-"+rng.Next(100,1000)));
+            address=SafeAddress(PlayerPrefs.GetString("address","127.0.0.1"));
             localAddress=Addresses();
             map=new GameObject("Relay 09").transform;
             view=new GameObject("Pilot Camera").AddComponent<Camera>(); view.tag="MainCamera";
@@ -191,7 +192,14 @@ namespace Skybreak
         void Save()
         {
             if(testing)return;
+            choice=Mathf.Clamp(choice,0,StageCount-1);
+            difficulty=Mathf.Clamp(difficulty,0,2);
+            practiceBots=Mathf.Clamp(practiceBots,1,7);
+            sensitivity=SafePreference(sensitivity,.105f,.025f,.30f);
+            baseFov=SafePreference(baseFov,68,58,85);
+            volume=SafePreference(volume,.62f,0,1);
             playerName=CleanName(playerName);
+            address=SafeAddress(address);
             PlayerPrefs.SetInt("stage",choice);
             PlayerPrefs.SetInt("skill",difficulty);
             PlayerPrefs.SetInt("opponents",practiceBots);
@@ -201,7 +209,8 @@ namespace Skybreak
             PlayerPrefs.SetFloat("gain",volume);
             PlayerPrefs.SetFloat("fov",baseFov);
             SaveVideo();
-            PlayerPrefs.Save();
+            try{PlayerPrefs.Save();}
+            catch(Exception){Debug.LogWarning("[Skybreak] Settings save skipped");}
         }
         void Home(string reason="")
         {
@@ -229,6 +238,7 @@ namespace Skybreak
         void Begin(bool host)
         {
             Home(); Save(); hosting=host;
+            if(starts==null || starts.Length<2){Home("场地资源不完整，请重新选择战场");return;}
             if(!navReady){nav.Bake(starts);navReady=true;}
             int opponents=host?botCount:practiceBots;
             matchDifficulty=difficulty;
@@ -318,7 +328,7 @@ namespace Skybreak
             winner=tie?"平局":first.name;
             phase=Phase.Podium; remaining=Intermission; pause=false;panel=Panel.Main;packetTimer=.45f;
             CursorMode(false); if(!tie)sound.Cue(first==me?"victory":"down");
-            Debug.Log("[Skybreak] Round "+round+" won by "+winner+" at "+first.kills);
+            Debug.Log("[Skybreak] Round "+round+" winnerSlot="+first.id+" kills="+first.kills);
             SendSnapshot();
         }
         List<Pilot> Ranks() => roster.OrderByDescending(p=>p.kills).ThenBy(p=>p.deaths).ThenBy(p=>p.id).ToList();
