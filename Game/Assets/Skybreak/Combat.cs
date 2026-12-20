@@ -9,6 +9,7 @@ namespace Skybreak
         readonly List<Elim> feed=new List<Elim>(6);
         float predictedShot, aimBloom;
         int shotsSeen, ownShots, contacts, totalKills, lastDamage;
+        const float VxFalloffStart=10f, VxFalloffSpan=16f;
         sealed class Brain {
             public Pilot target;
             public Vector3 goal, error;
@@ -102,7 +103,7 @@ namespace Skybreak
         }
         void Kick(Pilot p)
         {
-            float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.72f:1.55f;
+            float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.85f:1.55f;
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
@@ -195,8 +196,9 @@ namespace Skybreak
                 }
                 if(index>=0) {
                     int raw=w==0?(head?48:24):w==1?(head?25:17):
-                        w==2?(head?27:16):(head?108:56);
-                    if(w==2 && distance>14)raw=Mathf.RoundToInt(raw*Mathf.Lerp(1,.62f,(distance-14)/18));
+                        w==2?(head?25:15):(head?108:56);
+                    if(w==2 && distance>VxFalloffStart)
+                        raw=Mathf.RoundToInt(raw*Mathf.Lerp(1,.62f,(distance-VxFalloffStart)/VxFalloffSpan));
                     hits[index]+=Mathf.RoundToInt(raw*(p.bot?(.64f+.12f*matchDifficulty):1));
                     heads[index]|=head;
                 }
