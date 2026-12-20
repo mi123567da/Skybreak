@@ -47,7 +47,7 @@ namespace Skybreak
         public void Init()
         {
             if (mesh || !isActiveAndEnabled) return;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            var shader = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit", "impact FX");
             if (!shader)
             {
                 Debug.LogError("Skybreak ImpactFX requires URP/Unlit.", this);

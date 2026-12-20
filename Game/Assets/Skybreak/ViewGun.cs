@@ -311,8 +311,7 @@ namespace Skybreak
 
         Texture2D LoadGunFinish()
         {
-            var source = Resources.Load<Texture2D>("GunFinish");
-            if (!source) throw new System.InvalidOperationException("Missing GunFinish atlas");
+            var source = RuntimeAssetCache.Required<Texture2D>("GunFinish", "view gun");
             const int levels = GunFinish.SafeMipCount;
             if (source.mipmapCount <= levels ||
                 (SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) == 0 ||
@@ -330,15 +329,19 @@ namespace Skybreak
                 Graphics.CopyTexture(source, 0, i, safe, 0, i);
             owned.Add(safe);
             // Only this view model loads the source. Keep editor asset references intact.
-            if (!Application.isEditor) Resources.UnloadAsset(source);
+            if (!Application.isEditor)
+            {
+                RuntimeAssetCache.Forget<Texture2D>("GunFinish");
+                Resources.UnloadAsset(source);
+            }
             return safe;
         }
 
         void BuildMaterials()
         {
             var map = LoadGunFinish();
-            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            Shader lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit", "view gun");
+            Shader unlit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit", "view gun");
             Material Surface(string label, Shader shader, float smoothness = 0f)
             {
                 var material = new Material(shader) { name = "Relay / " + label };

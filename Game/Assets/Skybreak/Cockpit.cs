@@ -40,7 +40,7 @@ namespace Skybreak
             hud=item.GetComponent<CanvasRenderer>();
             cockpit=new Mesh{name="Visor / one pass"};
             cockpit.MarkDynamic();
-            hudMat=new Material(Resources.Load<Shader>("Cockpit"));
+            hudMat=new Material(RuntimeAssetCache.Required<Shader>("Cockpit", "cockpit HUD"));
             atlasFont=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Arial"},GlyphSize);
             Font.textureRebuilt+=OnAtlasChanged;
             BuildAlphabet();

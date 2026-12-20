@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-12-20T05:09:34.0055543Z",
+  "project": "E:\\Agent output\\Projects\\Skybreak\\NightBatch\\16-assets-loading",
+  "reference": "HEAD",
+  "baseline": {
+    "sourceFiles": 28,
+    "directResourceLoadCallsites": 8,
+    "directShaderFindCallsites": 8,
+    "asyncPreloadCallsites": 0,
+    "runtimeStageOwnershipReferences": 0
+  },
+  "current": {
+    "sourceFiles": 30,
+    "directResourceLoadCallsites": 0,
+    "directShaderFindCallsites": 1,
+    "asyncPreloadCallsites": 3,
+    "runtimeStageOwnershipReferences": 5
+  },
+  "requiredResourceCount": 11,
+  "missingRequiredResources": [],
+  "generatedStagePrefabCount": 0,
+  "buildUsesLz4": true,
+  "verdict": "PASS"
+}

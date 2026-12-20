@@ -501,14 +501,15 @@ namespace Skybreak
             {
                 // SDR albedos. Red oxide shoulders and a smoked copper visor keep
                 // faction and facing readable without a permanent luminous outline.
-                palette = Resources.Load<Texture2D>("SuitFinish");
-                contact = Resources.Load<Texture2D>("SuitHit");
-                protection = Resources.Load<Texture2D>("SuitGuard");
-                var lit = Shader.Find("Universal Render Pipeline/Lit");
+                palette = RuntimeAssetCache.Required<Texture2D>("SuitFinish", "operator rig");
+                contact = RuntimeAssetCache.Required<Texture2D>("SuitHit", "operator rig");
+                protection = RuntimeAssetCache.Required<Texture2D>("SuitGuard", "operator rig");
+                var lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit", "operator rig");
                 paint = Enamel(lit, palette);
                 hit = Enamel(lit, contact);
                 guard = Enamel(lit, protection);
-                lights = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Relay / Port" };
+                lights = new Material(RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit",
+                    "operator rig")) { name = "Relay / Port" };
                 lights.SetTexture("_BaseMap", palette);
                 suit = Forge.Armour(false);
                 farSuit = Forge.Armour(true);

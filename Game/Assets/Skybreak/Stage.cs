@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -13,16 +14,49 @@ namespace Skybreak
             new Vector3(-4,3.55f,-1),new Vector3(-4.82f,6.08f,1.6f),
             new Vector3(-4.1f,4.95f,1.1f),new Vector3(-5.8f,5.2f,-1),new Vector3(-4.3f,5.15f,7.15f)};
         static readonly float[] Views={52,62,49,55,58};
+        Coroutine stagePreload;
+
+        void QueueStagePreload(int loaded)
+        {
+            if (stagePreload != null) StopCoroutine(stagePreload);
+            stagePreload = StartCoroutine(PreloadNextStage(loaded));
+        }
+
+        IEnumerator PreloadNextStage(int loaded)
+        {
+            // Let the current frame present the selected map before touching the
+            // next prefab. A single adjacent stage keeps the warm cache bounded.
+            yield return null;
+            int next = (loaded + 1) % StageCount;
+            string key = RuntimeAssetCache.StageKey(next);
+            yield return RuntimeAssetCache.Preload<GameObject>(key, false, "next-stage preloader");
+            if (!RuntimeAssetCache.IsCached<GameObject>(key))
+                yield return RuntimeAssetCache.Preload<Texture2D>(RuntimeAssetCache.HullKey(next), true,
+                    "next-stage fallback preloader");
+            RuntimeAssetCache.LogStats("stage-preload " + next);
+            stagePreload = null;
+        }
 
         partial void LoadStage(int index)
         {
             var start=Time.realtimeSinceStartup;
-            var prefab=Resources.Load<GameObject>("Stages/Stage"+index);
+            if (stagePreload != null) StopCoroutine(stagePreload);
+            var prefab=RuntimeAssetCache.Optional<GameObject>(RuntimeAssetCache.StageKey(index),
+                "stage loader");
             if(terrain){terrain.SetActive(false);Destroy(terrain);}
             if(prefab){
                 terrain=Instantiate(prefab,map,false);
+                // The clone owns the scene objects now. Do not retain every visited
+                // prefab in the managed cache when the player cycles through maps.
+                RuntimeAssetCache.Forget<GameObject>(RuntimeAssetCache.StageKey(index));
                 starts=new Vector3[10];
-                for(int n=0;n<starts.Length;n++)starts[n]=terrain.transform.Find("Spawn"+n).position;
+                for(int n=0;n<starts.Length;n++)
+                {
+                    var spawn=terrain.transform.Find("Spawn"+n);
+                    if(!spawn) throw new System.InvalidOperationException(
+                        $"Stage {index} is missing required Spawn{n} in Resources/{RuntimeAssetCache.StageKey(index)}.");
+                    starts[n]=spawn.position;
+                }
             }else{
                 terrain=new GameObject("Runtime "+Sectors[index]);
                 terrain.transform.SetParent(map,false);
@@ -38,6 +72,7 @@ namespace Skybreak
                 }
             }
             Debug.Log($"[STAGE] id={index} baked={prefab!=null} spawns={starts.Length} setup={(Time.realtimeSinceStartup-start)*1000:F1}ms");
+            QueueStagePreload(index);
         }
         // Player-only visual regression pass. ScreenCapture samples the facade from eye
         // height, above the parapet and from an oblique close-up. No HUD or extra cameras.
