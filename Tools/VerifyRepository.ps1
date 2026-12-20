@@ -68,6 +68,9 @@ Require-File 'Game/Assets/Scenes/Relay09.unity' | Out-Null
 
 $requiredResources = @(
     'Game/Assets/Skybreak/Resources/GunFinish.png',
+    'Game/Assets/Skybreak/Resources/GunFinish_ForgeSignal.png',
+    'Game/Assets/Skybreak/Resources/GunFinish_Saltline.png',
+    'Game/Assets/Skybreak/Resources/GunFinish_Nightfall.png',
     'Game/Assets/Skybreak/Resources/HullFinish.png',
     'Game/Assets/Skybreak/Resources/HullFinish1.png',
     'Game/Assets/Skybreak/Resources/HullFinish2.png',

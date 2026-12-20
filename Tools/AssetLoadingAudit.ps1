@@ -53,7 +53,8 @@ function Measure-Source([string]$revision) {
 }
 
 $required = @(
-    'Cockpit.shader', 'SkyDome.shader', 'GunFinish.png',
+    'Cockpit.shader', 'SkyDome.shader',
+    'GunFinish.png', 'GunFinish_ForgeSignal.png', 'GunFinish_Saltline.png', 'GunFinish_Nightfall.png',
     'HullFinish.png', 'HullFinish1.png', 'HullFinish2.png', 'HullFinish3.png', 'HullFinish4.png',
     'SuitFinish.png', 'SuitHit.png', 'SuitGuard.png'
 )
