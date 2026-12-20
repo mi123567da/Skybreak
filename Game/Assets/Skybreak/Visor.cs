@@ -114,31 +114,33 @@ namespace Skybreak
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
-            if(ad<.82f){
-                float dist=6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6;
+            if(HudSizing.UseHipReticle(ad)){
+                float dist=(6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 float gap=HudSizing.MinimumPixels(dist,scale,4f);
-                float length=HudSizing.MinimumPixels(8f,scale,6f);
-                float outerWidth=HudSizing.MinimumPixels(4f,scale,2f);
-                float innerWidth=HudSizing.MinimumPixels(2f,scale,1f);
+                float length=HudSizing.MinimumPixels(8f*crosshairSize,scale,6f);
+                float outerWidth=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
+                float innerWidth=HudSizing.MinimumPixels(2f*crosshairSize,scale,1f);
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
                     var a=new Vector2(x,y)+dir*gap;var b=a+dir*length;
-                    Line(a,b,outerWidth,A(Ink,.66f));Line(a,b,innerWidth,Paper);
+                    Line(a,b,outerWidth,A(Ink,.78f));Line(a,b,innerWidth,CrosshairTint);
                 }
-                float dot=HudSizing.MinimumPixels(5f,scale,2f);
-                float innerDot=HudSizing.MinimumPixels(3f,scale,1f);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.7f));
-                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,Paper);
-            }
-            if(ad>=.78f){
-                float focus=Mathf.InverseLerp(.78f,1,ad);
-                float gap=Mathf.Lerp(5.5f,3.5f,focus), length=Mathf.Lerp(7,5,focus);
-                Color reticle=A(Ice,.78f+.18f*focus);
-                Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),2.2f,reticle);
-                Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),2.2f,reticle);
-                Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),2.2f,reticle);
-                Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),2.2f,reticle);
-                Box(x-2.5f,y-2.5f,5,5,A(Acid,.9f));
+                float dot=HudSizing.MinimumPixels(5f*crosshairSize,scale,2f);
+                float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.8f));
+                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,CrosshairTint);
+            }else{
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float gap=HudSizing.MinimumPixels(Mathf.Lerp(5.5f,3.5f,focus)*crosshairSize,scale,3f);
+                float length=HudSizing.MinimumPixels(Mathf.Lerp(7f,5f,focus)*crosshairSize,scale,4f);
+                float lineWidth=HudSizing.MinimumPixels(2.2f*crosshairSize,scale,1.5f);
+                float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
+                Color reticle=A(CrosshairTint,.78f+.18f*focus);
+                Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),lineWidth,reticle);
+                Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),lineWidth,reticle);
+                Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),lineWidth,reticle);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),lineWidth,reticle);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(CrosshairTint,.9f));
             }
             if(hitFx>0){
                 float hitWidth=HudSizing.MinimumPixels(3f,scale,1.5f);
