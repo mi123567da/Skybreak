@@ -14,7 +14,10 @@ namespace Skybreak
         LanWire wire;
         readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
-        const float MatchSnapshotPeriod=1f/25f;
+        // Keep the authoritative pose cadence explicit so isolated candidates can
+        // compare the latency/bandwidth trade-off without changing input cadence.
+        internal const int MatchSnapshotHz=25;
+        const float MatchSnapshotPeriod=1f/MatchSnapshotHz;
         const double InputPeriod=1.0/60.0;
         double nextInput;
         Intent lastSample;
