@@ -58,9 +58,10 @@
 
 **Skybreak → Build Windows** 会重建五个预制体，逐一回读网格、材质和出生点，之后生成 `Builds/Windows`。本版采用 Game/Assets/Skybreak/Resources 中的九张重绘图集。安装 Python、NumPy 和 Pillow 后运行 `python -B Tools/Baking/build.py`，可在 Local/ProceduralAtlases 单独生成旧版程序化参考图，保留现有重绘文件。加 --hulls-only 仅生成五套场景图，加 --mip5 另导出三种角色状态的五级纹理。预制体、缓存、测试日志和本机路径不进仓库。
 
-在仓库根目录执行以下命令。逻辑测试需要 .NET SDK 和已生成 Unity 引用的工程。联机测试会启动多个 Windows 游戏进程，请依次执行。
+在仓库根目录执行以下命令。推荐先运行统一本地 CI。逻辑测试不需要 Unity，带 `-UnityData` 时会额外编译真实 Unity API。联机测试会启动多个 Windows 游戏进程，请依次执行。
 
 ```powershell
+pwsh -File ./Tools/CI.ps1 -Task All
 pwsh -File ./Tests/Verify.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
 pwsh -File ./Tests/WireLoopback.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario duel -Stage 2 -Seconds 36
