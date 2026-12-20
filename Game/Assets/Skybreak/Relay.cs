@@ -172,9 +172,14 @@ namespace Skybreak
         {
             StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
         }
+        void OnApplicationQuit()
+        {
+            if(actions!=null && !testing)Save();
+        }
         void OnApplicationFocus(bool focused)
         {
             if(actions!=null && !testing)FocusVideo(focused);
+            if(!focused && actions!=null && !testing)Save();
             if (!focused && phase==Phase.Match && !testing && !pause) Pause(true);
         }
         void CursorMode(bool aim)

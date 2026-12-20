@@ -27,7 +27,29 @@ foreach($item in Get-ChildItem -LiteralPath $Source){
 }
 Copy-Item -LiteralPath "$PSScriptRoot\Play.txt" -Destination $destination
 Copy-Item -LiteralPath "$PSScriptRoot\Skybreak-DX11.cmd" -Destination $destination
-[IO.Compression.ZipFile]::CreateFromDirectory($destination,$archive,[IO.Compression.CompressionLevel]::Optimal,$true)
+$utilities=@('VerifyRelease.ps1','InstallRelease.ps1')
+foreach($utility in $utilities){
+    $path=Join-Path $PSScriptRoot $utility
+    if(Test-Path -LiteralPath $path -PathType Leaf){Copy-Item -LiteralPath $path -Destination $destination}
+}
+$manifest=@{
+    format=1
+    product='Skybreak'
+    version=$version
+    package=$name
+    files=@(Get-ChildItem -LiteralPath $destination -Recurse -File | Sort-Object FullName | ForEach-Object {
+        [ordered]@{
+            path=[IO.Path]::GetRelativePath($destination,$_.FullName).Replace('\','/')
+            bytes=$_.Length
+            sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        }
+    })
+}
+$manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $destination 'release-manifest.json') -Encoding utf8
+$part="$archive.part"
+if(Test-Path -LiteralPath $part){throw "Temporary package already exists: $part"}
+[IO.Compression.ZipFile]::CreateFromDirectory($destination,$part,[IO.Compression.CompressionLevel]::Optimal,$true)
+Move-Item -LiteralPath $part -Destination $archive
 $sum=(Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
 [IO.File]::WriteAllText("$archive.sha256",$sum+"  "+$name+".zip"+[Environment]::NewLine)
 Get-Item -LiteralPath $archive | Select-Object Name,Length
