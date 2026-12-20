@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Project = (Join-Path $PSScriptRoot '..'),
     [string]$ExpectedVersion
@@ -117,6 +117,8 @@ foreach ($relative in @(
     'Tools/CI.ps1',
     'Tools/BuildWindows.ps1',
     'Tools/HashManifest.ps1',
+    'Tools/VerifyRelease.ps1',
+    'Tools/InstallRelease.ps1',
     'Tests/Verify.ps1',
     'Tests/WireLoopback.ps1',
     '.github/workflows/ci.yml',

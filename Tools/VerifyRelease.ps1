@@ -71,31 +71,31 @@ function Test-ReleaseDirectory([string]$Folder,[string]$SourceLabel){
     }
 }
 
-$input=(Resolve-Path -LiteralPath $Path).Path
+$targetPath=(Resolve-Path -LiteralPath $Path).Path
 $temp=$null
 try{
-    if((Get-Item -LiteralPath $input).PSIsContainer){
-        $result=Test-ReleaseDirectory $input $input
+    if((Get-Item -LiteralPath $targetPath).PSIsContainer){
+        $result=Test-ReleaseDirectory $targetPath $targetPath
     }else{
-        if([IO.Path]::GetExtension($input) -ne '.zip'){Fail 'input must be a directory or .zip'}
-        $sidecar="$input.sha256"
+        if([IO.Path]::GetExtension($targetPath) -ne '.zip'){Fail 'input must be a directory or .zip'}
+        $sidecar="$targetPath.sha256"
         if(!(Test-Path -LiteralPath $sidecar -PathType Leaf)){Fail 'missing SHA-256 sidecar'}
         $line=(Get-Content -Raw -LiteralPath $sidecar).Trim()
         if($line -notmatch '^(?<hash>[0-9a-fA-F]{64})\s+(?<name>\S+)$'){Fail 'invalid SHA-256 sidecar'}
-        if($Matches.name -ne [IO.Path]::GetFileName($input)){Fail "SHA-256 sidecar names '$($Matches.name)' instead of '$([IO.Path]::GetFileName($input))'"}
-        $actual=(Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash
+        if($Matches.name -ne [IO.Path]::GetFileName($targetPath)){Fail "SHA-256 sidecar names '$($Matches.name)' instead of '$([IO.Path]::GetFileName($targetPath))'"}
+        $actual=(Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash
         if($actual -ine $Matches.hash){Fail "archive SHA-256 mismatch. actual=$actual declared=$($Matches.hash)"}
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $archive=[IO.Compression.ZipFile]::OpenRead($input)
+        $archive=[IO.Compression.ZipFile]::OpenRead($targetPath)
         try{
             $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach($entry in $archive.Entries){if(!$seen.Add((Normalize-Entry $entry.FullName))){Fail "duplicate archive entry: $($entry.FullName)"}}
         }finally{$archive.Dispose()}
         $temp=Join-Path ([IO.Path]::GetTempPath()) ('Skybreak-QA-'+[Guid]::NewGuid().ToString('N'))
         [IO.Directory]::CreateDirectory($temp) | Out-Null
-        Expand-Archive -LiteralPath $input -DestinationPath $temp -Force
-        $result=Test-ReleaseDirectory $temp $input
-        $result.archiveSha256=(Get-FileHash -LiteralPath $input -Algorithm SHA256).Hash.ToLowerInvariant()
+        Expand-Archive -LiteralPath $targetPath -DestinationPath $temp -Force
+        $result=Test-ReleaseDirectory $temp $targetPath
+        $result.archiveSha256=(Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $json=$result | ConvertTo-Json -Depth 6
     if($JsonOutput){$json | Set-Content -LiteralPath $JsonOutput -Encoding utf8}

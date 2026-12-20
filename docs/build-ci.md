@@ -42,10 +42,11 @@ pwsh -File ./Tools/BuildWindows.ps1 -UnityEditor 'C:/Program Files/Unity/Hub/Edi
 
 ## 包和哈希
 
-`Tools/Package.ps1` 在复制前重新执行仓库静态检查，确认 player 的关键文件存在，复制试玩说明和 DX11 启动入口，并拒绝把源码、Unity 工程文件、调试符号或编辑器目录带进包。它生成以下两个哈希清单。
+`Tools/Package.ps1` 在复制前重新执行仓库静态检查，确认 player 的关键文件存在（含 `Unity.Scripting.dll` 与 `RuntimeInitializeOnLoads.json`），复制试玩说明、DX11 启动入口、`VerifyRelease.ps1` 和 `InstallRelease.ps1`，并拒绝把源码、Unity 工程文件、调试符号或编辑器目录带进包。压缩时先写入 `.zip.part` 再原子移动为正式 `.zip`，失败时自动清理临时产物。它同时生成以下校验清单：
 
+- `Skybreak-v<版本>-Windows-x64/release-manifest.json` 随包内嵌，记录包内文件大小与 SHA-256，供 `VerifyRelease.ps1` 独立核验。
+- `Skybreak-v<版本>-Windows-x64.SHA256SUMS` 记录 ZIP 解压目录中每个文件（含 `release-manifest.json` 与附带脚本）的 SHA-256。
 - `Skybreak-v<版本>-Windows-x64.zip.sha256` 记录 ZIP 本身的 SHA-256。
-- `Skybreak-v<版本>-Windows-x64.SHA256SUMS` 记录 ZIP 解压目录中每个文件的 SHA-256。
 
 ```powershell
 pwsh -File ./Tools/Package.ps1 -Source './Builds/Windows' -Output './Artifacts'
