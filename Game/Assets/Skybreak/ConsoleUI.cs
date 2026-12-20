@@ -117,6 +117,33 @@ namespace Skybreak
             float t=Mathf.InverseLerp(min,max,value);
             Box(x,y+47,w,4,A(Paper,.25f));Box(x,y+47,w*t,4,Acid);Box(x+t*w-4,y+39,8,20,Paper);
         }
+        void FirstRunIntro()
+        {
+            Box(0,0,W,H,A(Ink,.72f));
+            float w=760,h=520,left=(W-w)*.5f,top=(H-h)*.5f;
+            Box(left,top,w,h,A(Ink,.97f));Box(left,top,w,5,Acid);
+            Txt("第一次起飞",left+42,top+27,w-84,58,42,Paper,0,1);
+            Txt("先看半分钟，进局就知道该做什么",left+44,top+86,w-88,30,18,Muted);
+            float cell=(w-84-24)/3;
+            string[] heads={"1  移动与瞄准","2  开火与换枪","3  赢下这一局"};
+            string[][] lines={
+                new[]{"W A S D  移动","鼠标  转向","左 Shift  冲刺 · 空格  跳跃"},
+                new[]{"左键  开火 · 右键  瞄准","R  换弹","1–4 / 滚轮  切换武器"},
+                new[]{"先拿 12 次击杀","时间结束时，击杀领先","Tab  战绩  ·  Esc  菜单"}
+            };
+            for(int i=0;i<3;i++){
+                float x=left+42+(cell+12)*i;
+                Box(x,top+145,cell,151,A(Paper,.075f));
+                Txt(heads[i],x+16,top+158,cell-32,28,18,Acid,0,1);
+                for(int n=0;n<3;n++)Txt(lines[i][n],x+16,top+199+n*26,cell-32,23,15,Paper);
+            }
+            Txt("阵亡后约 2.5 秒重生，出生保护会在开火时解除。",left+42,top+326,w-84,26,16,Ice,0,1);
+            Txt("完整按键和联机说明可在大厅随时打开“操作指南”。",left+42,top+359,w-84,24,15,Muted);
+            float by=top+h-86;
+            if(Button("开始练习","默认 3 个机器人",left+42,by,300,58,true)){CompleteFirstRun(true);return;}
+            if(Button("完整操作指南","查看全部按键",left+366,by,300,58)){CompleteFirstRun(false);panel=Panel.Controls;return;}
+            Txt("Enter 开始练习    /    Esc 跳过引导",left+42,top+h-25,w-84,20,14,Muted);
+        }
         static readonly string[] Pages={"操作","画面","舒适"};
         void Options(float x,float y,float w)
         {
@@ -171,6 +198,7 @@ namespace Skybreak
         static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
         void Menu(bool overlay)
         {
+            if(firstRunIntro&&!testing){FirstRunIntro();return;}
             float left=Mathf.Max(58,W*.067f), y=H*.5f-308;
             float w=414;
             Box(0,0,W,H,Color.white,fade);
@@ -181,7 +209,7 @@ namespace Skybreak
             if(!overlay){
                 Box(W-256,top-3,181,41,A(Ink,.76f));
                 Box(W-238,top+13,8,8,Acid);
-                Txt("FREE FOR ALL",W-222,top-3,139,41,14,Paper,1,1);
+                Txt("自由混战",W-222,top-3,139,41,14,Paper,1,1);
             }
             if(panel==Panel.Main&&!overlay){
                 Txt("SKYBREAK",left-8,y+3,744,134,98,Paper,0,3);
@@ -189,20 +217,20 @@ namespace Skybreak
                 Txt("断   空",left+74,y+117,180,48,26,Paper,0,1);
                 Txt(Maps[stage]+"     /     自由混战",left+192,y+122,337,42,16,Muted);
                 float m=y+201;
-                if(Button("快速开战","VS  AI",left,m,w,70,true)){Begin(false);return;}
-                if(Button("切换地图",Sectors[choice]+"    /    M",left,m+80,w,57))panel=Panel.Maps;
-                if(Button("创建房间","HOST",left,m+144,w,54))panel=Panel.Room;
-                if(Button("加入房间","JOIN",left,m+205,w,54))panel=Panel.Join;
-                if(Button("操作指南","KEYS",left,m+266,w,50))panel=Panel.Controls;
-                if(Button("游戏设置","SETTINGS",left,m+323,w,50))panel=Panel.Settings;
-                if(Button("退出游戏","EXIT",left,m+380,w,50)){Save();Application.Quit();}
+                if(Button("快速开战","默认 3 个机器人",left,m,w,70,true)){Begin(false);return;}
+                if(Button("切换地图","左右预览  ·  M",left,m+80,w,57))panel=Panel.Maps;
+                if(Button("创建房间","局域网房主",left,m+144,w,54))panel=Panel.Room;
+                if(Button("加入房间","输入房主地址",left,m+205,w,54))panel=Panel.Join;
+                if(Button("操作指南","键鼠与胜负",left,m+266,w,50))panel=Panel.Controls;
+                if(Button("游戏设置","画面与舒适",left,m+323,w,50))panel=Panel.Settings;
+                if(Button("退出游戏","返回桌面",left,m+380,w,50)){Save();Application.Quit();}
             }else if(panel==Panel.Main){
                 Txt("暂停菜单",left,y+31,w,86,52,Paper,0,1);
                 Txt(hosting||client?"联机对局仍在进行":"已暂停单人对局",left,y+129,w,36,19,Muted);
                 if(Button("继续战斗","ESC",left,y+215,w,72,true))Pause(false);
-                if(Button("游戏设置","SETTINGS",left,y+302,w,60))panel=Panel.Settings;
-                if(Button("操作指南","KEYS",left,y+373,w,60))panel=Panel.Controls;
-                if(Button(hosting?"关闭房间":"返回大厅","LEAVE",left,y+473,w,60))Home();
+                if(Button("游戏设置","画面与舒适",left,y+302,w,60))panel=Panel.Settings;
+                if(Button("操作指南","键鼠与胜负",left,y+373,w,60))panel=Panel.Controls;
+                if(Button(hosting?"关闭房间":"返回大厅",hosting?"结束联机":"离开本局",left,y+473,w,60))Home();
             }else {
                 string title=panel==Panel.Maps?"选择地图":panel==Panel.Room?"创建房间":panel==Panel.Join?"加入房间":panel==Panel.Controls?"操作指南":"游戏设置";
                 Txt(title,left,y+5,w+100,82,48,Paper,0,1);Box(left,y+99,52,4,Acid);y+=133;
@@ -214,21 +242,21 @@ namespace Skybreak
                     if(Button("快速开战","ENTER",left,y+354,w,66,true)){Begin(false);return;}
                 }
                 if(panel==Panel.Room){
-                    playerName=Entry("你的代号",playerName,12,left,y,w);
+                    playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,y,w);
                     Stepper("机器人",botCount+" 人",ref botCount,0,7,left,y+111,w);
                     Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,left,y+174,w);
                     int previous=choice;
                     Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,y+237,w);
                     if(previous!=choice)Save();
-                    Txt("房主 IP    "+localAddress,left,y+297,w+300,35,17,Ice,0,1);
-                    if(Button("开启对局","TCP   27941",left,y+348,w,70,true)) {Begin(true);return;}
+                    Txt("房主 IPv4    "+localAddress,left,y+297,w+300,35,17,Ice,0,1);
+                    if(Button("开启对局","TCP 27941  ·  告诉队友上方地址",left,y+348,w,70,true)) {Begin(true);return;}
                 }
                 if(panel==Panel.Join){
-                    playerName=Entry("你的代号",playerName,12,left,y,w);
+                    playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,y,w);
                     address=Entry("房主的 IPv4 地址",address,15,left,y+115,w);
-                    Txt("连接到同一局域网，输入房主显示的地址。",left,y+232,w+120,34,17,Muted);
-                    Txt("房间可容纳 8 人，满员时优先替换机器人。",left,y+269,w+120,34,17,Muted);
-                    if(Button("连接房间","CONNECT",left,y+348,w,70,true)){Join();return;}
+                    Txt("请和房主使用同一版本，并连接同一局域网。",left,y+232,w+120,34,17,Muted);
+                    Txt("输入房主显示的 IPv4 地址，例如 192.168.1.20。",left,y+269,w+180,34,17,Muted);
+                    if(Button("连接房间","TCP 27941  ·  连接房主",left,y+348,w,70,true)){Join();return;}
                 }
                 if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
@@ -239,10 +267,11 @@ namespace Skybreak
                         Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));
                     }
                 }
-                if(Button("返回","BACK",left,y+433,w,56)){Save();panel=Panel.Main;}
+                if(Button("返回","ESC",left,y+433,w,56)){Save();panel=Panel.Main;}
             }
             if(!string.IsNullOrEmpty(notice)){
-                Box(left-4,H-110,545,44,A(Ink,.94f));Txt(notice,left+10,H-110,540,44,17,Rust,0,1);
+                float noticeWidth=Mathf.Min(720,W-left-24);
+                Box(left-4,H-110,noticeWidth+12,44,A(Ink,.94f));Txt(notice,left+10,H-110,noticeWidth,44,17,Rust,0,1);
             }
             Txt("SKYBREAK     /     "+Application.version,left,H-61,330,32,14,A(Paper,.7f),0,1);
             if(!overlay){
@@ -264,8 +293,9 @@ namespace Skybreak
             GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
             if(phase==Phase.Home || pause)Menu(pause);
             else if(phase==Phase.Connect){
-                Box(0,0,W,H,A(Ink,.78f));Txt("正在连接  "+address,0,H*.5f-98,W,64,32,Paper,1,1);
-                if(Button("取消","ESC",W*.5f-143,H*.5f+20,286,62,true))Home();
+                Box(0,0,W,H,A(Ink,.78f));Txt("正在连接  "+address,0,H*.5f-110,W,64,32,Paper,1,1);
+                Txt("请确认房主已开启对局，超过 10 秒会自动返回大厅。",0,H*.5f-48,W,30,17,Muted,1);
+                if(Button("取消连接","ESC",W*.5f-143,H*.5f+20,286,62,true))Home();
             }
             GUI.matrix=old;
         }

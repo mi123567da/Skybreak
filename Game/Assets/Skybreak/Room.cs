@@ -55,17 +55,17 @@ namespace Skybreak
         bool OpenHost()
         {
             try{wire=new LanWire();wire.Host();return true;}
-            catch(Exception ex) {Debug.LogWarning(ex.Message); Home("建房失败，请检查端口 27941 是否被占用");panel=Panel.Room;return false;}
+            catch(Exception ex) {Debug.LogWarning(ex.Message); Home("建房失败：端口 27941 可能被占用，请关闭其他实例后重试");panel=Panel.Room;return false;}
         }
         void Join()
         {
             address=address.Trim();
             if(!IPAddress.TryParse(address,out var ip)||ip.AddressFamily!=AddressFamily.InterNetwork||ip.ToString()!=address){
-                notice="请输入完整的 IPv4 地址";return;
+                notice="地址格式不对：请输入 IPv4，例如 192.168.1.20";return;
             }
             Home();Save();client=true;phase=Phase.Connect;lastNet=Time.unscaledTime;
             try{wire=new LanWire();wire.Join(address);}
-            catch(Exception){Home("连接失败，请检查地址");panel=Panel.Join;}
+            catch(Exception){Home("连接失败：确认房主已开局，并使用同一版本");panel=Panel.Join;}
         }
         static byte[] Packet(Msg m,Action<BinaryWriter> body)
         {
@@ -154,7 +154,7 @@ namespace Skybreak
             for(int n=0;wire!=null && n<200 && wire.Poll(out int peer,out byte[] bytes);n++){
                 if(client)lastNet=Time.unscaledTime;
                 if(bytes==null){
-                    if(client){ Home("连接已断开，房间可能已关闭");return;}
+                    if(client){ Home("连接已断开：请确认房主仍在运行");return;}
                     blocked.Remove(peer);Debug.Log("[Skybreak] Leave peer="+peer);Remove(ByPeer(peer));continue;
                 }
                 if(blocked.Contains(peer))continue;
@@ -167,7 +167,7 @@ namespace Skybreak
                     var msg=(Msg)r.ReadByte();
                     if(client)ReadHost(msg,r);else ReadClient(peer,msg,r);
                 } catch(Exception e) when (e is InvalidDataException || e is IOException || e is ArgumentException || e is FormatException || e is OverflowException){
-                    if(client){Home("房间数据不兼容，请使用相同版本");return;}
+                    if(client){Home("版本不一致：房主和客户端必须使用同一版本");return;}
                     blocked.Add(peer); Remove(ByPeer(peer)); wire.Drop(peer);
                 }
             }
@@ -180,7 +180,7 @@ namespace Skybreak
                     bots++;
                 }
             }
-            if(client && Time.unscaledTime-lastNet>10)Home("连接超时，请确认房主 IP 和网络");
+            if(client && Time.unscaledTime-lastNet>10)Home("连接超时：检查房主 IPv4 和局域网后重试");
         }
         void ReadClient(int peer,Msg msg,BinaryReader r)
         {

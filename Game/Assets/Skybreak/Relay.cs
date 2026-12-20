@@ -74,7 +74,7 @@ namespace Skybreak
         Pilot me;
         Phase phase;
         Panel panel;
-        bool pause, hosting, client;
+        bool pause, hosting, client, firstRunIntro;
         bool playing => phase==Phase.Match || phase==Phase.Podium;
         int botCount=3, practiceBots=3, goal=12, difficulty=1, matchDifficulty, round, nextId, selected;
         float remaining, ad, swapDelay, lastNet, packetTimer, mouseGuard;
@@ -119,6 +119,7 @@ namespace Skybreak
             view.cullingMask=~(1<<8);
             var worldData=view.GetUniversalAdditionalCameraData();
             worldData.renderPostProcessing=false;
+            firstRunIntro=PlayerPrefs.GetInt("introSeen",0)==0;
             choice=Mathf.Clamp(PlayerPrefs.GetInt("stage",0),0,StageCount-1);
             if(Option("-skyProbe")!="" || Option("-skyTrack")!=""){
                 if(!int.TryParse(Option("-stage"),out choice))choice=0;
@@ -202,6 +203,12 @@ namespace Skybreak
             PlayerPrefs.SetFloat("fov",baseFov);
             SaveVideo();
             PlayerPrefs.Save();
+        }
+        void CompleteFirstRun(bool begin)
+        {
+            firstRunIntro=false;
+            if(!testing){PlayerPrefs.SetInt("introSeen",1);PlayerPrefs.Save();}
+            if(begin)Begin(false);
         }
         void Home(string reason="")
         {
@@ -348,7 +355,11 @@ namespace Skybreak
         {
             if(actions==null)return;
             UpdateVideo();
-            if(phase==Phase.Home && !pause)MapShortcut();
+            if(phase==Phase.Home && !pause && (!firstRunIntro || testing))MapShortcut();
+            if(phase==Phase.Home && panel==Panel.Main && firstRunIntro && !testing){
+                if(escape.WasPressedThisFrame()){CompleteFirstRun(false);return;}
+                if(enter.WasPressedThisFrame()){CompleteFirstRun(true);return;}
+            }
             if(escape.WasPressedThisFrame()){
                 if(phase==Phase.Match && panel==Panel.Main) Pause(!pause);
                 else if(panel!=Panel.Main){if(panel==Panel.Settings)Save();panel=Panel.Main;}
