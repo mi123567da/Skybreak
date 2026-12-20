@@ -118,6 +118,7 @@ namespace Skybreak
         {
             float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.85f:1.55f;
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
+            feel.PunchWeapon(p.gun,ad);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
         // Carry only the portion of this frame past an active deadline.
