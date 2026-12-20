@@ -47,7 +47,7 @@ namespace Skybreak
         public void Init()
         {
             if (mesh || !isActiveAndEnabled) return;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            var shader = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit", "impact FX");
             if (!shader)
             {
                 Debug.LogError("Skybreak ImpactFX requires URP/Unlit.", this);
@@ -388,18 +388,25 @@ namespace Skybreak
                 }
                 if (normal.sqrMagnitude < .000001f) return;
                 Vector3 n = normal.normalized;
-                float merge = armor ? .235f : .053f;
-                for (int i = hits.count - 1; i >= 0; --i)
+                // Unsupported hard surfaces still need sparks, but they cannot
+                // draw a stable mark. Do not retain an invisible Contact or let
+                // it suppress a later visible hit on the same frame.
+                bool keepContact = armor || stamp;
+                if (keepContact)
                 {
-                    ref Contact old = ref hits.items[i];
-                    if (old.armor != armor || now - old.born >= old.life) continue;
-                    Vector3 gap = end - old.p;
-                    if (gap.sqrMagnitude >= merge * merge || Vector3.Dot(old.normal, n) < (armor ? .88f : .999f) ||
-                        Mathf.Abs(Vector3.Dot(gap, n)) > (armor ? .14f : .002f)) continue;
-                    if (now - old.born < .028f) return;
-                    // Refresh the exact surface point, never average positions across a seam.
-                    hits.Remove(i);
-                    break;
+                    float merge = armor ? .235f : .053f;
+                    for (int i = hits.count - 1; i >= 0; --i)
+                    {
+                        ref Contact old = ref hits.items[i];
+                        if (old.armor != armor || now - old.born >= old.life) continue;
+                        Vector3 gap = end - old.p;
+                        if (gap.sqrMagnitude >= merge * merge || Vector3.Dot(old.normal, n) < (armor ? .88f : .999f) ||
+                            Mathf.Abs(Vector3.Dot(gap, n)) > (armor ? .14f : .002f)) continue;
+                        if (now - old.born < .028f) return;
+                        // Refresh the exact surface point, never average positions across a seam.
+                        hits.Remove(i);
+                        break;
+                    }
                 }
 
                 Vector3 x = Vector3.Cross(Mathf.Abs(n.y) < .95f ? Vector3.up : Vector3.forward, n).normalized;
@@ -407,13 +414,16 @@ namespace Skybreak
                 Vector3 tangent = dir - Vector3.Dot(dir, n) * n;
                 x = tangent.sqrMagnitude > .015f ? tangent.normalized : Radial(x, y, Range(0, Tau));
                 y = Vector3.Cross(n, x);
-                hits.Add(new Contact
+                if (keepContact)
                 {
-                    p = end, normal = n, x = x, y = y, born = now, armor = armor, light = pellet || compact,
-                    life = armor ? (compact ? .108f : .155f) :
-                        !stamp ? .03f : compact ? Range(.63f, .88f) : Range(1.12f, 1.63f),
-                    radius = !stamp ? 0 : pellet ? .013f : compact ? .014f : precision ? .021f : Range(.016f, .021f)
-                });
+                    hits.Add(new Contact
+                    {
+                        p = end, normal = n, x = x, y = y, born = now, armor = armor, light = pellet || compact,
+                        life = armor ? (compact ? .108f : .155f) :
+                            !stamp ? .03f : compact ? Range(.63f, .88f) : Range(1.12f, 1.63f),
+                        radius = !stamp ? 0 : pellet ? .013f : compact ? .014f : precision ? .021f : Range(.016f, .021f)
+                    });
+                }
 
                 int sparks = pellet || compact ? 2 : (armor ? 5 : 4);
                 int chips = pellet || compact ? 1 : (armor ? 3 : 2);

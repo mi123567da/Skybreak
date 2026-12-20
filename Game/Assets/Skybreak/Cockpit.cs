@@ -11,7 +11,9 @@ namespace Skybreak
         const int GlyphSize=50;
         const string GlyphSet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /-_.:,!?%+()[]›·×"
             +"房主联机单人练习战绩菜单目标击杀爆头被倒重新部署生命值生保护自动步枪霰弹冲锋精确半换中开火即解除自由混切狙手发装填"
-            +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者秒后开始下一排名玩家阵亡你返回大厅松继续";
+            +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者本无第秒后开始下一局排名玩家阵亡你返回大厅松继续"
+            +"默认涂炉警戒盐线陶瓷夜幕守卫武器辅助准星色觉"
+            +"双三四宰场连免疫";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
         readonly List<Color32> panelTints=new List<Color32>(2048);
@@ -40,7 +42,7 @@ namespace Skybreak
             hud=item.GetComponent<CanvasRenderer>();
             cockpit=new Mesh{name="Visor / one pass"};
             cockpit.MarkDynamic();
-            hudMat=new Material(Resources.Load<Shader>("Cockpit"));
+            hudMat=new Material(RuntimeAssetCache.Required<Shader>("Cockpit", "cockpit HUD"));
             atlasFont=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Arial"},GlyphSize);
             Font.textureRebuilt+=OnAtlasChanged;
             BuildAlphabet();

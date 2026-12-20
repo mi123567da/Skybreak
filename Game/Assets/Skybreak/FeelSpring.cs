@@ -1,0 +1,269 @@
+using System;
+
+namespace Skybreak
+{
+    // 跳跃缓冲（110ms）与土狼时间（100ms）轻量状态机，纯值类型无 GC 分配，客户端与主机保持一致。
+    public struct JumpAssist
+    {
+        public const float BufferWindow = 0.11f;
+        public const float CoyoteWindow = 0.10f;
+
+        float bufferTimer;
+        float coyoteTimer;
+
+        public float BufferTimer => bufferTimer;
+        public float CoyoteTimer => coyoteTimer;
+
+        public void Reset()
+        {
+            bufferTimer = 0f;
+            coyoteTimer = 0f;
+        }
+
+        // 每帧在垂直运动前调用；触发起跳时立刻清零两个计时器，彻底杜绝二段跳。
+        public bool Step(bool grounded, bool jumpPressed, float dt)
+        {
+            float step = FeelSpring.SafeDt(dt);
+
+            if (jumpPressed)
+                bufferTimer = BufferWindow;
+            else if (bufferTimer > 0f)
+                bufferTimer = Math.Max(0f, bufferTimer - step);
+
+            if (grounded)
+                coyoteTimer = CoyoteWindow;
+            else if (coyoteTimer > 0f)
+                coyoteTimer = Math.Max(0f, coyoteTimer - step);
+
+            if (bufferTimer > 0f && coyoteTimer > 0f)
+            {
+                bufferTimer = 0f;
+                coyoteTimer = 0f;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    // 按武器区分的视角冲击参数（角频率决定刚度 k = w^2 与临界阻尼 c = 2w）。
+    public readonly struct WeaponKickProfile
+    {
+        public readonly float PitchImpulse;   // 负值代表视角向上抬起 (deg/s)
+        public readonly float PitchFrequency; // 俯仰临界阻尼角频率 (rad/s)
+        public readonly float YawImpulse;     // 水平微侧偏幅值 (deg/s)
+        public readonly float YawFrequency;   // 偏航临界阻尼角频率 (rad/s)
+
+        public WeaponKickProfile(float pitchImpulse, float pitchFrequency, float yawImpulse, float yawFrequency)
+        {
+            PitchImpulse = pitchImpulse;
+            PitchFrequency = pitchFrequency;
+            YawImpulse = yawImpulse;
+            YawFrequency = yawFrequency;
+        }
+    }
+
+    // 1D 临界阻尼 Hookean 弹簧（x'' + 2w x' + w^2 x = 0）的解析步进求解器。
+    // 任意帧率下精确一致、无数值发散、无回弹过冲，绝不产生 NaN。
+    public struct CriticallyDampedSpring
+    {
+        public float Position;
+        public float Velocity;
+        public float Frequency;
+
+        public void Reset(float frequency = 20f)
+        {
+            Position = 0f;
+            Velocity = 0f;
+            Frequency = Math.Max(1f, FeelSpring.SafeFinite(frequency, 20f));
+        }
+
+        public void AddImpulse(float velocityDelta, float frequency, float maxVelocity = 400f)
+        {
+            if (!FeelSpring.Finite(velocityDelta)) return;
+            float fallback = Frequency > 0f ? Frequency : 20f;
+            Frequency = Math.Max(1f, FeelSpring.SafeFinite(frequency, fallback));
+            float limit = Math.Max(1f, FeelSpring.SafeFinite(maxVelocity, 400f));
+            Velocity = FeelSpring.Clamp(FeelSpring.SafeFinite(Velocity, 0f) + velocityDelta, -limit, limit);
+        }
+
+        public void Step(float dt, float minPos, float maxPos)
+        {
+            float step = FeelSpring.SafeDt(dt);
+            if (step <= 0f) return;
+
+            float w = Math.Max(1f, FeelSpring.SafeFinite(Frequency, 20f));
+            double x0 = FeelSpring.SafeFinite(Position, 0f);
+            double v0 = FeelSpring.SafeFinite(Velocity, 0f);
+
+            if (Math.Abs(x0) < 1e-6 && Math.Abs(v0) < 1e-5)
+            {
+                Position = 0f;
+                Velocity = 0f;
+                return;
+            }
+
+            double decay = Math.Exp(-w * step);
+            double coeff = v0 + w * x0;
+            double x = decay * (x0 + coeff * step);
+            double v = decay * (v0 - w * coeff * step);
+
+            if (x < minPos)
+            {
+                x = minPos;
+                if (v < 0.0) v = 0.0;
+            }
+            else if (x > maxPos)
+            {
+                x = maxPos;
+                if (v > 0.0) v = 0.0;
+            }
+
+            if (Math.Abs(x) < 1e-5 && Math.Abs(v) < 1e-4)
+            {
+                Position = 0f;
+                Velocity = 0f;
+                return;
+            }
+
+            Position = (float)x;
+            Velocity = (float)v;
+        }
+    }
+
+    // 分离式 FPS 手感引擎：FOV 焦距比 ADS 灵敏度 + 临界阻尼视角冲击 + 高处落地微沉。
+    // 仅产出视觉呈现偏移量，绝不改写玩家逻辑视角（me.pitch / me.yaw），不影响射线命中判定。
+    public sealed class FeelSpring
+    {
+        public const float LandingSpeedThreshold = 5.5f;
+        public const float LandingMaxSpeed = 15.0f;
+        public const float LandingFrequency = 18.0f;
+        public const float LandingMaxDip = 0.16f;
+
+        const double HalfDegToRad = Math.PI / 360.0;
+
+        static readonly WeaponKickProfile[] Profiles =
+        {
+            new WeaponKickProfile(-62f, 24f, 16f, 26f),  // 0: AX-30 自动步枪（轻脆上跳）
+            new WeaponKickProfile(-138f, 15f, 34f, 17f), // 1: SG-7  霰弹枪（沉重爆发）
+            new WeaponKickProfile(-48f, 32f, 22f, 34f),  // 2: VX-45 冲锋枪（高频轻震）
+            new WeaponKickProfile(-117f, 20f, 12f, 24f)  // 3: MR-12 精确步枪（利落上抬）
+        };
+
+        // 确定性水平微侧偏方向序列，避免偏置单侧，且不消耗全局随机数。
+        static readonly float[] YawPattern = { 1f, -0.85f, -1f, 0.9f, 0.7f, -0.95f };
+
+        CriticallyDampedSpring pitch;
+        CriticallyDampedSpring yaw;
+        CriticallyDampedSpring height;
+        int shotSequence;
+
+        public FeelSpring()
+        {
+            Reset();
+        }
+
+        public float RawPitch => pitch.Position;
+        public float RawYaw => yaw.Position;
+        public float RawHeight => height.Position;
+
+        public void Reset()
+        {
+            pitch.Reset(22f);
+            yaw.Reset(24f);
+            height.Reset(LandingFrequency);
+            shotSequence = 0;
+        }
+
+        // 四把枪开镜缩放系数（与 Relay 呈现视野保持单一事实来源）。
+        public static float WeaponZoomFactor(int gun) => gun == 3 ? 1.36f : gun == 2 ? 0.78f : 1f;
+
+        // 计算当前开镜进度下的实时垂直 FOV。
+        public static float AdsFov(float baseFov, float zoomAmount, float ad, int gun)
+        {
+            float safeBase = Clamp(SafeFinite(baseFov, 68f), 20f, 120f);
+            float safeZoom = Math.Max(0f, SafeFinite(zoomAmount, 0f));
+            float fov = safeBase - safeZoom * Clamp01(ad) * WeaponZoomFactor(gun);
+            return Clamp(fov, 20f, 120f);
+        }
+
+        // 基于标准焦距正切比 tan(currentFov/2) / tan(baseFov/2) 与 adsMultiplier 平滑结合的开镜灵敏度缩放。
+        // 腰射 ad=0 时恒为 1.0f；开镜时跨不同倍率武器保持屏幕角位移肌肉记忆一致。
+        public static float AdsSensitivityScale(float baseFov, float currentFov, float adsMultiplier, float ad)
+        {
+            float t = Clamp01(ad);
+            if (t <= 0f) return 1f;
+            float safeBase = Clamp(SafeFinite(baseFov, 68f), 10f, 170f);
+            float safeCurrent = Clamp(SafeFinite(currentFov, safeBase), 10f, 170f);
+            float safeAds = Clamp(SafeFinite(adsMultiplier, 0.70f), 0.05f, 2f);
+            double denom = Math.Tan(safeBase * HalfDegToRad);
+            float focalRatio = denom > 1e-6 ? (float)(Math.Tan(safeCurrent * HalfDegToRad) / denom) : 1f;
+            return Lerp(1f, focalRatio * safeAds, t);
+        }
+
+        public static WeaponKickProfile GetWeaponProfile(int gun)
+        {
+            if (gun < 0 || gun >= Profiles.Length) return Profiles[0];
+            return Profiles[gun];
+        }
+
+        // 开火时施加按武器区分的瞬时视角上跳与微侧偏冲量。
+        public void PunchWeapon(int gun, float ad = 0f)
+        {
+            WeaponKickProfile profile = GetWeaponProfile(gun);
+            float adsScale = Lerp(1f, 0.75f, Clamp01(ad));
+            float side = YawPattern[shotSequence++ % YawPattern.Length];
+            pitch.AddImpulse(profile.PitchImpulse * adsScale, profile.PitchFrequency, 320f);
+            yaw.AddImpulse(profile.YawImpulse * side * adsScale, profile.YawFrequency, 140f);
+        }
+
+        // 高台落地（向下撞击速度超过阈值）时施加柔和的着陆微沉冲量。
+        public bool AddLanding(float downwardSpeed)
+        {
+            if (!Finite(downwardSpeed) || downwardSpeed <= LandingSpeedThreshold)
+                return false;
+            float strength = Clamp01((downwardSpeed - LandingSpeedThreshold) / (LandingMaxSpeed - LandingSpeedThreshold));
+            float impulse = -(strength * LandingMaxDip * LandingFrequency * (float)Math.E);
+            height.AddImpulse(impulse, LandingFrequency, 14f);
+            return true;
+        }
+
+        public void Step(float dt)
+        {
+            pitch.Step(dt, -6.5f, 2.5f);
+            yaw.Step(dt, -2.5f, 2.5f);
+            height.Step(dt, -0.22f, 0.06f);
+        }
+
+        // 乘以现有舒适度/枪身晃动系数；当玩家选择“极简动态”（motionScale=0）时彻底归零。
+        public float PitchOffset(float motionScale)
+        {
+            float scale = Clamp01(motionScale);
+            return scale <= 0f ? 0f : pitch.Position * scale;
+        }
+
+        public float YawOffset(float motionScale)
+        {
+            float scale = Clamp01(motionScale);
+            return scale <= 0f ? 0f : yaw.Position * scale;
+        }
+
+        public float HeightOffset(float motionScale)
+        {
+            float scale = Clamp01(motionScale);
+            return scale <= 0f ? 0f : height.Position * scale;
+        }
+
+        internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+        internal static float SafeFinite(float value, float fallback) => Finite(value) ? value : fallback;
+
+        internal static float SafeDt(float dt) => (!Finite(dt) || dt <= 0f) ? 0f : Math.Min(dt, 0.25f);
+
+        internal static float Clamp(float value, float min, float max) =>
+            value < min ? min : (value > max ? max : value);
+
+        internal static float Clamp01(float value) => !Finite(value) ? 0f : Clamp(value, 0f, 1f);
+
+        internal static float Lerp(float a, float b, float t) => a + (b - a) * Clamp01(t);
+    }
+}

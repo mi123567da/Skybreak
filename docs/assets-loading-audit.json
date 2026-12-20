@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-12-20T05:50:19.8904673Z",
+  "project": "E:\\Agent output\\Projects\\Skybreak-v030-int",
+  "reference": "HEAD",
+  "baseline": {
+    "sourceFiles": 38,
+    "directResourceLoadCallsites": 0,
+    "directShaderFindCallsites": 1,
+    "asyncPreloadCallsites": 2,
+    "runtimeStageOwnershipReferences": 5
+  },
+  "current": {
+    "sourceFiles": 38,
+    "directResourceLoadCallsites": 0,
+    "directShaderFindCallsites": 1,
+    "asyncPreloadCallsites": 3,
+    "runtimeStageOwnershipReferences": 5
+  },
+  "requiredResourceCount": 14,
+  "missingRequiredResources": [],
+  "generatedStagePrefabCount": 0,
+  "buildUsesLz4": true,
+  "verdict": "PASS"
+}

@@ -50,7 +50,7 @@ namespace Skybreak
             m.rifle30=rifle[29];m.rifle31=rifle[30];
             m.shotgun8=Times(hz,1,8)[7];m.manual=Times(hz,0,1,true)[0];m.swap=Times(hz,1,1,false,true)[0];
             Time.unscaledTime=1;h=Host();var c=Attach(h);
-            h.packetTimer=.04f;h.wire.sent.Clear();c.wire.sent.Clear();
+            h.packetTimer=MatchSnapshotPeriod;h.wire.sent.Clear();c.wire.sent.Clear();
             for(int i=0;i<hz*2;i++){
                 Time.unscaledTime=1+i/(float)hz;Time.deltaTime=dt;
                 c.Submit(default);h.Update();
@@ -106,6 +106,44 @@ namespace Skybreak
             Console.WriteLine($"LAN {hostHz}/{clientHz} Hz peakSteadyCorrection {maxSteady:F5} reverse {maxReverse:F5} endError {homeError:F5}");
             Check(c.client && homeError<.041f && maxReverse==0 && maxSteady<.081f,"delayed sprint or stop failed");
         }
+        static void DelayedSprintStop(int hostHz,int clientHz,int delayTicks)
+        {
+            Time.unscaledTime=1;
+            var h=Host();var c=Attach(h);var peer=h.ByPeer(1);
+            peer.Place(Vector3.zero);c.me.Place(Vector3.zero);
+            peer.grounded=c.me.grounded=true;
+            var up=new Queue<(int tick,byte[] data)>();
+            var down=new Queue<(int tick,byte[] data)>();
+            const int ticks=720;
+            float maxReverse=0,maxSteady=0,prev=0;
+            // 1.5 s steady sprint followed by 1.5 s abrupt brake to full stop.
+            for(int t=0;t<3*ticks;t++){
+                Time.unscaledTime=1+t/(float)ticks;
+                if(t%(ticks/hostHz)==0){
+                    while(up.Count>0 && up.Peek().tick<=t)h.wire.incoming.Enqueue((1,up.Dequeue().data));
+                    Time.deltaTime=1f/hostHz;h.Update();
+                    foreach(var f in h.wire.sent)down.Enqueue((t+delayTicks,f.data));
+                    h.wire.sent.Clear();
+                }
+                if(t%(ticks/clientHz)==0){
+                    while(down.Count>0 && down.Peek().tick<=t)c.wire.incoming.Enqueue((0,down.Dequeue().data));
+                    Time.deltaTime=1f/clientHz;c.NetworkTick();
+                    var input=t<3*ticks/2 ? new Intent{axis=new Vector2(0,1),sprint=true} : default;
+                    c.Move(c.me,input,Time.deltaTime);c.Submit(input);
+                    foreach(var f in c.wire.sent)up.Enqueue((t+delayTicks,f.data));
+                    c.wire.sent.Clear();
+                    if(t>ticks/2 && t<3*ticks/2){
+                        maxSteady=Math.Max(maxSteady,c.me.correction.magnitude);
+                        maxReverse=Math.Max(maxReverse,prev-c.me.Pos.z);
+                    }
+                    prev=c.me.Pos.z;
+                }
+            }
+            float stopError=(c.me.Pos-peer.Pos).magnitude;
+            Console.WriteLine($"STOP {hostHz}/{clientHz} Hz delay={delayTicks*1000f/ticks:F2}ms peakSteady={maxSteady:F5} reverse={maxReverse:F5} stopError={stopError:F5}");
+            Check(c.client && maxSteady<.005f && maxReverse==0 && stopError<.020f,
+                $"sprint/stop gate failed: steady={maxSteady:F4} reverse={maxReverse:F4} stopError={stopError:F4}");
+        }
         static void RunTimingChecks()
         {
             var ms=Frequencies.Select(Sample).ToArray();
@@ -123,8 +161,8 @@ namespace Skybreak
             Case("weapon switch cooldown",()=>CheckShotTiming(ms,m=>m.swap,.28f));
             Case("60 Hz continuous input at all tested render rates",()=>
                 Check(ms.All(m=>Math.Abs(m.inputs-120)<=1),"unstable update count in two seconds"));
-            Case("25 Hz match snapshots at all tested render rates",()=>
-                Check(ms.All(m=>m.snapshots==50),"snapshot drift over two seconds"));
+            Case(MatchSnapshotHz+" Hz match snapshots at all tested render rates",()=>
+                Check(ms.All(m=>m.snapshots==MatchSnapshotHz*2),"snapshot drift over two seconds"));
             Case("first snapshot after restart within one network tick",()=>{
                 var h=Host();Attach(h);h.Finish();h.Restart();h.wire.sent.Clear();
                 for(int i=0;i<6;i++)Frame(h,1f/120);
@@ -234,6 +272,37 @@ namespace Skybreak
             Case("mixed 60/240 Hz delayed sprint and reversal",()=>DelayedSprint(60,240));
             Case("mixed 240/60 Hz delayed sprint and reversal",()=>DelayedSprint(240,60));
             Case("mixed 144/120 Hz delayed sprint and reversal",()=>DelayedSprint(144,120));
+            Case("delayed sprint and abrupt stop gate (60/60, 144/240, 240/60 Hz)",()=>{
+                DelayedSprintStop(60,60,10);
+                DelayedSprintStop(144,240,10);
+                DelayedSprintStop(240,60,10);
+            });
+            Case("prediction correction scales lead by authoritative snapshot span and honors stops",()=>{
+                var h=Host();var c=Attach(h);var p=c.me;var host=h.ByPeer(1);
+                p.move=Vector3.forward*8.5f;
+                // Seed a 40 ms steady lead behind local prediction at real non-dividing 144 Hz host intervals.
+                p.Place(Vector3.forward*20f);
+                host.Place(p.Pos-p.move*.04f);
+                h.SendSnapshot();ToClient(h,c);
+                foreach(float span in new[]{MatchSnapshotPeriod,4f/144f,5f/144f,1f/60f}){
+                    h.remaining-=span;
+                    p.body.position+=p.move*span;
+                    host.Place(host.Pos+p.move*span);
+                    h.SendSnapshot();ToClient(h,c);
+                    Check(p.correction.magnitude<.001f,$"steady sprint pulled back {p.correction.magnitude:F4} m on span {span*1000:F2} ms");
+                }
+                // Half-speed wall scrape trims allowed lead to 50% and pulls back the excess.
+                h.remaining-=MatchSnapshotPeriod;
+                p.body.position+=p.move*MatchSnapshotPeriod;
+                host.Place(host.Pos+p.move*(MatchSnapshotPeriod*.5f));
+                h.SendSnapshot();ToClient(h,c);
+                Check(p.correction.z<-.08f,$"partial wall obstruction not pulled back: {p.correction.z:F4} m");
+                // Full stop on host sets progress == 0 and pulls back immediately.
+                h.remaining-=MatchSnapshotPeriod;
+                p.body.position+=p.move*MatchSnapshotPeriod;
+                h.SendSnapshot();ToClient(h,c);
+                Check(p.correction.z<-.18f,$"stopped host did not override prediction: {p.correction.z:F4} m");
+            });
             Case("idle time never accelerates a new burst",()=>{
                 var h=Grounded();var p=h.me;var cmd=new Intent{attack=true};
                 h.Simulate(p,cmd,1f/60);for(int i=0;i<40;i++)h.Simulate(p,default,1f/60);

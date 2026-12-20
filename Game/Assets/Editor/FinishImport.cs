@@ -11,7 +11,8 @@ namespace Skybreak.Editor
             if (!assetPath.StartsWith("Assets/Skybreak/Resources/", System.StringComparison.Ordinal)) return;
             var name = System.IO.Path.GetFileNameWithoutExtension(assetPath);
             if (!name.StartsWith("HullFinish", System.StringComparison.Ordinal) &&
-                name != "GunFinish" && name != "SuitFinish" && name != "SuitHit" && name != "SuitGuard") return;
+                !name.StartsWith("GunFinish", System.StringComparison.Ordinal) &&
+                name != "SuitFinish" && name != "SuitHit" && name != "SuitGuard") return;
             var t = (TextureImporter)assetImporter;
             t.textureType = TextureImporterType.Default;
             t.alphaSource = TextureImporterAlphaSource.None;

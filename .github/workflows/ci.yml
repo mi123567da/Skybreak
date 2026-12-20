@@ -1,0 +1,39 @@
+name: Skybreak CI
+
+on:
+  push:
+    branches: [main, unreal]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skybreak-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-and-regression:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.x
+
+      - name: Repository static checks
+        shell: pwsh
+        run: ./Tools/CI.ps1 -Task Static
+
+      - name: Logic regression
+        shell: pwsh
+        run: ./Tools/CI.ps1 -Task Logic
+
+      - name: TCP wire regression
+        shell: pwsh
+        run: ./Tools/CI.ps1 -Task Wire

@@ -2,9 +2,9 @@
 
 [上一版 0.2.0 发布页](https://github.com/mi123567da/Skybreak/releases/tag/v0.2.0)　·　[键位和联机](Tools/Play.txt)　·　[0.2.0 实机测试](docs/performance.md)
 
-在五座空中设施里打自由混战。可以带七名机器人练习，也可以开一间八人局域网房间。本地 Windows x64 测试版为 **0.2.2**。将 **Skybreak-v0.2.2-Windows-x64.zip** 完整解压后双击 **Skybreak.exe**，在大厅左下角确认版本号。0.2.1 和 0.2.0 仍保留在本机交付目录。
+在五座空中设施里打自由混战。可以带七名机器人练习，也可以开一间八人局域网房间。本地 Windows x64 测试版为 **0.3.0**。将 **Skybreak-v0.3.0-Windows-x64.zip** 完整解压后双击 **Skybreak.exe**，在大厅左下角确认版本号。0.2.2、0.2.1 和 0.2.0 仍保留在本机交付目录。
 
-0.2.2 继续优化五张场地的机械结构、锁件、树根、炉体和天空光照，增加了可旋转的纯视觉机械部件。四个武器槽位、弹道和伤害数值保持不变。下方截图来自历史版本。
+0.3.0 整合了五图 LOD 代理、天光雾效与 VFX 性能优化、单次序列化 4 字节原地 patch 低延迟联机与 30Hz/60Hz 预测校正、开源 FPS 对标手感（跳跃缓冲/土狼时间/FOV 正切焦距开镜/Hookean 弹簧冲击与高台落地微沉）、4 槽受击方位与连杀/护盾分层确认、AI 卡墙脱困与残血掩体分流、中文化新手引导、键鼠/手柄重映射、色觉辅助与 4 套 2048 武器涂装热切换、以及主机战局 JSONL 回放与协议安全边界加固。四个武器槽位、核心弹道和伤害数值与协议 v1 保持兼容。下方截图来自历史版本。
 
 ![中继站实机菜单](docs/menu.png)
 
@@ -52,20 +52,41 @@
 
 玩家和机器人共用 8 个席位。房间满员时新玩家可以替换机器人，离开时按房主的设置补位。房主裁定移动、命中、伤害与得分。客户端预测本地移动。联机时菜单不暂停比赛。房主退出即关闭房间。适用于可信局域网，无账号验证、公网匹配或房主迁移。
 
+## 联机调试与战斗记录
+
+现有联机架构由房主裁定移动、命中、伤害与得分，完整输入重放会受到客户端预测和随机散布影响。本分支提供一个默认关闭的主机侧战斗记录，适合排查联机问题和复盘关键事件。它按逐行 JSON 保存回合、玩家进出、出生、射击、伤害、击杀结果和 25Hz 状态快照，记录写入时会立即刷新，异常退出前已经写入的行仍可检查。
+
+在 Windows x64 成品目录执行以下命令，记录会放进当前目录的 `Records` 文件夹。
+
+```powershell
+./Skybreak.exe -skyRecord yes
+```
+
+也可以指定文件名。已有文件不会被覆盖，会自动加上序号。
+
+```powershell
+./Skybreak.exe -skyRecord ./Records/duel.skylog
+pwsh -File ./Tools/Replay/Inspect-SkybreakRecord.ps1 -InputPath ./Builds/Windows/Records/duel.skylog
+```
+
+只有房主写入记录。客户端不改变协议，也不会生成空记录。离线检查器默认接受损坏的最后一行并报告 `partialFinalLine=True`，中间行损坏或时间倒退会失败。
+
 ## 开发与验证
 
 主分支使用 **Unity 6000.7.1f1** 和 URP 17.7.0。用 Unity Hub 打开 `Game`，加载 `Assets/Scenes/Relay09.unity`，按 Play。入口在 `Assets/Skybreak/Relay.cs`。关卡可以通过 **Skybreak → Bake All Stages** 更新。没有预制体的编辑器工作区可按需直接生成场地。
 
 **Skybreak → Build Windows** 会重建五个预制体，逐一回读网格、材质和出生点，之后生成 `Builds/Windows`。本版采用 Game/Assets/Skybreak/Resources 中的九张重绘图集。安装 Python、NumPy 和 Pillow 后运行 `python -B Tools/Baking/build.py`，可在 Local/ProceduralAtlases 单独生成旧版程序化参考图，保留现有重绘文件。加 --hulls-only 仅生成五套场景图，加 --mip5 另导出三种角色状态的五级纹理。预制体、缓存、测试日志和本机路径不进仓库。
 
-在仓库根目录执行以下命令。逻辑测试需要 .NET SDK 和已生成 Unity 引用的工程。联机测试会启动多个 Windows 游戏进程，请依次执行。
+在仓库根目录执行以下命令。推荐先运行统一本地 CI。逻辑测试不需要 Unity，带 `-UnityData` 时会额外编译真实 Unity API。联机测试会启动多个 Windows 游戏进程，请依次执行。
 
 ```powershell
+pwsh -File ./Tools/CI.ps1 -Task All
 pwsh -File ./Tests/Verify.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
 pwsh -File ./Tests/WireLoopback.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario duel -Stage 2 -Seconds 36
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario full -Stage 4 -Seconds 68
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario squad -Stage 1 -Seconds 49
+pwsh -File ./Tests/RecordSmoke.ps1
 pwsh -File ./Tools/Package.ps1 -Output "./Artifacts"
 ```
 

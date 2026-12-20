@@ -9,10 +9,11 @@ namespace Skybreak
         readonly List<Elim> feed=new List<Elim>(6);
         float predictedShot, aimBloom;
         int shotsSeen, ownShots, contacts, totalKills, lastDamage;
+        const float VxFalloffStart=10f, VxFalloffSpan=16f;
         sealed class Brain {
             public Pilot target;
             public Vector3 goal, error;
-            public float nextThink, react, roam, dodge, burst, rest, jumpAt, sign=1;
+            public float nextThink, react, roam, dodge, burst, rest, jumpAt, evadeUntil, sign=1;
             public bool sees;
         }
         bool Visible(Pilot a,Pilot b)
@@ -66,9 +67,11 @@ namespace Skybreak
                 if(p.gun==3){input.focus=true;input.attack&=!p.held && p.cool<=dt;}
                 float desired=p.gun==0?10:p.gun==3?16:p.gun==2?7:5;
                 Vector3 flank=Vector3.Cross(Vector3.up,delta.normalized)*brain.sign;
-                stride=distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,brain.goal)+flank*.28f :
-                    (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*.72f;
-                if(Physics.Raycast(p.Pos+Vector3.up*.7f,stride,.85f,1))brain.sign*=-1;
+                float evade=now<brain.evadeUntil?1.25f:.72f;
+                Vector3 moveGoal=BotTactics.ResolveGoal(p.id,p.Pos,brain.goal,enemy.Pos,p.hp,brain.sees,p.sinceHurt,now,desired,out bool retreat);
+                stride=retreat || distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,moveGoal)+flank*(retreat?.12f:now<brain.evadeUntil?.78f:.28f) :
+                    (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*evade;
+                stride=BotTactics.ClampStride(p.Pos,stride,flank,ref brain.sign);
             } else {
                 if(now>=brain.roam || (brain.goal-p.Pos).sqrMagnitude<2.5f){
                     var other=roster[rng.Next(roster.Count)];
@@ -90,6 +93,17 @@ namespace Skybreak
             return input;
         }
 
+        void AlertBot(Pilot bot,Pilot attacker,bool head)
+        {
+            if(client || !bot.bot || attacker==null || !attacker.Alive)return;
+            var brain=bot.brain??(bot.brain=new Brain());
+            float reaction=Mathf.Lerp(.24f,.10f,matchDifficulty*.5f)*(head?.8f:1);
+            brain.target=attacker;brain.sees=true;brain.goal=attacker.Pos;brain.error=Vector3.zero;
+            brain.react=Time.time+reaction;brain.nextThink=Time.time+.06f;
+            brain.burst=brain.rest=0;brain.sign=rng.Next(2)==0?1:-1;
+            brain.evadeUntil=Time.time+Mathf.Lerp(.28f,.46f,matchDifficulty*.5f);
+        }
+
         void PredictEffects(Pilot p,Intent i,float dt)
         {
             p.command=i;
@@ -102,8 +116,9 @@ namespace Skybreak
         }
         void Kick(Pilot p)
         {
-            float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.72f:1.55f;
+            float factor=p.gun==0?1:p.gun==1?2.15f:p.gun==2?.85f:1.55f;
             aimBloom=Mathf.Min(1,aimBloom+.42f*factor);
+            feel.PunchWeapon(p.gun,ad);
             gun.Fire();sound.Shot(p.Eye,p.gun,true);
         }
         // Carry only the portion of this frame past an active deadline.
@@ -138,6 +153,7 @@ namespace Skybreak
                 if(p.reload>0)return;
                 int load=Mathf.Min(Mag[w]-p.clip[w],p.stock[w]);
                 p.clip[w]+=load;p.stock[w]-=load;
+                if(p==me)sound.Cue("reload_done");
                 // A held trigger may fire on this very frame.
             }
             if(p.stock[w]==0&&p.clip[w]==0 && p.cool<=0) {
@@ -160,6 +176,20 @@ namespace Skybreak
             if(d<0 || b<0)return float.PositiveInfinity;
             return Mathf.Max(0,b-Mathf.Sqrt(d));
         }
+        bool HitPilotShield(Vector3 origin,Vector3 ray,float maxDist,Pilot shooter)
+        {
+            for(int k=0;k<roster.Count;k++){
+                var other=roster[k];
+                if(other==shooter||!other.Alive||other.shield<=0)continue;
+                Vector3 basePos=other.Pos;
+                float d=Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*1.62f,.235f),
+                        Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*1.17f,.385f),
+                        Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*.74f,.34f),
+                        Sphere(origin,ray,basePos+Vector3.up*.31f,.31f))));
+                if(d<maxDist)return true;
+            }
+            return false;
+        }
         readonly int[] hits=new int[Capacity];
         readonly bool[] heads=new bool[Capacity];
         void Shoot(Pilot p)
@@ -170,6 +200,7 @@ namespace Skybreak
             var aim=p.tap && p.press.gun==w ? p.press :
                 new Intent{yaw=p.yaw,pitch=p.pitch,focus=p.focus};
             int count=w==1?9:1;
+            bool shieldHit=false;
             System.Array.Clear(hits,0,Capacity);System.Array.Clear(heads,0,Capacity);
             for(int i=0;i<count;i++){
                 float spread=w==1?(aim.focus?3.65f:5.55f):
@@ -193,26 +224,31 @@ namespace Skybreak
                     if(Mathf.Min(h,body)>=distance)continue;
                     distance=Mathf.Min(h,body);index=k;head=h<=body;normal=-ray;
                 }
+                if(p==me && !client && !shieldHit && HitPilotShield(origin,ray,distance,p))shieldHit=true;
                 if(index>=0) {
                     int raw=w==0?(head?48:24):w==1?(head?25:17):
-                        w==2?(head?27:16):(head?108:56);
-                    if(w==2 && distance>14)raw=Mathf.RoundToInt(raw*Mathf.Lerp(1,.62f,(distance-14)/18));
+                        w==2?(head?25:15):(head?108:56);
+                    if(w==2 && distance>VxFalloffStart)
+                        raw=Mathf.RoundToInt(raw*Mathf.Lerp(1,.62f,(distance-VxFalloffStart)/VxFalloffSpan));
                     hits[index]+=Mathf.RoundToInt(raw*(p.bot?(.64f+.12f*matchDifficulty):1));
                     heads[index]|=head;
                 }
                 if(w==0 || i<4 || index>=0)EmitShot(p,origin+distance*ray,normal,index>=0,i==0);
             }
+            if(shieldHit)combatFeedback.RecordHit(HitKind.Shielded,0);
             for(int k=0;k<roster.Count && phase==Phase.Match;k++)if(hits[k]>0)Damage(p,roster[k],hits[k],heads[k]);
         }
         void Damage(Pilot a,Pilot b,int amount,bool head)
         {
             b.hp=Mathf.Max(0,b.hp-amount);b.sinceHurt=0;
+            if(b.Alive)AlertBot(b,a,head);
             if(!b.Alive) {
                 a.kills++;b.deaths++;a.streak++;b.streak=0;
                 b.motor.enabled=false;b.respawn=2.5f;b.reload=0;
                 a.stock[a.gun]=Mathf.Min(Mag[a.gun]*5,a.stock[a.gun]+Mag[a.gun]);
             }
             EmitHit(a,b,amount,head,!b.Alive);
+            if(hosting){RecordDamage(a,b,amount,head,!b.Alive);if(!b.Alive)RecordKill(a,b,head);}
             if(a.kills>=goal)Finish();
         }
         void ShowShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
@@ -221,6 +257,11 @@ namespace Skybreak
                 shotsSeen++;
                 if(p==me) { ownShots++; if(!client||predictedShot<-.05f)Kick(p); }
                 else {p.rig.Fire();sound.Shot(p.Eye,p.gun,false);}
+            }
+            if(client && p==me && !flesh){
+                var delta=end-p.Eye;float dist=delta.magnitude;
+                if(dist>.001f && HitPilotShield(p.Eye,delta*(1f/dist),dist,p))
+                    combatFeedback.RecordHit(HitKind.Shielded,0);
             }
             var muzzle=p==me?gun.Muzzle:p.rig.Muzzle;
             if((muzzle-p.Eye).sqrMagnitude>5)muzzle=p.Eye+p.Aim*.6f;
@@ -232,12 +273,15 @@ namespace Skybreak
             if(b==me){
                 var v=a.Pos-b.Pos;
                 hurtAngle=Mathf.DeltaAngle(me.yaw,Mathf.Atan2(v.x,v.z)*Mathf.Rad2Deg);
-                damageFx=.52f;sound.Cue(died?"down":"hurt");if(died)killer=a.name;
+                combatFeedback.RegisterDamageFrom(me.Pos.x,me.Pos.z,me.yaw,a.Pos.x,a.Pos.z,damage);
+                damageFx=.52f;sound.Cue(died?"down":"hurt");
+                if(died){killer=a.name;combatFeedback.OnDeath();}
             } else b.rig.Hit();
             if(a==me) {
                 lastDamage=damage; hitFx=died?.32f:.17f; headFx=head;killFx=died;
+                combatFeedback.RecordHit(died?HitKind.Kill:(head?HitKind.Headshot:HitKind.Normal),damage,head);
                 sound.Cue(died?"kill":(head?"head":"hit"));
-                if(died){fragFx=1.65f;fragLabel=b.name;}
+                if(died){fragFx=1.65f;fragLabel=b.name;combatFeedback.RegisterKill(b.name,head);}
             }
             if(!died)return;
             totalKills++;

@@ -30,6 +30,8 @@ namespace Skybreak
         Rig active;
         Transform mount, supportHand, leftArm, rightArm;
         Material metal, fabric, dotInk, flameInk;
+        string skinKey = Relay.DefaultWeaponSkin;
+        Texture2D skinMap, ownedSkinMap;
         float gait, run, movement, swayX, swayY, reloadPhase, swapTime = 1f;
         float shotTime = 1f, recoil, velocity, currentAim;
         float motion = .65f, flash = .55f;
@@ -297,6 +299,8 @@ namespace Skybreak
             foreach (Object asset in owned)
                 if (asset != null) Destroy(asset);
             owned.Clear();
+            skinMap = null;
+            ownedSkinMap = null;
         }
 
         // A single opaque palette for the solid parts. The reticle and short flame each have
@@ -309,14 +313,12 @@ namespace Skybreak
             Tide, Jade, Mint, Sand, Brass, Walnut, Flax, Basalt, Olive
         }
 
-        Texture2D LoadGunFinish()
+        static Texture2D CopySafeMips(Texture2D source)
         {
-            var source = Resources.Load<Texture2D>("GunFinish");
-            if (!source) throw new System.InvalidOperationException("Missing GunFinish atlas");
             const int levels = GunFinish.SafeMipCount;
             if (source.mipmapCount <= levels ||
                 (SystemInfo.copyTextureSupport & CopyTextureSupport.Basic) == 0 ||
-                source.activeMipmapLimit != 0) return source;
+                source.activeMipmapLimit != 0) return null;
 
             // The smaller mips blend adjacent inks. Keep the original BC7 blocks
             // through 32 x 32 and share one GPU copy across all four weapons.
@@ -328,17 +330,106 @@ namespace Skybreak
             safe.Apply(false, true);
             for (int i = 0; i < levels; ++i)
                 Graphics.CopyTexture(source, 0, i, safe, 0, i);
-            owned.Add(safe);
-            // Only this view model loads the source. Keep editor asset references intact.
-            if (!Application.isEditor) Resources.UnloadAsset(source);
             return safe;
+        }
+
+        bool TryLoadGunFinish(string key, out Texture2D map, out Texture2D ownedCopy, out string loadedKey)
+        {
+            string requested = Relay.NormalizeWeaponSkinKey(key);
+            loadedKey = requested;
+            Texture2D source = null;
+            try
+            {
+                source = RuntimeAssetCache.Required<Texture2D>(requested, "view gun");
+            }
+            catch (System.InvalidOperationException) when (requested != Relay.DefaultWeaponSkin)
+            {
+                Debug.LogWarning($"[Skybreak] Missing weapon skin '{requested}', falling back to '{Relay.DefaultWeaponSkin}'.");
+                loadedKey = Relay.DefaultWeaponSkin;
+                try
+                {
+                    source = RuntimeAssetCache.Required<Texture2D>(loadedKey, "view gun");
+                }
+                catch (System.InvalidOperationException)
+                {
+                    source = null;
+                }
+            }
+            catch (System.InvalidOperationException)
+            {
+                source = null;
+            }
+            if (!source)
+            {
+                map = null;
+                ownedCopy = null;
+                return false;
+            }
+            ownedCopy = CopySafeMips(source);
+            if (ownedCopy != null)
+            {
+                map = ownedCopy;
+                // Only this view model loads the source. Keep editor asset references intact.
+                if (!Application.isEditor)
+                {
+                    RuntimeAssetCache.Forget<Texture2D>(loadedKey);
+                    Resources.UnloadAsset(source);
+                }
+            }
+            else
+            {
+                map = source;
+            }
+            return true;
+        }
+
+        Texture2D LoadGunFinish(string key, out Texture2D ownedCopy, out string loadedKey)
+        {
+            if (!TryLoadGunFinish(key, out Texture2D map, out ownedCopy, out loadedKey))
+                throw new System.InvalidOperationException("Missing GunFinish atlas");
+            return map;
+        }
+
+        public void SetSkin(string key)
+        {
+            string target = Relay.NormalizeWeaponSkinKey(key);
+            if (metal == null)
+            {
+                skinKey = target;
+                return;
+            }
+            if (target == skinKey && skinMap != null) return;
+            if (!TryLoadGunFinish(target, out Texture2D nextMap, out Texture2D nextOwned, out string loadedKey))
+                return;
+            if (loadedKey == skinKey && skinMap != null)
+            {
+                if (nextOwned != null) Destroy(nextOwned);
+                return;
+            }
+            metal.SetTexture("_BaseMap", nextMap);
+            fabric.SetTexture("_BaseMap", nextMap);
+            dotInk.SetTexture("_BaseMap", nextMap);
+            flameInk.SetTexture("_BaseMap", nextMap);
+            if (ownedSkinMap != null)
+            {
+                owned.Remove(ownedSkinMap);
+                Destroy(ownedSkinMap);
+            }
+            if (nextOwned != null) owned.Add(nextOwned);
+            skinMap = nextMap;
+            ownedSkinMap = nextOwned;
+            skinKey = loadedKey;
         }
 
         void BuildMaterials()
         {
-            var map = LoadGunFinish();
-            Shader lit = Shader.Find("Universal Render Pipeline/Lit");
-            Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            var map = LoadGunFinish(skinKey, out Texture2D ownedCopy, out string loadedKey);
+            skinMap = map;
+            ownedSkinMap = ownedCopy;
+            skinKey = loadedKey;
+            if (ownedCopy != null) owned.Add(ownedCopy);
+            Shader lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit", "view gun");
+            Shader unlit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit", "view gun");
             Material Surface(string label, Shader shader, float smoothness = 0f)
             {
                 var material = new Material(shader) { name = "Relay / " + label };

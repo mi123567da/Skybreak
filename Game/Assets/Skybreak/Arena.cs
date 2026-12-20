@@ -236,6 +236,7 @@ namespace Skybreak
                 var renderer = go.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial = mat;
                 if (skipCasting) renderer.shadowCastingMode = ShadowCastingMode.Off;
+                root.GetComponent<RuntimeStageAssets>()?.Own(mesh);
                 points.Clear(); normals.Clear(); uv.Clear(); indices.Clear();
             }
         }
@@ -282,6 +283,7 @@ namespace Skybreak
                     variant == 3 ? "EDEN 31" : variant == 4 ? "VAULT 05" :
                     "RELAY 09  /  Heliostat field").transform;
                 root.SetParent(parent, false);
+                var owned = root.gameObject.AddComponent<RuntimeStageAssets>();
                 solids = new GameObject("Static hulls");
                 solids.transform.SetParent(root, false);
                 solids.layer = 0;
@@ -290,10 +292,12 @@ namespace Skybreak
                     float t = 1 - Mathf.Sqrt(i) / FootRadius;
                     footShade[i] = 1 - .24f * t * t;
                 }
-                var palette = Resources.Load<Texture2D>(variant == 0 ? "HullFinish" : "HullFinish" + variant);
-                if (!palette) throw new System.InvalidOperationException("Missing finish for stage " + variant);
-                Shader lit = Shader.Find("Universal Render Pipeline/Lit");
-                Shader unlit = Shader.Find("Universal Render Pipeline/Unlit");
+                var palette = RuntimeAssetCache.Required<Texture2D>(RuntimeAssetCache.HullKey(variant),
+                    "Arena stage " + variant);
+                Shader lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit",
+                    "Arena stage " + variant);
+                Shader unlit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit",
+                    "Arena stage " + variant);
                 for (int i = 0; i < surfaces.Length; ++i)
                 {
                     var m = new Material(i == 2 ? unlit : lit);
@@ -306,6 +310,7 @@ namespace Skybreak
                         m.SetFloat("_Smoothness", i == 0 ? .17f : .34f);
                     }
                     surfaces[i] = m;
+                    owned.Own(m);
                 }
             }
 
@@ -790,6 +795,8 @@ namespace Skybreak
                 var coating = new Material(surfaces[0]) { name = "Printed enamel" };
                 coating.SetTexture("_BaseMap", baked);
                 coating.SetFloat("_Smoothness", .12f);
+                root.GetComponent<RuntimeStageAssets>()?.Own(baked);
+                root.GetComponent<RuntimeStageAssets>()?.Own(coating);
                 casework.Flush(root, coating, "Embossed panels", false);
                 print.Flush(root, coating, "Apron & lettering", true);
                 for (int i = 0; i < starts.Length; ++i) starts[i] = root.TransformPoint(starts[i]);
@@ -1398,6 +1405,9 @@ namespace Skybreak
                 Set(pos, yaw);
                 Solid(0, h * .5f, 0, w, h, d);
                 Casing(w, h, d, h > 1 ? Pale : White, false);
+                // A restrained top rail keeps low cover legible against the deck at
+                // player height and remains inside the existing collision volume.
+                Box(Edge, 0, h - .045f, 0, w * .82f, .07f, d * .82f, .02f);
             }
         }
     }

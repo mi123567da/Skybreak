@@ -13,9 +13,19 @@ namespace Skybreak
         public readonly List<(int peer,byte[] data)> sent=new List<(int,byte[])>();
         public readonly List<int> dropped=new List<int>();
         public bool disposed;
+        public bool copyOnSend=true;
         public void Host(int port=Port) {}
         public void Join(string ip,int port=Port) {}
-        public void Send(int peer,byte[] data) => sent.Add((peer,data));
+        public void Send(int peer,byte[] data)
+        {
+            if(data==null || data.Length==0)return;
+            byte[] payload=data;
+            if(copyOnSend){
+                payload=new byte[data.Length];
+                Buffer.BlockCopy(data,0,payload,0,data.Length);
+            }
+            sent.Add((peer,payload));
+        }
         public void Drop(int peer) => dropped.Add(peer); // null is a later event
         public bool Poll(out int peer,out byte[] data)
         {
@@ -65,7 +75,7 @@ namespace UnityEngine
         public static float unscaledDeltaTime=>deltaTime;
         public static float realtimeSinceStartup=>unscaledTime;
     }
-    public static class Application { public static bool runInBackground; public static int targetFrameRate; public static void Quit()=>throw new Exception("Unexpected Quit"); }
+    public static class Application { public static string version="0.2.2"; public static bool runInBackground; public static int targetFrameRate; public static void Quit()=>throw new Exception("Unexpected Quit"); }
     public static class ScreenCapture { public static void CaptureScreenshot(string path)=>throw new Exception("Unexpected capture"); }
     public static class QualitySettings { public static int vSyncCount; }
     public static class Debug { public static void Log(string x){} public static void LogWarning(string x){} }
@@ -194,6 +204,12 @@ namespace UnityEngine
         }
     }
 }
+#if !UNITY_SCRIPTING
+namespace Unity.Scripting.LifecycleManagement
+{
+    public sealed class NoAutoStaticsCleanupAttribute : Attribute { }
+}
+#endif
 namespace UnityEngine.InputSystem
 {
     public enum InputActionType {Value,Button,PassThrough}
@@ -205,11 +221,15 @@ namespace UnityEngine.InputSystem
     public class InputAction
     {
         public bool pressed;
+        public InputControl activeControl;
         public InputAction AddCompositeBinding(string binding)=>this;
         public InputAction With(string part,string path)=>this;
         public bool WasPressedThisFrame()=>pressed; public bool IsPressed()=>pressed;
         public T ReadValue<T>()=>default;
     }
+    public class InputDevice {}
+    public class InputControl { public InputDevice device; }
+    public class Gamepad:InputDevice { public static Gamepad current; }
     public class Keyboard
     {
         public static Keyboard current=new Keyboard();

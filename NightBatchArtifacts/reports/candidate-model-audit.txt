@@ -1,0 +1,26 @@
+SKYBREAK NIGHTBATCH MODEL AUDIT
+UTC=2026-12-19T19:13:16.4518269Z
+Unity=6000.7.1f1
+
+stage=0 renderers=23 filters=23 boxColliders=49 lodGroups=1 rotors=3 shadowCasters=14 shadowReceivers=19
+  bounds=(0.000, 9.543, 0.201) size=(48.060, 21.085, 40.461)
+  lod=0 threshold=0.120 renderers=19 triangles=25023
+  lod=1 threshold=0.035 renderers=4 triangles=228
+stage=1 renderers=20 filters=20 boxColliders=108 lodGroups=1 rotors=4 shadowCasters=10 shadowReceivers=16
+  bounds=(0.000, 6.105, 0.000) size=(48.060, 14.210, 40.060)
+  lod=0 threshold=0.120 renderers=16 triangles=39002
+  lod=1 threshold=0.035 renderers=4 triangles=192
+stage=2 renderers=19 filters=19 boxColliders=78 lodGroups=1 rotors=0 shadowCasters=13 shadowReceivers=15
+  bounds=(0.000, 6.305, 0.000) size=(48.060, 14.610, 40.060)
+  lod=0 threshold=0.120 renderers=15 triangles=49071
+  lod=1 threshold=0.035 renderers=4 triangles=180
+stage=3 renderers=17 filters=17 boxColliders=115 lodGroups=1 rotors=0 shadowCasters=11 shadowReceivers=13
+  bounds=(0.000, 5.110, 0.000) size=(48.060, 12.220, 40.060)
+  lod=0 threshold=0.120 renderers=13 triangles=42869
+  lod=1 threshold=0.035 renderers=4 triangles=156
+stage=4 renderers=19 filters=19 boxColliders=146 lodGroups=1 rotors=1 shadowCasters=11 shadowReceivers=15
+  bounds=(0.000, 8.020, 0.000) size=(48.060, 18.040, 40.060)
+  lod=0 threshold=0.120 renderers=15 triangles=48246
+  lod=1 threshold=0.035 renderers=4 triangles=180
+
+totals spawns=50 blockedSpawns=0 missingFloors=0 duplicateColliderExtra=0

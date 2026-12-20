@@ -36,6 +36,10 @@ namespace Skybreak
         {
             var h=Create("HOST"); h.botCount=bots; h.Begin(true); return h;
         }
+        static Relay Practice(int bots=1)
+        {
+            var r=Create("PRACTICE"); r.practiceBots=bots; r.Begin(false); return r;
+        }
         static void ToClient(Relay h,Relay c,int peer=1)
         {
             foreach(var frame in h.wire.sent)if(frame.peer==peer)c.wire.incoming.Enqueue((0,frame.data));
@@ -88,6 +92,64 @@ namespace Skybreak
         }
         static int Main()
         {
+            Case("low-resolution HUD sizing keeps critical text and reticle visible",()=>{
+                Check(HudSizing.FontSize(15,.4f)==20,"caption floor");
+                Check(HudSizing.FontSize(21,.4f)==25,"label floor");
+                Check(HudSizing.FontSize(15,1f)==15,"native size changed");
+                Check(Math.Abs(HudSizing.MinimumPixels(4,.4f,2)-5)<.001f,"reticle width floor");
+            });
+            Case("ADS and hip reticle states stay strictly mutually exclusive",()=>{
+                Check(HudSizing.UseHipReticle(0f),"hip at 0");
+                Check(HudSizing.UseHipReticle(.78f),"hip at .78");
+                Check(HudSizing.UseHipReticle(.7999f),"hip below .80");
+                Check(!HudSizing.UseHipReticle(.80f),"ADS at .80");
+                Check(!HudSizing.UseHipReticle(.82f),"ADS at .82");
+                Check(!HudSizing.UseHipReticle(1f),"ADS at 1");
+            });
+            Case("weapon skin keys normalize and fall back cleanly",()=>{
+                Check(WeaponSkinKeys.Length==4 && WeaponSkinNames.Length==4,"skin catalog mismatch");
+                Check(NormalizeWeaponSkinKey("GunFinish")=="GunFinish","default skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_ForgeSignal")=="GunFinish_ForgeSignal","forge skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_Saltline")=="GunFinish_Saltline","saltline skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_Nightfall")=="GunFinish_Nightfall","nightfall skin");
+                Check(NormalizeWeaponSkinKey(null)=="GunFinish","null fallback");
+                Check(NormalizeWeaponSkinKey("")=="GunFinish","empty fallback");
+                Check(NormalizeWeaponSkinKey("GunFinish_Unknown")=="GunFinish","unknown fallback");
+                Check(NormalizeWeaponSkinKey("gunfinish_saltline")=="GunFinish","case-sensitive fallback");
+                Check(WeaponSkinIndexOf("GunFinish_ForgeSignal")==1,"forge index");
+                Check(WeaponSkinIndexOf("GunFinish_Saltline")==2,"saltline index");
+                Check(WeaponSkinIndexOf("GunFinish_Nightfall")==3,"nightfall index");
+                Check(WeaponSkinIndexOf("missing")==0,"fallback index");
+            });
+            Case("menu layouts never overlap controls or clip the back button",()=>{
+                var sizes=new (int w,int h)[]{(640,360),(800,600),(960,540),(1280,720),(1920,1080)};
+                foreach(var s in sizes){
+                    float uiScale=Mathf.Min(s.w/1440f,s.h/900f);
+                    float canvasH=s.h/uiScale;
+                    bool compact=MenuLayout.IsCompact(s.w,s.h);
+                    float y=canvasH*.5f-308f+MenuLayout.PanelTopOffset(compact);
+                    float backH=MenuLayout.BackButtonHeight(compact);
+                    var ends=new (string name,float end)[]{
+                        ("settings-0",MenuLayout.SettingsContentEnd(y,0,compact,true)),
+                        ("settings-1",MenuLayout.SettingsContentEnd(y,1,compact,true)),
+                        ("settings-2",MenuLayout.SettingsContentEnd(y,2,compact,true)),
+                        ("settings-3",MenuLayout.SettingsContentEnd(y,3,compact,true)),
+                        ("maps",MenuLayout.MapsContentEnd(y,StageCount,compact)),
+                        ("room",MenuLayout.RoomContentEnd(y,compact)),
+                        ("join",MenuLayout.JoinContentEnd(y,compact)),
+                        ("controls-view",MenuLayout.ControlsContentEnd(y,9,false,compact)),
+                        ("controls-rebind",MenuLayout.ControlsContentEnd(y,9,true,compact)),
+                    };
+                    foreach(var item in ends){
+                        float backY=MenuLayout.ClampBackButtonY(item.end,canvasH,compact,true);
+                        Check(backY>=item.end+MenuLayout.MinBackGap-.001f,$"{item.name} overlaps back button at {s.w}x{s.h}");
+                        Check(backY+backH<=canvasH-MenuLayout.BackBottomMarginWithNotice+.001f,$"{item.name} crowds footer at {s.w}x{s.h}: {backY+backH} > {canvasH-MenuLayout.BackBottomMarginWithNotice}");
+                    }
+                    float sliderEnd=MenuLayout.SliderHeight;
+                    Check(MenuLayout.SliderStep(compact,0)>sliderEnd,$"page 0 slider step overlaps at {s.w}x{s.h}");
+                    Check(MenuLayout.SliderStep(compact,2)>sliderEnd,$"page 2 slider step overlaps at {s.w}x{s.h}");
+                }
+            });
             Case("handshake, self slot, remote rig and local motor",()=>{
                 var h=Host();var c=Attach(h);
                 Check(c.phase==Phase.Match && c.me.rig==null && c.me.motor.enabled && !c.ById(h.me.id).motor.enabled && c.ById(h.me.id).rig!=null,"local/remote mixup");
@@ -121,12 +183,113 @@ namespace Skybreak
                 Check(h.wire.dropped.Contains(1),"missing Drop");
                 Check(p.clip[0]==30 && h.ByPeer(1)==null,"rejected peer fired or retained a seat");
             });
+            Case("invalid input flags and trailing payload are rejected",()=>{
+                for(int flag=0;flag<5;flag++){
+                    var h=Host();Attach(h);var p=h.ByPeer(1);
+                    byte bad=(byte)(flag%2==0?2:255);
+                    var invalidFlag=Packet(Msg.Input,w=>{
+                        w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
+                        for(int i=0;i<5;i++)w.Write(i==flag?bad:(byte)0);
+                    });
+                    h.wire.incoming.Enqueue((1,invalidFlag));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted non-boolean input flag "+flag);
+                }
+                {
+                    var h=Host();Attach(h);var p=h.ByPeer(1);
+                    var trailing=Packet(Msg.Input,w=>{
+                        w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
+                        w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
+                    }).Concat(new byte[]{0x7f}).ToArray();
+                    h.wire.incoming.Enqueue((1,trailing));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted input trailing payload");
+                }
+                {
+                    var h=Host(7);var last=h.roster.Last();
+                    var badHello=Packet(Msg.Hello,w=>w.Write("INTRUDER")).Concat(new byte[]{0x01}).ToArray();
+                    h.wire.incoming.Enqueue((9,badHello));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(9)&&h.ByPeer(9)==null&&h.roster.Contains(last)&&h.wire.sent.Count==0,
+                        "hello with trailing payload mutated room or sent snapshot");
+                }
+            });
+            Case("invalid host flags, non-finite vectors and trailing payload are rejected",()=>{
+                for(int kind=0;kind<4;kind++){
+                    var h=Host();var c=Attach(h);int id=h.me.id;
+                    var shot=Packet(Msg.Shot,w=>{
+                        w.Write(id);
+                        Vec(w,kind==2?new Vector3(float.PositiveInfinity,0,0):kind==3?new Vector3(float.NegativeInfinity,0,0):Vector3.zero);
+                        Vec(w,Vector3.forward);
+                        w.Write(kind==0?(byte)2:(byte)0);w.Write(kind==1?(byte)255:(byte)1);
+                    });
+                    c.wire.incoming.Enqueue((0,shot));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted bad shot kind "+kind);
+                }
+                {
+                    var h=Host();var c=Attach(h);int id=h.me.id;
+                    var trailingShot=Packet(Msg.Shot,w=>{
+                        w.Write(id);Vec(w,Vector3.zero);Vec(w,Vector3.forward);w.Write(false);w.Write(true);
+                    }).Concat(new byte[]{0x01}).ToArray();
+                    c.wire.incoming.Enqueue((0,trailingShot));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted shot trailing payload");
+                }
+                for(int kind=0;kind<3;kind++){
+                    var h=Host();var c=Attach(h);int a=h.me.id,b=c.me.id;
+                    var dmg=Packet(Msg.Damage,w=>{
+                        w.Write(a);w.Write(b);w.Write(20);
+                        w.Write(kind==0?(byte)2:(byte)0);w.Write(kind==1?(byte)255:(byte)0);
+                    });
+                    if(kind==2)dmg=dmg.Concat(new byte[]{0x5a}).ToArray();
+                    c.wire.incoming.Enqueue((0,dmg));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted bad damage kind "+kind);
+                }
+                {
+                    var h=Host();var c=Attach(h);
+                    h.SendSnapshot();
+                    var trailingSnap=h.wire.sent.Last(f=>f.peer==1).data.Concat(new byte[]{0x00}).ToArray();
+                    h.wire.sent.Clear();
+                    c.wire.incoming.Enqueue((0,trailingSnap));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted snapshot trailing payload");
+                }
+            });
             Case("disconnect invalidates bot target before next Think",()=>{
                 var h=Host(1);Attach(h);var b=h.roster.First(p=>p.bot);
                 b.brain.target=h.ByPeer(1);b.brain.nextThink=Time.time+.2f;b.brain.sees=true;
                 h.wire.incoming.Enqueue((1,null));h.NetworkTick();
                 Check(b.brain.target==null && !b.brain.sees && b.brain.nextThink<=Time.time,"bot retained player");
                 h.Think(b,.01f);
+            });
+            Case("practice bot respawn clears threat and restores protection",()=>{
+                var h=Practice(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.brain.target=h.me;b.brain.sees=true;b.hp=0;b.motor.enabled=false;
+                h.Respawn(b);
+                Check(b.Alive && b.life==life+1 && b.motor.enabled && b.shield>2
+                    && b.brain.target==null && !b.brain.sees
+                    && b.clip[b.gun]==Mag[b.gun],"bot respawn retained stale state");
+            });
+            Case("practice restart resets bot score and threat",()=>{
+                var h=Practice(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.kills=4;b.deaths=3;b.hp=17;b.brain.target=h.me;b.brain.sees=true;
+                h.Restart();
+                Check(b.kills==0 && b.deaths==0 && b.hp==100 && b.life==life+1
+                    && b.brain.target==null && !b.brain.sees && b.shield>2,"bot restart retained match state");
+            });
+            Case("practice bot reacts to a hit with threat and evade",()=>{
+                var h=Practice();var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.Shoot(h.me);
+                Check(b.hp<100 && b.brain.target==h.me && b.brain.sees
+                    && b.brain.evadeUntil>Time.time && b.brain.react>=Time.time,"bot ignored incoming hit");
+            });
+            Case("hosted bot hit reaction emits no extra network packet",()=>{
+                var h=Host(1);var c=Attach(h);var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.wire.sent.Clear();h.Shoot(h.me);
+                Check(h.wire.sent.Count==2 && h.wire.sent.All(frame=>frame.peer==1),"bot reaction changed wire traffic");
+            });
+            Case("leaving practice clears bot bodies and network state",()=>{
+                var h=Practice(2);var bodies=h.roster.Select(p=>p.body.gameObject).ToArray();
+                h.Home();
+                Check(h.phase==Phase.Home && h.me==null && h.roster.Count==0 && h.wire==null
+                    && bodies.All(body=>body.removed),"practice exit retained bot state");
             });
             Case("full roster replaces bot and clears target",()=>{
                 var h=Host(7);var b=h.roster[1];var last=h.roster.Last();
@@ -218,6 +381,10 @@ namespace Skybreak
                 for(int i=0;i<30;i++)Frame(r);
                 Check(r.aimBloom==0,"aim bloom did not settle");
             });
+            Case("enter starts from the map picker",()=>{
+                var r=Create("LOCAL");r.panel=Panel.Maps;r.enter.pressed=true;Frame(r);
+                Check(r.phase==Phase.Match && r.me!=null,"map picker Enter returned to the menu");
+            });
             Case("15 Hz host syncs leave during podium, stays connected",()=>{
                 var h=Host();var c=Attach(h);var another=Attach(h,Create("SECOND"),2);
                 h.ByPeer(1).kills=3;h.Finish();ToClient(h,c);
@@ -303,15 +470,21 @@ namespace Skybreak
                 var h=Host();var c=Attach(h);h.stage=3;h.SendSnapshot();ToClient(h,c);
                 Check(!c.client && c.phase==Phase.Home && c.stage==c.choice,"accepted map change");
             });
-            Case("invalid magazine and reserve sizes cannot survive a snapshot",()=>{
-                for(int field=0;field<4;field++){
+            Case("invalid snapshot values cannot survive a snapshot",()=>{
+                Check(!Finite(new Vector3(float.NaN,0,0))&&!Finite(new Vector3(0,float.PositiveInfinity,0))
+                    &&!Finite(new Vector3(0,0,float.NegativeInfinity))&&Finite(Vector3.zero),"Finite helper mismatch");
+                for(int field=0;field<8;field++){
                     var h=Host();var c=Attach(h);var p=h.ByPeer(1);
                     if(field==0)p.clip[2]=-1;
                     if(field==1)p.clip[1]=Mag[1]+1;
                     if(field==2)p.stock[3]=-1;
                     if(field==3)p.stock[0]=Mag[0]*5+1;
+                    if(field==4)p.Place(new Vector3(float.NaN,0,0));
+                    if(field==5)p.Place(new Vector3(0,float.PositiveInfinity,0));
+                    if(field==6)p.Place(new Vector3(0,0,float.NegativeInfinity));
+                    if(field==7)p.Place(new Vector3(MaxWireCoordinate+1f,0,0));
                     h.SendSnapshot();ToClient(h,c);
-                    Check(!c.client && c.phase==Phase.Home && c.me==null,"invalid ammo "+field);
+                    Check(!c.client && c.phase==Phase.Home && c.me==null,"invalid snapshot "+field);
                 }
             });
             Case("client respawn clears previous trigger and movement correction",()=>{
@@ -327,7 +500,7 @@ namespace Skybreak
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
-            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(16,1),(56,1)};
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1)};
             for(int weapon=0;weapon<Weapons;++weapon){
                 int w=weapon;
                 Case(Models[w]+" single shot body damage and impact count",()=>{
@@ -353,6 +526,18 @@ namespace Skybreak
                     h.Respawn(p);Check(p.gun==w && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
                 });
             }
+            Case("VX-45 keeps close damage and starts falloff before rifle range",()=>{
+                var close=Grounded();Attach(close);var closeTarget=close.ByPeer(1);
+                closeTarget.shield=0;closeTarget.Place(Vector3.forward*5);
+                close.me.gun=2;close.me.pitch=5;UnityEngine.Random.testSpread=Vector2.zero;
+                close.Shoot(close.me);
+                Check(close.lastDamage==15,"close VX damage "+close.lastDamage);
+                var far=Grounded();Attach(far);var farTarget=far.ByPeer(1);
+                farTarget.shield=0;farTarget.Place(Vector3.forward*20);
+                far.me.gun=2;far.me.pitch=1.2f;UnityEngine.Random.testSpread=Vector2.zero;
+                far.Shoot(far.me);
+                Check(far.lastDamage<15 && far.lastDamage>=9,"mid-range VX damage "+far.lastDamage);
+            });
             Case("MR-12 fires once per press even after cooldown",()=>{
                 var h=Grounded();var p=h.me;p.gun=3;
                 for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=3,attack=true},.01f);
@@ -370,12 +555,145 @@ namespace Skybreak
             foreach(int speed in Frequencies){
                 int hz=speed;
                 Case("VX-45 cadence and reload at "+hz,()=>{
-                    var shots=Times(hz,2,46);
-                    Check(Math.Abs(shots[44]-44*.069f)<=1.1f/hz,"accumulated cooldown");
-                    Check(Math.Abs(shots[45]-45*.069f-1.38f)<=1.1f/hz,"empty reload drift");
+                    var shots=Times(hz,2,41);
+                    Check(Math.Abs(shots[39]-39*.075f)<=1.1f/hz,"accumulated cooldown");
+                    Check(Math.Abs(shots[40]-40*.075f-1.38f)<=1.1f/hz,"empty reload drift");
                 });
             }
+            Case("single-serialized 8-seat snapshot patches 4-byte slot ids without cross-talk",()=>{
+                var h=Host(0);
+                var clients=new List<Relay>(7);
+                for(int peer=1;peer<=7;peer++){
+                    // Push later ids past multi-byte little-endian boundaries (still <= MaxWireId).
+                    if(peer==5)h.nextId=0x010203;
+                    var c=Attach(h,Create("SEAT"+peer),peer);
+                    var p=h.ByPeer(peer);
+                    p.Place(new Vector3(peer*2.25f-.5f,0,-peer*1.75f));
+                    p.hp=40+peer*7;p.kills=peer;p.deaths=7-peer;p.gun=peer%Weapons;
+                    p.clip[p.gun]=Math.Max(1,Mag[p.gun]-peer);
+                    clients.Add(c);
+                }
+                Check(h.roster.Count==8,"expected full 8-seat room");
+                h.wire.sent.Clear();
+                h.SendSnapshot();
+                var frames=h.wire.sent.Where(f=>f.data[0]==(byte)Msg.Snapshot).ToArray();
+                Check(frames.Length==7,"expected 7 snapshot frames, got "+frames.Length);
+                int packetLen=frames[0].data.Length;
+                var seenIds=new HashSet<int>();
+                for(int i=0;i<7;i++){
+                    int peer=i+1;
+                    var f=frames[i];
+                    Check(f.peer==peer,"unexpected peer order "+f.peer);
+                    Check(f.data.Length==packetLen,"snapshot length mismatch");
+                    int expectedId=h.ByPeer(peer).id;
+                    int patchedId=f.data[1]|(f.data[2]<<8)|(f.data[3]<<16)|(f.data[4]<<24);
+                    Check(patchedId==expectedId,$"peer {peer} patched id {patchedId} != {expectedId}");
+                    Check(seenIds.Add(patchedId),"duplicate patched slot id "+patchedId);
+                    for(int b=5;b<packetLen;b++)
+                        Check(f.data[b]==frames[0].data[b],$"body byte mismatch at offset {b} for peer {peer}");
+                }
+                // Send a second snapshot with changed state before delivering the first batch
+                // to verify buffered reuse never mutates previously queued copies.
+                h.ByPeer(1).hp=13;
+                h.SendSnapshot();
+                for(int i=0;i<7;i++){
+                    int peer=i+1;var c=clients[i];
+                    c.wire.incoming.Enqueue((0,frames[i].data));
+                    c.NetworkTick();
+                    var authoritative=h.ByPeer(peer);
+                    Check(c.client && c.phase==Phase.Match,"client disconnected "+peer);
+                    Check(c.me!=null && c.me.id==authoritative.id && c.roster.Count==8,$"seat cross-talk on peer {peer}");
+                    Check(c.me.hp==40+peer*7 && c.me.gun==authoritative.gun,"first snapshot was overwritten by reuse");
+                }
+                // Shrinking the roster must resize the reused snapshot payload cleanly without trailing bytes.
+                h.wire.incoming.Enqueue((7,null));h.NetworkTick();
+                h.wire.sent.Clear();h.SendSnapshot();
+                var shrunk=h.wire.sent.Where(f=>f.data[0]==(byte)Msg.Snapshot).ToArray();
+                Check(shrunk.Length==6 && shrunk[0].data.Length<packetLen,"shrunk snapshot did not resize");
+                for(int i=0;i<6;i++){
+                    var c=clients[i];
+                    c.wire.incoming.Enqueue((0,shrunk[i].data));
+                    c.NetworkTick();
+                    Check(c.client && c.roster.Count==7 && c.me.id==h.ByPeer(i+1).id,"shrunk snapshot rejected on peer "+(i+1));
+                }
+            });
+            Case("reused snapshot, input and event buffers match BinaryWriter byte-for-byte",()=>{
+                byte[] LegacySnapshot(Relay host,int recipientId) => Packet(Msg.Snapshot,w=>{
+                    w.Write(recipientId);w.Write(host.round);w.Write((byte)host.stage);w.Write(host.remaining);
+                    w.Write(host.goal);w.Write(host.phase==Phase.Podium);w.Write(host.winner);w.Write((byte)host.roster.Count);
+                    foreach(var p in host.roster){
+                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
+                        Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
+                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
+                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
+                        for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
+                    }
+                });
+                var h=Host(2);
+                var clients=new List<Relay>();
+                for(int peer=1;peer<=5;peer++){
+                    if(peer==4)h.nextId=512;
+                    var c=Attach(h,Create("P"+peer+"_TEST"),peer);
+                    var p=h.ByPeer(peer);
+                    p.Place(new Vector3(-3.125f*peer,.25f,4.5f*peer));
+                    p.yaw=123.5f-peer*17;p.pitch=-12.25f+peer*3;p.pace=.75f;p.hp=88-peer*5;
+                    p.kills=peer;p.deaths=peer-1;p.gun=peer%Weapons;p.shield=.5f;p.respawn=.25f;
+                    p.sprint=peer%2==0;p.focus=peer%2==1;p.reload=.35f;p.cool=.08f;
+                    for(int n=0;n<Weapons;n++){p.clip[n]=Math.Min(Mag[n],n+peer);p.stock[n]=Mag[n]+n;}
+                    clients.Add(c);
+                }
+                // Match phase (ASCII names, empty winner)
+                h.wire.sent.Clear();h.SendSnapshot();
+                foreach(var frame in h.wire.sent){
+                    var expected=LegacySnapshot(h,h.ByPeer(frame.peer).id);
+                    Check(frame.data.SequenceEqual(expected),"match snapshot differs from BinaryWriter for peer "+frame.peer);
+                }
+                // Podium tie phase (multi-byte UTF-8 winner "平局")
+                foreach(var p in h.roster){p.kills=0;p.deaths=0;}
+                h.wire.sent.Clear();h.Finish();
+                Check(h.winner=="平局","expected UTF-8 tie winner");
+                foreach(var frame in h.wire.sent.Where(f=>f.data[0]==(byte)Msg.Snapshot)){
+                    var expected=LegacySnapshot(h,h.ByPeer(frame.peer).id);
+                    Check(frame.data.SequenceEqual(expected),"podium UTF-8 snapshot differs from BinaryWriter for peer "+frame.peer);
+                }
+                // Input, Shot and Damage packets
+                var sampleClient=clients[0];
+                var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false};
+                sampleClient.wire.sent.Clear();Time.unscaledTime+=1;sampleClient.Submit(cmd);
+                var expectedInput=Packet(Msg.Input,w=>{
+                    w.Write(sampleClient.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
+                    w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);
+                });
+                Check(sampleClient.wire.sent.Last().data.SequenceEqual(expectedInput),"reused input buffer differs from BinaryWriter");
+                h.wire.sent.Clear();
+                var end=new Vector3(1.5f,2.25f,-3.75f);var normal=new Vector3(0,1,0);
+                h.EmitShot(h.me,end,normal,true,true);
+                var expectedShot=Packet(Msg.Shot,w=>{w.Write(h.me.id);Vec(w,end);Vec(w,normal);w.Write(true);w.Write(true);});
+                Check(h.wire.sent.First().data.SequenceEqual(expectedShot),"reused shot buffer differs from BinaryWriter");
+                h.wire.sent.Clear();
+                h.EmitHit(h.me,h.ByPeer(1),48,true,false);
+                var expectedHit=Packet(Msg.Damage,w=>{w.Write(h.me.id);w.Write(h.ByPeer(1).id);w.Write(48);w.Write(true);w.Write(false);});
+                Check(h.wire.sent.First().data.SequenceEqual(expectedHit),"reused damage buffer differs from BinaryWriter");
+            });
+            Case("steady snapshot and input serialization allocate zero bytes in Room buffers",()=>{
+                var h=Host(0);
+                var clients=new List<Relay>(7);
+                for(int peer=1;peer<=7;peer++)clients.Add(Attach(h,Create("ALLOC"+peer),peer));
+                h.wire.copyOnSend=false;
+                h.wire.sent.Clear();h.SendSnapshot();
+                long snapBefore=GC.GetAllocatedBytesForCurrentThread();
+                for(int n=0;n<200;n++){h.wire.sent.Clear();h.SendSnapshot();}
+                long snapAlloc=GC.GetAllocatedBytesForCurrentThread()-snapBefore;
+                Check(snapAlloc==0,$"steady 8-seat SendSnapshot allocated {snapAlloc} bytes over 200 calls");
+                var c=clients[0];c.wire.copyOnSend=false;
+                c.wire.sent.Clear();Time.unscaledTime+=.02f;c.Submit(default);
+                long inputBefore=GC.GetAllocatedBytesForCurrentThread();
+                for(int n=0;n<200;n++){c.wire.sent.Clear();Time.unscaledTime+=.02f;c.Submit(default);}
+                long inputAlloc=GC.GetAllocatedBytesForCurrentThread()-inputBefore;
+                Check(inputAlloc==0,$"steady 60 Hz Submit allocated {inputAlloc} bytes over 200 calls");
+            });
             RunTimingChecks();
+            RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);
             return failed==0?0:1;
         }
