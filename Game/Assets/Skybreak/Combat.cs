@@ -138,6 +138,7 @@ namespace Skybreak
                 if(p.reload>0)return;
                 int load=Mathf.Min(Mag[w]-p.clip[w],p.stock[w]);
                 p.clip[w]+=load;p.stock[w]-=load;
+                if(p==me)sound.Cue("reload_done");
                 // A held trigger may fire on this very frame.
             }
             if(p.stock[w]==0&&p.clip[w]==0 && p.cool<=0) {
