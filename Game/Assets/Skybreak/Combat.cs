@@ -13,7 +13,7 @@ namespace Skybreak
         sealed class Brain {
             public Pilot target;
             public Vector3 goal, error;
-            public float nextThink, react, roam, dodge, burst, rest, jumpAt, sign=1;
+            public float nextThink, react, roam, dodge, burst, rest, jumpAt, evadeUntil, sign=1;
             public bool sees;
         }
         bool Visible(Pilot a,Pilot b)
@@ -67,8 +67,9 @@ namespace Skybreak
                 if(p.gun==3){input.focus=true;input.attack&=!p.held && p.cool<=dt;}
                 float desired=p.gun==0?10:p.gun==3?16:p.gun==2?7:5;
                 Vector3 flank=Vector3.Cross(Vector3.up,delta.normalized)*brain.sign;
-                stride=distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,brain.goal)+flank*.28f :
-                    (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*.72f;
+                float evade=now<brain.evadeUntil?1.25f:.72f;
+                stride=distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,brain.goal)+flank*(now<brain.evadeUntil?.78f:.28f) :
+                    (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*evade;
                 if(Physics.Raycast(p.Pos+Vector3.up*.7f,stride,.85f,1))brain.sign*=-1;
             } else {
                 if(now>=brain.roam || (brain.goal-p.Pos).sqrMagnitude<2.5f){
@@ -89,6 +90,17 @@ namespace Skybreak
             input.axis=Vector2.ClampMagnitude(new Vector2(local.x,local.z),1);
             input.reload=p.clip[p.gun]==0 || brain.target==null && p.clip[p.gun]<Mag[p.gun]/2;
             return input;
+        }
+
+        void AlertBot(Pilot bot,Pilot attacker,bool head)
+        {
+            if(client || !bot.bot || attacker==null || !attacker.Alive)return;
+            var brain=bot.brain??(bot.brain=new Brain());
+            float reaction=Mathf.Lerp(.24f,.10f,matchDifficulty*.5f)*(head?.8f:1);
+            brain.target=attacker;brain.sees=true;brain.goal=attacker.Pos;brain.error=Vector3.zero;
+            brain.react=Time.time+reaction;brain.nextThink=Time.time+.06f;
+            brain.burst=brain.rest=0;brain.sign=rng.Next(2)==0?1:-1;
+            brain.evadeUntil=Time.time+Mathf.Lerp(.28f,.46f,matchDifficulty*.5f);
         }
 
         void PredictEffects(Pilot p,Intent i,float dt)
@@ -209,6 +221,7 @@ namespace Skybreak
         void Damage(Pilot a,Pilot b,int amount,bool head)
         {
             b.hp=Mathf.Max(0,b.hp-amount);b.sinceHurt=0;
+            if(b.Alive)AlertBot(b,a,head);
             if(!b.Alive) {
                 a.kills++;b.deaths++;a.streak++;b.streak=0;
                 b.motor.enabled=false;b.respawn=2.5f;b.reload=0;

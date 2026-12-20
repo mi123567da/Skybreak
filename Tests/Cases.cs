@@ -36,6 +36,10 @@ namespace Skybreak
         {
             var h=Create("HOST"); h.botCount=bots; h.Begin(true); return h;
         }
+        static Relay Practice(int bots=1)
+        {
+            var r=Create("PRACTICE"); r.practiceBots=bots; r.Begin(false); return r;
+        }
         static void ToClient(Relay h,Relay c,int peer=1)
         {
             foreach(var frame in h.wire.sent)if(frame.peer==peer)c.wire.incoming.Enqueue((0,frame.data));
@@ -127,6 +131,40 @@ namespace Skybreak
                 h.wire.incoming.Enqueue((1,null));h.NetworkTick();
                 Check(b.brain.target==null && !b.brain.sees && b.brain.nextThink<=Time.time,"bot retained player");
                 h.Think(b,.01f);
+            });
+            Case("practice bot respawn clears threat and restores protection",()=>{
+                var h=Practice(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.brain.target=h.me;b.brain.sees=true;b.hp=0;b.motor.enabled=false;
+                h.Respawn(b);
+                Check(b.Alive && b.life==life+1 && b.motor.enabled && b.shield>2
+                    && b.brain.target==null && !b.brain.sees
+                    && b.clip[b.gun]==Mag[b.gun],"bot respawn retained stale state");
+            });
+            Case("practice restart resets bot score and threat",()=>{
+                var h=Practice(1);var b=h.roster.First(p=>p.bot);int life=b.life;
+                b.kills=4;b.deaths=3;b.hp=17;b.brain.target=h.me;b.brain.sees=true;
+                h.Restart();
+                Check(b.kills==0 && b.deaths==0 && b.hp==100 && b.life==life+1
+                    && b.brain.target==null && !b.brain.sees && b.shield>2,"bot restart retained match state");
+            });
+            Case("practice bot reacts to a hit with threat and evade",()=>{
+                var h=Practice();var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.Shoot(h.me);
+                Check(b.hp<100 && b.brain.target==h.me && b.brain.sees
+                    && b.brain.evadeUntil>Time.time && b.brain.react>=Time.time,"bot ignored incoming hit");
+            });
+            Case("hosted bot hit reaction emits no extra network packet",()=>{
+                var h=Host(1);var c=Attach(h);var b=h.roster.First(p=>p.bot);
+                h.me.Place(Vector3.zero);h.me.yaw=h.me.pitch=0;b.Place(Vector3.forward*5);b.shield=0;
+                h.wire.sent.Clear();h.Shoot(h.me);
+                Check(h.wire.sent.Count==2 && h.wire.sent.All(frame=>frame.peer==1),"bot reaction changed wire traffic");
+            });
+            Case("leaving practice clears bot bodies and network state",()=>{
+                var h=Practice(2);var bodies=h.roster.Select(p=>p.body.gameObject).ToArray();
+                h.Home();
+                Check(h.phase==Phase.Home && h.me==null && h.roster.Count==0 && h.wire==null
+                    && bodies.All(body=>body.removed),"practice exit retained bot state");
             });
             Case("full roster replaces bot and clears target",()=>{
                 var h=Host(7);var b=h.roster[1];var last=h.roster.Last();
