@@ -1,4 +1,4 @@
-断空   /   SKYBREAK      0.2.2       Windows x64
+断空   /   SKYBREAK      0.3.0       Windows x64
 
 单机试玩
   1. 右键 ZIP，选“全部解压”。打开解压后的文件夹，双击 Skybreak.exe。

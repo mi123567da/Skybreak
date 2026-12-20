@@ -51,13 +51,13 @@ try {
     } else {
         [Environment]::SetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ',$null)
     }
-    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','BattleRecordFile.cs','BattleRecorder.cs'
+    $core='Relay.cs','Room.cs','Combat.cs','CombatFeedback.cs','Playcheck.cs','HudSizing.cs','FeelSpring.cs','BattleRecordFile.cs','BattleRecorder.cs','BotTactics.cs'
     foreach($name in $core){
         [IO.File]::WriteAllText((Join-Path $assets $name),[IO.File]::ReadAllText((Join-Path $source $name)).Replace("`r`n","`n"))
     }
     Copy-Item -LiteralPath (Join-Path $root 'Tests\Fixture.cs') -Destination $work
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'NetworkMetrics.cs') -Destination $work
-    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref","/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll")
+    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+','/define:UNITY_SCRIPTING',"/reference:$ref","/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll")
     $corePaths=@($core | ForEach-Object { Join-Path $assets $_ })
     & $dotnet $csc @flags /target:exe "/out:$work\NetworkMetrics.exe" @corePaths "$work\Fixture.cs" "$work\NetworkMetrics.cs"
     if($LASTEXITCODE){throw 'Network metrics compilation failed.'}
