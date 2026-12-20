@@ -55,6 +55,7 @@ namespace Skybreak
             public string name;
             public bool tap, bot, sprint, focus, grounded, received;
             public Intent command, press;
+            public JumpAssist jump;
             public CharacterController motor;
             public OperatorRig rig;
             public Brain brain;
@@ -72,6 +73,7 @@ namespace Skybreak
         }
 
         readonly List<Pilot> roster=new List<Pilot>(Capacity);
+        readonly FeelSpring feel=new FeelSpring();
         Pilot me;
         Phase phase;
         Panel panel;
@@ -228,7 +230,7 @@ namespace Skybreak
             if(client)goal=12;
             SelectStage(choice);
             phase=Phase.Home; panel=Panel.Main; pause=false; client=hosting=false;
-            mouseTurn=Vector2.zero;
+            mouseTurn=Vector2.zero; feel.Reset();
             notice=reason;
             gun.gameObject.SetActive(false); gunCam.enabled=false;
             CursorMode(false); sound.Menu(true);
@@ -294,7 +296,7 @@ namespace Skybreak
                 value+=nearest;
                 if(value>best){pos=candidate;best=value;}
             }
-            p.held=p.tap=p.grounded=false;p.life++;p.hp=100;
+            p.held=p.tap=p.grounded=false;p.jump.Reset();p.life++;p.hp=100;
             for(int w=0;w<Weapons;w++){p.clip[w]=Mag[w];p.stock[w]=Mag[w]*(w==1?5:4);}
             if(p.bot)p.gun=(p.id+2)%Weapons;else if(p.life==1)p.gun=0;
             p.shield=2.1f;p.respawn=p.reload=p.fall=p.sinceHurt=p.streak=0;
@@ -312,7 +314,7 @@ namespace Skybreak
         {
             selected=p.gun; ad=focusPhase=swapDelay=damageFx=hitFx=fragFx=0; killer="";
             respawnFade=p.life>1?.22f:0;
-            predictedShot=aimBloom=0; ResetInputClock();
+            predictedShot=aimBloom=0; p.jump.Reset(); feel.Reset(); ResetInputClock();
             mouseGuard=Time.unscaledTime+.16f; sound.Cue("spawn");
         }
         void Restart()
@@ -355,7 +357,8 @@ namespace Skybreak
             if(fourth.WasPressedThisFrame())selected=3;
             float scroll=wheel.ReadValue<float>();
             if(Mathf.Abs(scroll)>.01f && swapDelay<=0) {selected=(selected+Weapons+(scroll>0?-1:1))%Weapons;swapDelay=.12f;}
-            mouseTurn=look.ReadValue<Vector2>()*sensitivity*Mathf.Lerp(1,adsMultiplier,ad);
+            float currentFov=FeelSpring.AdsFov(baseFov,zoomAmount,ad,p.gun);
+            mouseTurn=look.ReadValue<Vector2>()*sensitivity*FeelSpring.AdsSensitivityScale(baseFov,currentFov,adsMultiplier,ad);
             c.yaw=Mathf.Repeat(p.yaw+mouseTurn.x,360);
             c.pitch=Mathf.Clamp(p.pitch-mouseTurn.y,-85,85);
             c.axis=Vector2.ClampMagnitude(walk.ReadValue<Vector2>(),1);
@@ -443,8 +446,9 @@ namespace Skybreak
             p.move=gap>acceleration*dt ? initial+delta*(acceleration*dt/gap) : target;
             var travel=p.move*dt+(initial-p.move)*(.5f*ramp);
             p.pace=p.move.magnitude/8.5f;
+            bool wasGrounded=p.grounded;
             if(p.grounded&&p.fall<0)p.fall=-2.6f;
-            if(input.jump&&p.grounded){p.fall=7.25f;if(p==me)sound.Cue("jump");}
+            if(p.jump.Step(p.grounded,input.jump,dt)){p.fall=7.25f;if(p==me)sound.Cue("jump");}
             const float gravity=23f;
             travel.y+=(p.fall-.5f*gravity*dt)*dt;
             p.fall-=gravity*dt;
@@ -452,6 +456,7 @@ namespace Skybreak
             var flags=p.motor.Move(travel+adj);
             if((flags&CollisionFlags.Above)!=0)p.fall=Mathf.Min(p.fall,0);
             p.grounded=(flags&CollisionFlags.Below)!=0;
+            if(p==me && !wasGrounded && p.grounded)feel.AddLanding(-p.fall);
             if(p.Pos.y < -6 && !client)Respawn(p);
         }
         void Present(float dt)
@@ -468,8 +473,11 @@ namespace Skybreak
             if(!me.Alive)return;
             focusPhase=Mathf.MoveTowards(focusPhase,me.focus && me.reload<=0 ? 1:0,dt*5.8f);
             ad=focusPhase*focusPhase*(3-2*focusPhase);
-            view.transform.SetPositionAndRotation(me.Eye,Quaternion.Euler(me.pitch,me.yaw,0));
-            view.fieldOfView=baseFov-zoomAmount*ad*(me.gun==3?1.36f:me.gun==2?.78f:1);
+            feel.Step(dt);
+            Vector3 eye=me.Eye+Vector3.up*feel.HeightOffset(weaponMotion);
+            float viewPitch=Mathf.Clamp(me.pitch+feel.PitchOffset(weaponMotion),-89f,89f);
+            view.transform.SetPositionAndRotation(eye,Quaternion.Euler(viewPitch,me.yaw+feel.YawOffset(weaponMotion),0));
+            view.fieldOfView=FeelSpring.AdsFov(baseFov,zoomAmount,ad,me.gun);
             gunCam.fieldOfView=Mathf.Lerp(68,48,ad);
             float progress=me.reload>0 ? 1-Mathf.Clamp01(me.reload/ReloadTime[me.gun]):-1;
             gun.Pose(me.gun,ad,me.pace,progress,mouseTurn.x,mouseTurn.y,me.sprint);

@@ -1,0 +1,406 @@
+// 独立确定性手感测试套件：由 Verify.ps1 编译运行，绝不导入 Unity Assets。
+using System;
+using UnityEngine;
+
+namespace Skybreak
+{
+    public sealed partial class Relay
+    {
+        static int feelRan, feelFailed;
+
+        static void Assert(bool condition, string why)
+        {
+            if (!condition) throw new Exception(why);
+        }
+
+        static void FeelCase(string label, Action run)
+        {
+            feelRan++;
+            Time.unscaledTime = 1f;
+            Time.deltaTime = 1f / 60f;
+            Physics.wall = float.PositiveInfinity;
+            try
+            {
+                run();
+                Console.WriteLine("PASS " + label);
+            }
+            catch (Exception e)
+            {
+                feelFailed++;
+                Console.WriteLine("FAIL " + label + " | " + e.GetType().Name + " " + e.Message);
+            }
+        }
+
+        static Relay CreateFeelRig()
+        {
+            var r = new GameObject("MOVEFEEL").AddComponent<Relay>();
+            r.playerName = "TESTER";
+            r.address = "127.0.0.1";
+            r.rng = new System.Random(7);
+            r.starts = new[] { new Vector3(0, 0, 10), new Vector3(0, 0, -10) };
+            r.nav = new ArenaNav();
+            r.view = r.gameObject.AddComponent<Camera>();
+            r.gunCam = r.gameObject.AddComponent<Camera>();
+            r.effects = r.gameObject.AddComponent<ImpactFX>();
+            r.sound = r.gameObject.AddComponent<Soundscape>();
+            r.gun = new GameObject("gun").AddComponent<ViewGun>();
+            r.Bind();
+            r.Home();
+            r.botCount = 0;
+            r.Begin(true);
+            r.me.Place(Vector3.zero);
+            r.me.grounded = true;
+            r.me.move = Vector3.zero;
+            r.me.fall = 0f;
+            r.me.yaw = 0f;
+            r.me.pitch = 0f;
+            r.me.jump.Reset();
+            r.feel.Reset();
+            return r;
+        }
+
+        static float MeasurePeakPitch(int gun)
+        {
+            var s = new FeelSpring();
+            s.PunchWeapon(gun, 0f);
+            float peak = 0f;
+            const float dt = 1f / 240f;
+            for (int i = 0; i < 240; i++)
+            {
+                s.Step(dt);
+                float mag = -s.PitchOffset(1f);
+                if (mag > peak) peak = mag;
+            }
+            return peak;
+        }
+
+        static int Main()
+        {
+            FeelCase("jump buffer triggers on landing within 110ms window", () =>
+            {
+                var j = new JumpAssist();
+                // 空中落地前 70ms 按下跳跃，未落地时不触发
+                Assert(!j.Step(false, true, 0.01f), "jumped in mid-air without ground");
+                Assert(j.BufferTimer > 0.10f, "buffer timer not armed");
+                for (int i = 0; i < 6; i++)
+                    Assert(!j.Step(false, false, 0.01f), "premature jump during fall");
+                // 第 70ms 落地瞬间自动起跳，并清零双计时器
+                Assert(j.Step(true, false, 0.01f), "buffered jump failed on touchdown");
+                Assert(j.BufferTimer == 0f && j.CoyoteTimer == 0f, "timers not cleared after buffered jump");
+            });
+
+            FeelCase("jump buffer expires after 110ms window", () =>
+            {
+                var j = new JumpAssist();
+                Assert(!j.Step(false, true, 0.01f), "jumped in mid-air");
+                for (int i = 0; i < 12; i++)
+                    Assert(!j.Step(false, false, 0.01f), "unexpected jump while airborne");
+                Assert(j.BufferTimer == 0f, "buffer did not expire after 120ms");
+                Assert(!j.Step(true, false, 0.01f), "expired jump buffer fired on landing");
+            });
+
+            FeelCase("coyote time allows jump within 100ms after walking off ledge", () =>
+            {
+                var j = new JumpAssist();
+                // 站立在平台上建立土狼时间
+                Assert(!j.Step(true, false, 0.016f), "unexpected jump without press");
+                Assert(Math.Abs(j.CoyoteTimer - JumpAssist.CoyoteWindow) < 1e-6f, "coyote not armed on ground");
+                // 自然走下边缘 80ms 内（4 * 20ms = 80ms < 100ms）按下跳跃仍可起跳
+                for (int i = 0; i < 3; i++)
+                    Assert(!j.Step(false, false, 0.02f), "jumped without input");
+                Assert(j.Step(false, true, 0.02f), "coyote jump rejected at 80ms off ledge");
+                Assert(j.CoyoteTimer == 0f && j.BufferTimer == 0f, "coyote not cleared after trigger");
+            });
+
+            FeelCase("coyote time expires after 100ms off ledge", () =>
+            {
+                var j = new JumpAssist();
+                Assert(!j.Step(true, false, 0.016f), "unexpected jump on ground");
+                for (int i = 0; i < 5; i++)
+                    Assert(!j.Step(false, false, 0.022f), "unexpected jump off ledge");
+                Assert(j.CoyoteTimer == 0f, "coyote did not expire after 110ms");
+                Assert(!j.Step(false, true, 0.016f), "expired coyote allowed air jump");
+            });
+
+            FeelCase("coyote time cleared immediately after active jump prevents double jump", () =>
+            {
+                var j = new JumpAssist();
+                Assert(j.Step(true, true, 0.016f), "initial grounded jump failed");
+                Assert(j.CoyoteTimer == 0f && j.BufferTimer == 0f, "coyote survived active jump");
+                // 起跳后 16ms、32ms、64ms 连按空格均严禁二段跳
+                Assert(!j.Step(false, true, 0.016f), "double jump triggered at 16ms");
+                Assert(!j.Step(false, true, 0.016f), "double jump triggered at 32ms");
+                Assert(!j.Step(false, true, 0.032f), "double jump triggered at 64ms");
+            });
+
+            FeelCase("Relay.Move integrates jump buffer on touchdown and coyote time off ledge", () =>
+            {
+                // 场景 A：落地前 50ms 提前按空格，落地后自动起跳
+                var r = CreateFeelRig();
+                var p = r.me;
+                p.Place(new Vector3(0, 0.30f, 0));
+                p.grounded = false;
+                p.fall = -6f;
+                p.jump.Reset();
+                float dt = 1f / 60f;
+                bool pressed = false, bounced = false;
+                for (int i = 0; i < 15; i++)
+                {
+                    bool trigger = !pressed && i == 1;
+                    if (trigger) pressed = true;
+                    r.Move(p, new Intent { jump = trigger }, dt);
+                    if (p.fall > 5f) { bounced = true; break; }
+                }
+                Assert(bounced, "Relay.Move did not trigger buffered jump on landing");
+
+                // 场景 B：自然走下边缘 60ms 内按空格可跳，起跳后连按绝不二段跳
+                var r2 = CreateFeelRig();
+                var p2 = r2.me;
+                r2.Move(p2, default, dt); // 在地面建立 coyote
+                p2.motor.testVoid = true;
+                r2.Move(p2, default, dt); // 走下边缘，grounded 变为 false
+                Assert(!p2.grounded, "pilot still grounded over void");
+                r2.Move(p2, default, 0.03f);
+                r2.Move(p2, default, 0.03f);
+                r2.Move(p2, new Intent { jump = true }, 0.02f); // 80ms 内起跳
+                Assert(p2.fall > 6f, "Relay.Move failed coyote jump within 100ms");
+                float afterJumpFall = p2.fall;
+                r2.Move(p2, new Intent { jump = true }, dt);
+                Assert(p2.fall < afterJumpFall, "Relay.Move allowed double jump right after takeoff");
+            });
+
+            FeelCase("ADS sensitivity scale is identically 1.0 at hip (ad=0)", () =>
+            {
+                Assert(FeelSpring.AdsSensitivityScale(68f, 68f, 0.70f, 0f) == 1f, "hip scale != 1 at matching FOV");
+                Assert(FeelSpring.AdsSensitivityScale(68f, 47.6f, 0.70f, 0f) == 1f, "hip scale != 1 at zoomed FOV");
+                Assert(FeelSpring.AdsSensitivityScale(85f, 55f, 0.25f, -0.5f) == 1f, "negative ad did not clamp to 1");
+                Assert(FeelSpring.AdsSensitivityScale(float.NaN, float.NaN, float.NaN, 0f) == 1f, "NaN hip failed");
+            });
+
+            FeelCase("ADS sensitivity scale matches focal-length tangent ratio and is monotonic", () =>
+            {
+                const float baseFov = 68f, zoom = 15f, adsMult = 0.70f;
+                float fovVx = FeelSpring.AdsFov(baseFov, zoom, 1f, 2); // 0.78x -> 56.3
+                float fovAx = FeelSpring.AdsFov(baseFov, zoom, 1f, 0); // 1.00x -> 53.0
+                float fovSg = FeelSpring.AdsFov(baseFov, zoom, 1f, 1); // 1.00x -> 53.0
+                float fovMr = FeelSpring.AdsFov(baseFov, zoom, 1f, 3); // 1.36x -> 47.6
+
+                float sVx = FeelSpring.AdsSensitivityScale(baseFov, fovVx, adsMult, 1f);
+                float sAx = FeelSpring.AdsSensitivityScale(baseFov, fovAx, adsMult, 1f);
+                float sSg = FeelSpring.AdsSensitivityScale(baseFov, fovSg, adsMult, 1f);
+                float sMr = FeelSpring.AdsSensitivityScale(baseFov, fovMr, adsMult, 1f);
+
+                // 精确匹配 tan(currentFov/2) / tan(baseFov/2) * adsMultiplier
+                double expectedMr = Math.Tan(fovMr * Math.PI / 360.0) / Math.Tan(baseFov * Math.PI / 360.0) * adsMult;
+                Assert(Math.Abs(sMr - expectedMr) < 1e-5, $"MR-12 scale {sMr} != focal ratio {expectedMr}");
+                Assert(Math.Abs(sAx - sSg) < 1e-6f, "AX-30 and SG-7 identical FOV produced different scales");
+                // 倍率越高（FOV 越小），灵敏度越低：MR-12 < AX-30 < VX-45 < 1.0
+                Assert(sMr < sAx && sAx < sVx && sVx < 1f, $"non-monotonic ADS scales MR={sMr} AX={sAx} VX={sVx}");
+
+                // ad 从 0 -> 1 过程严格单调递减
+                float prev = 1.01f;
+                for (int i = 0; i <= 10; i++)
+                {
+                    float ad = i / 10f;
+                    float curFov = FeelSpring.AdsFov(baseFov, zoom, ad, 3);
+                    float scale = FeelSpring.AdsSensitivityScale(baseFov, curFov, adsMult, ad);
+                    Assert(scale < prev, $"ADS transition not monotonic at ad={ad}");
+                    prev = scale;
+                }
+
+                // 当 zoomAmount=0（极简动态关闭缩放）时，焦距比为 1，退化为平滑 adsMultiplier
+                float noZoom = FeelSpring.AdsSensitivityScale(baseFov, baseFov, adsMult, 1f);
+                Assert(Math.Abs(noZoom - adsMult) < 1e-6f, "zero zoom did not match adsMultiplier");
+            });
+
+            FeelCase("Hookean spring punch rises to peak then returns smoothly to zero without overshoot or NaN", () =>
+            {
+                var s = new FeelSpring();
+                s.PunchWeapon(0, 0f);
+                float peak = 0f;
+                int peakFrame = -1;
+                bool passedPeak = false;
+                float prevMag = 0f;
+                const float dt = 1f / 120f;
+                for (int i = 1; i <= 180; i++)
+                {
+                    s.Step(dt);
+                    float p = s.PitchOffset(1f);
+                    float y = s.YawOffset(1f);
+                    float h = s.HeightOffset(1f);
+                    Assert(FeelSpring.Finite(p) && FeelSpring.Finite(y) && FeelSpring.Finite(h), "spring produced NaN/Inf");
+                    Assert(p <= 1e-5f, $"critically damped pitch overshot past zero: {p}");
+                    float mag = -p;
+                    if (mag > peak)
+                    {
+                        Assert(!passedPeak, "spring oscillated back up after passing peak");
+                        peak = mag;
+                        peakFrame = i;
+                    }
+                    else if (peak > 0f && mag < prevMag)
+                    {
+                        passedPeak = true;
+                    }
+                    prevMag = mag;
+                }
+                Assert(peak > 0.5f && peakFrame > 1 && peakFrame < 25, $"unexpected peak {peak} at frame {peakFrame}");
+                Assert(passedPeak, "spring never started recovering");
+                Assert(Math.Abs(s.PitchOffset(1f)) < 1e-4f && Math.Abs(s.YawOffset(1f)) < 1e-4f, "spring failed to settle to zero");
+
+                // 极端/非法输入不产生 NaN
+                s.Step(float.NaN);
+                s.Step(float.PositiveInfinity);
+                s.Step(-1f);
+                s.AddLanding(float.NaN);
+                Assert(FeelSpring.Finite(s.PitchOffset(1f)) && FeelSpring.Finite(s.HeightOffset(1f)), "NaN leaked on bad input");
+            });
+
+            FeelCase("Hookean spring is frame-rate independent across 60Hz and 240Hz", () =>
+            {
+                var s60 = new FeelSpring();
+                var s240 = new FeelSpring();
+                s60.PunchWeapon(1, 0f);
+                s240.PunchWeapon(1, 0f);
+                s60.AddLanding(11f);
+                s240.AddLanding(11f);
+
+                for (int i = 0; i < 3; i++) s60.Step(1f / 60f);
+                for (int i = 0; i < 12; i++) s240.Step(1f / 240f);
+                Assert(Math.Abs(s60.PitchOffset(1f) - s240.PitchOffset(1f)) < 1e-4f, "pitch diverged between 60Hz and 240Hz");
+                Assert(Math.Abs(s60.HeightOffset(1f) - s240.HeightOffset(1f)) < 1e-4f, "height diverged between 60Hz and 240Hz");
+
+                for (int i = 0; i < 6; i++) s60.Step(1f / 60f);
+                for (int i = 0; i < 24; i++) s240.Step(1f / 240f);
+                Assert(Math.Abs(s60.PitchOffset(1f) - s240.PitchOffset(1f)) < 1e-4f, "pitch diverged at 150ms");
+            });
+
+            FeelCase("all four weapons have distinct view punch signatures", () =>
+            {
+                float vx = MeasurePeakPitch(2);
+                float ax = MeasurePeakPitch(0);
+                float mr = MeasurePeakPitch(3);
+                float sg = MeasurePeakPitch(1);
+                Assert(vx > 0.25f && vx < ax && ax < mr && mr < sg,
+                    $"weapon punch hierarchy broken: VX={vx:F3} AX={ax:F3} MR={mr:F3} SG={sg:F3}");
+
+                // 连射水平微侧偏交替左右，避免单边飘移
+                var s = new FeelSpring();
+                s.PunchWeapon(0);
+                s.Step(0.02f);
+                float firstYaw = s.YawOffset(1f);
+                for (int i = 0; i < 40; i++) s.Step(0.02f);
+                s.PunchWeapon(0);
+                s.Step(0.02f);
+                float secondYaw = s.YawOffset(1f);
+                Assert(firstYaw > 0f && secondYaw < 0f, $"yaw kick did not alternate: first={firstYaw} second={secondYaw}");
+            });
+
+            FeelCase("minimal motion (weaponMotion=0) strictly zeroes view punch and landing dip", () =>
+            {
+                var s = new FeelSpring();
+                s.PunchWeapon(1, 0f);
+                s.AddLanding(14f);
+                s.Step(0.04f);
+                Assert(s.PitchOffset(1f) < -1f && s.HeightOffset(1f) < -0.05f, "raw spring not active");
+                Assert(s.PitchOffset(0f) == 0f && s.YawOffset(0f) == 0f && s.HeightOffset(0f) == 0f,
+                    "minimal motion failed to zero FeelSpring outputs");
+
+                // 端到端验证 Relay.Present 在 weaponMotion=0 时相机零偏移
+                var r = CreateFeelRig();
+                r.weaponMotion = 0f;
+                r.me.gun = 1;
+                r.me.pitch = 7f;
+                r.me.yaw = 35f;
+                r.Kick(r.me);
+                r.feel.AddLanding(13f);
+                r.Present(1f / 60f);
+                Assert(Vector3.Distance(r.view.transform.position, r.me.Eye) == 0f, "camera position moved under minimal motion");
+                Assert(r.view.transform.rotation.eulerAngles.x == 7f && r.view.transform.rotation.eulerAngles.y == 35f,
+                    "camera rotation moved under minimal motion");
+            });
+
+            FeelCase("landing dip threshold ignores low drops and triggers on high-platform impact", () =>
+            {
+                var s = new FeelSpring();
+                Assert(!s.AddLanding(0f), "zero speed triggered landing");
+                Assert(!s.AddLanding(2.6f), "ground rest fall triggered landing");
+                Assert(!s.AddLanding(FeelSpring.LandingSpeedThreshold), "exact threshold triggered landing");
+                s.Step(0.04f);
+                Assert(s.HeightOffset(1f) == 0f, "sub-threshold landing moved height spring");
+
+                var low = new FeelSpring();
+                var high = new FeelSpring();
+                Assert(low.AddLanding(8.0f), "8 m/s impact did not trigger landing dip");
+                Assert(high.AddLanding(13.0f), "13 m/s impact did not trigger landing dip");
+                low.Step(0.05f);
+                high.Step(0.05f);
+                float dipLow = -low.HeightOffset(1f);
+                float dipHigh = -high.HeightOffset(1f);
+                Assert(dipLow > 0.01f && dipHigh > dipLow, $"landing dip did not scale: low={dipLow} high={dipHigh}");
+
+                for (int i = 0; i < 60; i++) high.Step(1f / 60f);
+                Assert(Math.Abs(high.HeightOffset(1f)) < 1e-4f, "landing dip did not recover to zero");
+            });
+
+            FeelCase("Relay.Kick and Relay.Present apply visual view punch without mutating me.pitch or me.yaw", () =>
+            {
+                var r = CreateFeelRig();
+                r.weaponMotion = 0.65f;
+                r.me.gun = 1; // SG-7
+                r.me.pitch = 4.5f;
+                r.me.yaw = 120f;
+                r.Kick(r.me);
+                r.Present(1f / 60f);
+                Assert(r.me.pitch == 4.5f && r.me.yaw == 120f, "view punch mutated logical me.pitch/me.yaw");
+                float visualPitch = r.view.transform.rotation.eulerAngles.x;
+                Assert(visualPitch < 4.5f - 0.5f, $"visual pitch did not kick upward: {visualPitch}");
+                // 持续回正后视觉视角回到逻辑视角
+                for (int i = 0; i < 90; i++) r.Present(1f / 60f);
+                Assert(Math.Abs(r.view.transform.rotation.eulerAngles.x - 4.5f) < 1e-3f, "visual pitch failed to settle back");
+                Assert(r.me.pitch == 4.5f && r.me.yaw == 120f, "logical aim drifted during recovery");
+            });
+
+            FeelCase("Relay.Move high-platform landing dips camera height then smoothly recovers", () =>
+            {
+                var r = CreateFeelRig();
+                r.weaponMotion = 0.8f;
+                var p = r.me;
+                p.Place(new Vector3(0, 3.0f, 0));
+                p.grounded = false;
+                p.fall = 0f;
+                float dt = 1f / 60f;
+                bool touched = false;
+                for (int i = 0; i < 60; i++)
+                {
+                    r.Move(p, default, dt);
+                    if (p.grounded) { touched = true; break; }
+                }
+                Assert(touched, "pilot did not land from 3m platform");
+                r.Present(dt);
+                float dippedY = r.view.transform.position.y;
+                Assert(dippedY < p.Eye.y - 0.01f, $"camera did not dip on 3m landing: cam={dippedY} eye={p.Eye.y}");
+                for (int i = 0; i < 60; i++) r.Present(dt);
+                Assert(Math.Abs(r.view.transform.position.y - p.Eye.y) < 1e-3f, "camera height dip did not recover");
+            });
+
+            FeelCase("FreshLife resets JumpAssist timers and FeelSpring offsets", () =>
+            {
+                var r = CreateFeelRig();
+                r.weaponMotion = 1f;
+                r.me.jump.Step(false, true, 0.01f);
+                r.Kick(r.me);
+                r.feel.AddLanding(12f);
+                r.feel.Step(0.04f);
+                Assert(r.me.jump.BufferTimer > 0f && r.feel.PitchOffset(1f) < 0f && r.feel.HeightOffset(1f) < 0f,
+                    "pre-respawn state not armed");
+                r.FreshLife(r.me);
+                Assert(r.me.jump.BufferTimer == 0f && r.me.jump.CoyoteTimer == 0f, "FreshLife left JumpAssist timers");
+                Assert(r.feel.PitchOffset(1f) == 0f && r.feel.YawOffset(1f) == 0f && r.feel.HeightOffset(1f) == 0f,
+                    "FreshLife left FeelSpring offsets");
+            });
+
+            Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
+            return feelFailed == 0 ? 0 : 1;
+        }
+    }
+}

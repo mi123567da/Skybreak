@@ -42,7 +42,7 @@ try {
         $previous[$key]=[Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key,$settings[$key])
     }
-    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','BattleRecordFile.cs','BattleRecorder.cs'
+    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','FeelSpring.cs','BattleRecordFile.cs','BattleRecorder.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
         if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))
@@ -108,21 +108,28 @@ try {
     if($LASTEXITCODE){throw 'Managed test compilation failed.'}
     & $dotnet $csc @flags /target:exe "/out:$work\RecordCases.exe" (Join-Path $assets 'BattleRecordFile.cs') "$tests\RecordCases.cs"
     if($LASTEXITCODE){throw 'Battle record test compilation failed.'}
+    & $dotnet $csc @flags /target:exe "/out:$work\MoveFeelCases.exe" @files "$tests\Fixture.cs" "$tests\MoveFeelCases.cs"
+    if($LASTEXITCODE){throw 'Move feel test compilation failed.'}
     if ($unityRoot) {
         Copy-Item -LiteralPath "$unityRoot\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
         & $mono "$work\Cases.exe"
         if($LASTEXITCODE){throw 'One or more review cases failed.'}
         & $mono "$work\RecordCases.exe"
         if($LASTEXITCODE){throw 'Battle record review cases failed.'}
+        & $mono "$work\MoveFeelCases.exe"
+        if($LASTEXITCODE){throw 'Move feel review cases failed.'}
     } else {
         $runtimeVersion = ([version]$sdk.Name).ToString(2)
         $runtimeConfig = '{"runtimeOptions":{"tfm":"net' + $runtimeVersion + '","framework":{"name":"Microsoft.NETCore.App","version":"' + $runtimeVersion + '.0"}}}'
         [IO.File]::WriteAllText((Join-Path $work 'Cases.runtimeconfig.json'), $runtimeConfig)
         [IO.File]::WriteAllText((Join-Path $work 'RecordCases.runtimeconfig.json'), $runtimeConfig)
+        [IO.File]::WriteAllText((Join-Path $work 'MoveFeelCases.runtimeconfig.json'), $runtimeConfig)
         & $dotnet "$work\Cases.exe"
         if($LASTEXITCODE){throw 'One or more review cases failed.'}
         & $dotnet "$work\RecordCases.exe"
         if($LASTEXITCODE){throw 'Battle record review cases failed.'}
+        & $dotnet "$work\MoveFeelCases.exe"
+        if($LASTEXITCODE){throw 'Move feel review cases failed.'}
     }
 } finally {
     Pop-Location
