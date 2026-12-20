@@ -185,7 +185,11 @@ namespace Skybreak
         }
         void Pause(bool on)
         {
-            pause=on; CursorMode(!on && phase==Phase.Match); panel=Panel.Main;
+            pause=on; mouseTurn=Vector2.zero;
+            if(on && me!=null){
+                me.focus=false;me.command.focus=false;me.press.focus=false;focusPhase=0;
+            }
+            CursorMode(!on && phase==Phase.Match); panel=Panel.Main;
             sound.Cue("click");
         }
         void Save()

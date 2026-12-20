@@ -116,7 +116,8 @@ namespace Skybreak
             float t=Mathf.InverseLerp(min,max,value);
             Box(x,y+47,w,4,A(Paper,.25f));Box(x,y+47,w*t,4,Acid);Box(x+t*w-4,y+39,8,20,Paper);
         }
-        static readonly string[] Pages={"操作","画面","舒适"};
+        static readonly string[] Pages={"操作","画面","瞄准"};
+        bool CompactMenu => Screen.width<=960 || Screen.height<=540;
         void Options(float x,float y,float w)
         {
             float cell=(w-12)/3;
@@ -133,12 +134,12 @@ namespace Skybreak
             y+=58;
             if(page==0){
                 Slider("鼠标灵敏度",x,y,w,ref sensitivity,.025f,.30f,(sensitivity*100).ToString("0.0"));
-                Slider("开镜灵敏度",x,y+68,w,ref adsMultiplier,.25f,1.2f,Percent(adsMultiplier));
-                Slider("主音量",x,y+136,w,ref volume,0,1,Percent(volume));
+                float step=CompactMenu?56:68;
+                Slider("主音量",x,y+step,w,ref volume,0,1,Percent(volume));
                 if(!testing)AudioListener.volume=volume;
-                Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,x,y+218,w);
-                Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,x,y+280,w);
-                Txt("对手设置在下一次开战时生效",x,y+342,w,24,15,Muted);
+                Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,x,y+step*2+10,w);
+                Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,x,y+step*3+10,w);
+                Txt("对手设置在下一次开战时生效",x,y+step*4+10,w,24,15,Muted);
             }else if(page==1){
                 int prev=preset, old=limit, hud=monitor;
                 Stepper("渲染质量",Presets[preset],ref preset,0,2,x,y+4,w);
@@ -155,21 +156,26 @@ namespace Skybreak
                 if(Button(Screen.fullScreen?"切回窗口":"无边框全屏","F11",x,y+270,w,48))SetScreenMode(!Screen.fullScreen);
                 Txt("性能统计显示帧率、帧时间和最近两秒的波动。",x,y+332,w,29,15,Muted);
             }else{
-                Slider("垂直视野",x,y,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
-                Slider("开镜视野缩小",x,y+69,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
-                Slider("枪身晃动",x,y+138,w,ref weaponMotion,0,1,Percent(weaponMotion));
-                Slider("枪焰与受击亮度",x,y+207,w,ref flashLevel,0,1,Percent(flashLevel));
-                if(Button("极简动态","关闭缩放、晃动与枪焰",x,y+282,w,48)){
+                float step=CompactMenu?56:69;
+                Slider("开镜灵敏度",x,y,w,ref adsMultiplier,.25f,1.2f,Percent(adsMultiplier));
+                Slider("垂直视野",x,y+step,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
+                Slider("开镜视野缩小",x,y+step*2,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
+                Slider("枪身晃动",x,y+step*3,w,ref weaponMotion,0,1,Percent(weaponMotion));
+                Slider("枪焰与受击亮度",x,y+step*4,w,ref flashLevel,0,1,Percent(flashLevel));
+                float actionY=y+step*5+10;
+                if(Button("极简动态","关闭缩放、晃动与枪焰",x,actionY,w,48)){
                     zoomAmount=weaponMotion=flashLevel=0;
                     Save();
                 }
                 ApplyComfort();
-                Txt("始终保持地平线稳定，冲刺时视野不变。",x,y+342,w,24,15,Muted);
+                Txt("右键按住开镜，松开恢复腰射。",x,actionY+58,w,24,15,Acid,0,1);
+                Txt("始终保持地平线稳定，冲刺时视野不变。",x,actionY+87,w,24,15,Muted);
             }
         }
         static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
         void Menu(bool overlay)
         {
+            bool compact=CompactMenu;
             float left=Mathf.Max(58,W*.067f), y=H*.5f-308;
             float w=414;
             Box(0,0,W,H,Color.white,fade);
@@ -187,30 +193,49 @@ namespace Skybreak
                 Box(left+4,y+140,53,5,Acid);
                 Txt("断   空",left+74,y+117,180,48,26,Paper,0,1);
                 Txt(Maps[stage]+"     /     自由混战",left+192,y+122,337,42,16,Muted);
-                float m=y+201;
-                if(Button("快速开战","VS  AI",left,m,w,70,true)){Begin(false);return;}
-                if(Button("切换地图",Sectors[choice]+"    /    M",left,m+80,w,57))panel=Panel.Maps;
-                if(Button("创建房间","HOST",left,m+144,w,54))panel=Panel.Room;
-                if(Button("加入房间","JOIN",left,m+205,w,54))panel=Panel.Join;
-                if(Button("操作指南","KEYS",left,m+266,w,50))panel=Panel.Controls;
-                if(Button("游戏设置","SETTINGS",left,m+323,w,50))panel=Panel.Settings;
-                if(Button("退出游戏","EXIT",left,m+380,w,50)){Save();Application.Quit();}
+                float m=y+(compact?150:201);
+                if(Button("快速开战","VS  AI",left,m,w,compact?58:70,true)){Begin(false);return;}
+                if(compact){
+                    float row=m+62;
+                    if(Button("切换地图",Sectors[choice]+"    /    M",left,row,w,44))panel=Panel.Maps; row+=48;
+                    if(Button("创建房间","HOST",left,row,w,44))panel=Panel.Room; row+=48;
+                    if(Button("加入房间","JOIN",left,row,w,44))panel=Panel.Join; row+=48;
+                    if(Button("操作指南","KEYS",left,row,w,44))panel=Panel.Controls; row+=48;
+                    if(Button("游戏设置","SETTINGS",left,row,w,44))panel=Panel.Settings; row+=48;
+                    if(Button("退出游戏","EXIT",left,row,w,44)){Save();Application.Quit();}
+                }else{
+                    if(Button("切换地图",Sectors[choice]+"    /    M",left,m+80,w,57))panel=Panel.Maps;
+                    if(Button("创建房间","HOST",left,m+144,w,54))panel=Panel.Room;
+                    if(Button("加入房间","JOIN",left,m+205,w,54))panel=Panel.Join;
+                    if(Button("操作指南","KEYS",left,m+266,w,50))panel=Panel.Controls;
+                    if(Button("游戏设置","SETTINGS",left,m+323,w,50))panel=Panel.Settings;
+                    if(Button("退出游戏","EXIT",left,m+380,w,50)){Save();Application.Quit();}
+                }
             }else if(panel==Panel.Main){
                 Txt("暂停菜单",left,y+31,w,86,52,Paper,0,1);
                 Txt(hosting||client?"联机对局仍在进行":"已暂停单人对局",left,y+129,w,36,19,Muted);
-                if(Button("继续战斗","ESC",left,y+215,w,72,true))Pause(false);
-                if(Button("游戏设置","SETTINGS",left,y+302,w,60))panel=Panel.Settings;
-                if(Button("操作指南","KEYS",left,y+373,w,60))panel=Panel.Controls;
-                if(Button(hosting?"关闭房间":"返回大厅","LEAVE",left,y+473,w,60))Home();
+                if(compact){
+                    float row=y+170;
+                    if(Button("继续战斗","ESC",left,row,w,58,true))Pause(false); row+=66;
+                    if(Button("游戏设置","SETTINGS",left,row,w,48))panel=Panel.Settings; row+=56;
+                    if(Button("操作指南","KEYS",left,row,w,48))panel=Panel.Controls; row+=56;
+                    if(Button(hosting?"关闭房间":"返回大厅","LEAVE",left,row,w,48))Home();
+                }else{
+                    if(Button("继续战斗","ESC",left,y+215,w,72,true))Pause(false);
+                    if(Button("游戏设置","SETTINGS",left,y+302,w,60))panel=Panel.Settings;
+                    if(Button("操作指南","KEYS",left,y+373,w,60))panel=Panel.Controls;
+                    if(Button(hosting?"关闭房间":"返回大厅","LEAVE",left,y+473,w,60))Home();
+                }
             }else {
                 string title=panel==Panel.Maps?"选择地图":panel==Panel.Room?"创建房间":panel==Panel.Join?"加入房间":panel==Panel.Controls?"操作指南":"游戏设置";
-                Txt(title,left,y+5,w+100,82,48,Paper,0,1);Box(left,y+99,52,4,Acid);y+=133;
+                Txt(title,left,y+5,w+100,82,48,Paper,0,1);Box(left,y+99,52,4,Acid);y+=compact?100:133;
                 if(panel==Panel.Maps){
+                    float mapStep=compact?45:63;
                     for(int i=0;i<StageCount;i++){
-                        if(Button(Maps[i],Sectors[i],left,y+i*63,w,55,choice==i)){choice=i;Save();}
+                        if(Button(Maps[i],Sectors[i],left,y+i*mapStep,w,compact?42:55,choice==i)){choice=i;Save();}
                     }
-                    Txt("左右方向键预览    /    ESC 返回大厅",left,y+313,w,30,15,Muted);
-                    if(Button("快速开战","ENTER",left,y+354,w,66,true)){Begin(false);return;}
+                    Txt("左右方向键预览    /    ESC 返回大厅",left,y+(compact?232:313),w,30,15,Muted);
+                    if(Button("快速开战","ENTER",left,y+(compact?265:354),w,compact?54:66,true)){Begin(false);return;}
                 }
                 if(panel==Panel.Room){
                     playerName=Entry("你的代号",playerName,12,left,y,w);
@@ -220,25 +245,27 @@ namespace Skybreak
                     Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,y+237,w);
                     if(previous!=choice)Save();
                     Txt("房主 IP    "+localAddress,left,y+297,w+300,35,17,Ice,0,1);
-                    if(Button("开启对局","TCP   27941",left,y+348,w,70,true)) {Begin(true);return;}
+                    if(Button("开启对局","TCP   27941",left,y+(compact?300:348),w,compact?58:70,true)) {Begin(true);return;}
                 }
                 if(panel==Panel.Join){
                     playerName=Entry("你的代号",playerName,12,left,y,w);
                     address=Entry("房主的 IPv4 地址",address,15,left,y+115,w);
                     Txt("连接到同一局域网，输入房主显示的地址。",left,y+232,w+120,34,17,Muted);
                     Txt("房间可容纳 8 人，满员时优先替换机器人。",left,y+269,w+120,34,17,Muted);
-                    if(Button("连接房间","CONNECT",left,y+348,w,70,true)){Join();return;}
+                    if(Button("连接房间","CONNECT",left,y+(compact?300:348),w,compact?58:70,true)){Join();return;}
                 }
                 if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
                     string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
                     string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC","F11   /   ALT + ENTER","F3"};
+                    float rowStep=compact?35:45;
                     for(int i=0;i<names.Length;i++){
-                        Txt(names[i],left,y+45*i,w,45,18,Paper);
-                        Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));
+                        Txt(names[i],left,y+rowStep*i,w,rowStep,18,Paper);
+                        Txt(binds[i],left,y+rowStep*i,w,rowStep,18,Acid,2,1);Box(left,y+rowStep*i+rowStep-2,w,1,A(Paper,.14f));
                     }
                 }
-                if(Button("返回","BACK",left,y+433,w,56)){Save();panel=Panel.Main;}
+                float backY=compact?(panel==Panel.Settings?y+430:y+330):y+433;
+                if(Button("返回","BACK",left,backY,w,compact?48:56)){Save();panel=Panel.Main;}
             }
             if(!string.IsNullOrEmpty(notice)){
                 Box(left-4,H-110,545,44,A(Ink,.94f));Txt(notice,left+10,H-110,540,44,17,Rust,0,1);

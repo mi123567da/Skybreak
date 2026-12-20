@@ -116,6 +116,16 @@ namespace Skybreak
                 }
                 Box(x-2.5f,y-2.5f,5,5,A(Ink,.7f));Box(x-1.5f,y-1.5f,3,3,Paper);
             }
+            if(ad>=.78f){
+                float focus=Mathf.InverseLerp(.78f,1,ad);
+                float gap=Mathf.Lerp(5.5f,3.5f,focus), length=Mathf.Lerp(7,5,focus);
+                Color reticle=A(Ice,.78f+.18f*focus);
+                Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),2.2f,reticle);
+                Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),2.2f,reticle);
+                Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),2.2f,reticle);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),2.2f,reticle);
+                Box(x-2.5f,y-2.5f,5,5,A(Acid,.9f));
+            }
             if(hitFx>0){
                 for(int i=0;i<4;i++){
                     var dir=new Vector2(i%2==0?1:-1,i<2?1:-1);
