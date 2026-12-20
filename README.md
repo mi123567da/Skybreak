@@ -52,6 +52,25 @@
 
 玩家和机器人共用 8 个席位。房间满员时新玩家可以替换机器人，离开时按房主的设置补位。房主裁定移动、命中、伤害与得分。客户端预测本地移动。联机时菜单不暂停比赛。房主退出即关闭房间。适用于可信局域网，无账号验证、公网匹配或房主迁移。
 
+## 联机调试与战斗记录
+
+现有联机架构由房主裁定移动、命中、伤害与得分，完整输入重放会受到客户端预测和随机散布影响。本分支提供一个默认关闭的主机侧战斗记录，适合排查联机问题和复盘关键事件。它按逐行 JSON 保存回合、玩家进出、出生、射击、伤害、击杀结果和 25Hz 状态快照，记录写入时会立即刷新，异常退出前已经写入的行仍可检查。
+
+在 Windows x64 成品目录执行以下命令，记录会放进当前目录的 `Records` 文件夹。
+
+```powershell
+./Skybreak.exe -skyRecord yes
+```
+
+也可以指定文件名。已有文件不会被覆盖，会自动加上序号。
+
+```powershell
+./Skybreak.exe -skyRecord ./Records/duel.skylog
+pwsh -File ./Tools/Replay/Inspect-SkybreakRecord.ps1 -InputPath ./Builds/Windows/Records/duel.skylog
+```
+
+只有房主写入记录。客户端不改变协议，也不会生成空记录。离线检查器默认接受损坏的最后一行并报告 `partialFinalLine=True`，中间行损坏或时间倒退会失败。
+
 ## 开发与验证
 
 主分支使用 **Unity 6000.7.1f1** 和 URP 17.7.0。用 Unity Hub 打开 `Game`，加载 `Assets/Scenes/Relay09.unity`，按 Play。入口在 `Assets/Skybreak/Relay.cs`。关卡可以通过 **Skybreak → Bake All Stages** 更新。没有预制体的编辑器工作区可按需直接生成场地。
@@ -67,6 +86,7 @@ pwsh -File ./Tests/WireLoopback.ps1 -UnityData "<Unity 安装目录>\Editor\Data
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario duel -Stage 2 -Seconds 36
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario full -Stage 4 -Seconds 68
 pwsh -File ./Tests/RoomSmoke.ps1 -Scenario squad -Stage 1 -Seconds 49
+pwsh -File ./Tests/RecordSmoke.ps1
 pwsh -File ./Tools/Package.ps1 -Output "./Artifacts"
 ```
 

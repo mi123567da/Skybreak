@@ -25,10 +25,10 @@ namespace Skybreak
                 preset=Mathf.Clamp(PlayerPrefs.GetInt("pcTier",1),0,2);
                 limit=Mathf.Clamp(PlayerPrefs.GetInt("pcSync",5),0,FrameCaps.Length-1);
                 monitor=Mathf.Clamp(PlayerPrefs.GetInt("stats",0),0,1);
-                weaponMotion=Mathf.Clamp01(PlayerPrefs.GetFloat("motion",.40f));
-                flashLevel=Mathf.Clamp01(PlayerPrefs.GetFloat("flashes",.32f));
-                adsMultiplier=Mathf.Clamp(PlayerPrefs.GetFloat("adsSens",.70f),.25f,1.2f);
-                zoomAmount=Mathf.Clamp(PlayerPrefs.GetFloat("zoom",15),0,22);
+                weaponMotion=SafePreference(PlayerPrefs.GetFloat("motion",.40f),.40f,0,1);
+                flashLevel=SafePreference(PlayerPrefs.GetFloat("flashes",.32f),.32f,0,1);
+                adsMultiplier=SafePreference(PlayerPrefs.GetFloat("adsSens",.70f),.70f,.25f,1.2f);
+                zoomAmount=SafePreference(PlayerPrefs.GetFloat("zoom",15),15,0,22);
             }else{
                 if(int.TryParse(Option("-tier"),out int choice))preset=Mathf.Clamp(choice,0,2);
                 if(int.TryParse(Option("-pacing"),out int sync))limit=Mathf.Clamp(sync,0,FrameCaps.Length-1);

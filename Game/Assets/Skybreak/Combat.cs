@@ -151,6 +151,7 @@ namespace Skybreak
                 if(p.reload>0)return;
                 int load=Mathf.Min(Mag[w]-p.clip[w],p.stock[w]);
                 p.clip[w]+=load;p.stock[w]-=load;
+                if(p==me)sound.Cue("reload_done");
                 // A held trigger may fire on this very frame.
             }
             if(p.stock[w]==0&&p.clip[w]==0 && p.cool<=0) {
@@ -228,6 +229,7 @@ namespace Skybreak
                 a.stock[a.gun]=Mathf.Min(Mag[a.gun]*5,a.stock[a.gun]+Mag[a.gun]);
             }
             EmitHit(a,b,amount,head,!b.Alive);
+            if(hosting){RecordDamage(a,b,amount,head,!b.Alive);if(!b.Alive)RecordKill(a,b,head);}
             if(a.kills>=goal)Finish();
         }
         void ShowShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)

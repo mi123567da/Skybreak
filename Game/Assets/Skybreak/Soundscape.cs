@@ -10,7 +10,7 @@ namespace Skybreak
         const int Rate = 24000;
         static readonly string[] Ids = {
             "click", "reload", "hit", "head", "kill", "down",
-            "spawn", "victory", "hurt", "switch", "empty", "jump"
+            "spawn", "victory", "hurt", "switch", "empty", "jump", "reload_done"
         };
 
         const int Takes = 3, Weapons = 4;
@@ -291,6 +291,7 @@ namespace Skybreak
                     gain = id == "head" ? .235f : .19f;
                     break;
                 case "click": case "empty": gain = .105f; break;
+                case "reload_done": gain = .19f; break;
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
@@ -566,6 +567,10 @@ namespace Skybreak
                         s.Tone(.46, .16, 231, 113, .33f);
                         s.Latch(.68, .62f, .87);
                         s.Latch(.752, .76f, 1.08);
+                        break;
+                    case "reload_done":
+                        s.Latch(0, .72f, .76);
+                        s.Tone(.018, .12, 231, 113, .27f, .001, 5.2);
                         break;
                     case "hit": case "head":
                         s.Dust(0, .052, 720, 4300, .91f);

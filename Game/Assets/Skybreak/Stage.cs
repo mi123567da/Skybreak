@@ -37,6 +37,14 @@ namespace Skybreak
             stagePreload = null;
         }
 
+        static bool ValidStarts(Vector3[] points)
+        {
+            if(points==null||points.Length<10)return false;
+            for(int i=0;i<points.Length;i++)
+                if(!Finite(points[i])||points[i].sqrMagnitude>MaxWireCoordinate*MaxWireCoordinate)return false;
+            return true;
+        }
+
         partial void LoadStage(int index)
         {
             var start=Time.realtimeSinceStartup;
@@ -50,14 +58,28 @@ namespace Skybreak
                 // prefab in the managed cache when the player cycles through maps.
                 RuntimeAssetCache.Forget<GameObject>(RuntimeAssetCache.StageKey(index));
                 starts=new Vector3[10];
-                for(int n=0;n<starts.Length;n++)
-                {
+                bool complete=true;
+                int missingSpawn=-1;
+                for(int n=0;n<starts.Length;n++){
                     var spawn=terrain.transform.Find("Spawn"+n);
-                    if(!spawn) throw new System.InvalidOperationException(
-                        $"Stage {index} is missing required Spawn{n} in Resources/{RuntimeAssetCache.StageKey(index)}.");
+                    if(spawn==null){complete=false;missingSpawn=n;break;}
                     starts[n]=spawn.position;
                 }
+                if(!complete){
+                    terrain.SetActive(false);Destroy(terrain);terrain=null;starts=null;prefab=null;
+                    Debug.LogWarning($"[STAGE] incomplete prefab (missing Spawn{missingSpawn} in Resources/{RuntimeAssetCache.StageKey(index)}), using runtime fallback id={index}");
+                }
             }else{
+                terrain=new GameObject("Runtime "+Sectors[index]);
+                terrain.transform.SetParent(map,false);
+                starts=Arena.Build(terrain.transform,index);
+            }
+            if(!ValidStarts(starts)){
+                if(terrain){terrain.SetActive(false);Destroy(terrain);}
+                if(prefab!=null){
+                    prefab=null;
+                    Debug.LogWarning("[STAGE] invalid spawn coordinates, using runtime fallback id="+index);
+                }
                 terrain=new GameObject("Runtime "+Sectors[index]);
                 terrain.transform.SetParent(map,false);
                 starts=Arena.Build(terrain.transform,index);
