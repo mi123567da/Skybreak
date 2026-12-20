@@ -114,21 +114,33 @@ namespace Skybreak
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
-            if(ad<.82f){
-                float dist=6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6;
+            if(HudSizing.UseHipReticle(ad)){
+                float dist=(6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 float gap=HudSizing.MinimumPixels(dist,scale,4f);
-                float length=HudSizing.MinimumPixels(8f,scale,6f);
-                float outerWidth=HudSizing.MinimumPixels(4f,scale,2f);
-                float innerWidth=HudSizing.MinimumPixels(2f,scale,1f);
+                float length=HudSizing.MinimumPixels(8f*crosshairSize,scale,6f);
+                float outerWidth=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
+                float innerWidth=HudSizing.MinimumPixels(2f*crosshairSize,scale,1f);
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
                     var a=new Vector2(x,y)+dir*gap;var b=a+dir*length;
-                    Line(a,b,outerWidth,A(Ink,.66f));Line(a,b,innerWidth,Paper);
+                    Line(a,b,outerWidth,A(Ink,.78f));Line(a,b,innerWidth,CrosshairTint);
                 }
-                float dot=HudSizing.MinimumPixels(5f,scale,2f);
-                float innerDot=HudSizing.MinimumPixels(3f,scale,1f);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.7f));
-                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,Paper);
+                float dot=HudSizing.MinimumPixels(5f*crosshairSize,scale,2f);
+                float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.8f));
+                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,CrosshairTint);
+            }else{
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float gap=HudSizing.MinimumPixels(Mathf.Lerp(5.5f,3.5f,focus)*crosshairSize,scale,3f);
+                float length=HudSizing.MinimumPixels(Mathf.Lerp(7f,5f,focus)*crosshairSize,scale,4f);
+                float lineWidth=HudSizing.MinimumPixels(2.2f*crosshairSize,scale,1.5f);
+                float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
+                Color reticle=A(CrosshairTint,.78f+.18f*focus);
+                Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),lineWidth,reticle);
+                Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),lineWidth,reticle);
+                Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),lineWidth,reticle);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),lineWidth,reticle);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(CrosshairTint,.9f));
             }
             if(hitFx>0){
                 float hitWidth=HudSizing.MinimumPixels(3f,scale,1.5f);
@@ -162,8 +174,8 @@ namespace Skybreak
             Box(0,0,W,H,A(Ink,.64f));
             float left=W*.5f-378,top=H*.5f-320;
             Box(left,top,756,621,A(Ink,.91f));Box(left,top,756,5,Acid);
-            Txt(end?(winner=="平局"?"平局   /   DRAW":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
-            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     ROUND  "+round,left+37,top+83,660,32,17,Acid,0,1);
+            Txt(end?(winner=="平局"?"平局   /   本局无胜者":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
+            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     第 "+round+" 局",left+37,top+83,660,32,17,Acid,0,1);
             string[] heads={"排名","玩家","击杀","阵亡"};
             float[] cols={36,131,515,635};
             for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,130,37,16,Muted);

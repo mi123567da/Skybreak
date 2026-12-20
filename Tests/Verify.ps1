@@ -44,12 +44,15 @@ try {
     }
     $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','BattleRecordFile.cs','BattleRecorder.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
-        if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
+        if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs','Video.cs','Accessibility.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))
         }
         [IO.File]::WriteAllText((Join-Path $assets $file.Name),[IO.File]::ReadAllText($file.FullName).Replace("`r`n","`n"))
     }
-    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref")
+    $mscorlib=Join-Path (Split-Path -Parent $ref) 'mscorlib.dll'
+    $runtimeRefs=@("/reference:$ref")
+    if(Test-Path -LiteralPath $mscorlib -PathType Leaf){$runtimeRefs+="/reference:$mscorlib"}
+    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+')+$runtimeRefs
     if($unityRoot){
         $flags+="/reference:$unityRoot\Managed\UnityEngine\Unity.Scripting.dll"
         $flags+='/define:UNITY_SCRIPTING'

@@ -21,6 +21,34 @@ namespace Skybreak
         static readonly string[] Classes={"自动步枪","霰弹枪","冲锋枪","精确步枪"};
         static readonly string[] Maps={"中继站","锻造厂","临港码头","穹顶花园","深层仓库"};
         static readonly string[] Sectors={"RELAY 09","FOUNDRY 17","HARBOR 24","EDEN 31","VAULT 05"};
+        internal const string DefaultWeaponSkin="GunFinish";
+        internal static readonly string[] WeaponSkinKeys={
+            "GunFinish",
+            "GunFinish_ForgeSignal",
+            "GunFinish_Saltline",
+            "GunFinish_Nightfall"
+        };
+        internal static readonly string[] WeaponSkinNames={
+            "默认涂装",
+            "锻炉警戒",
+            "盐线陶瓷",
+            "夜幕守卫"
+        };
+        internal static string NormalizeWeaponSkinKey(string key)
+        {
+            if(!string.IsNullOrEmpty(key)){
+                for(int i=0;i<WeaponSkinKeys.Length;i++)
+                    if(string.Equals(WeaponSkinKeys[i],key,StringComparison.Ordinal))return WeaponSkinKeys[i];
+            }
+            return DefaultWeaponSkin;
+        }
+        internal static int WeaponSkinIndexOf(string key)
+        {
+            string normalized=NormalizeWeaponSkinKey(key);
+            for(int i=0;i<WeaponSkinKeys.Length;i++)
+                if(WeaponSkinKeys[i]==normalized)return i;
+            return 0;
+        }
         static readonly int[] Mag = {30,7,40,12};
         static readonly float[] Delay = {.108f,.78f,.075f,.31f}, ReloadTime = {1.55f,2.12f,1.38f,1.88f};
         int choice, stage;
@@ -75,7 +103,7 @@ namespace Skybreak
         Pilot me;
         Phase phase;
         Panel panel;
-        bool pause, hosting, client;
+        bool pause, hosting, client, firstRunIntro;
         bool playing => phase==Phase.Match || phase==Phase.Podium;
         int botCount=3, practiceBots=3, goal=12, difficulty=1, matchDifficulty, round, nextId, selected;
         float remaining, ad, swapDelay, lastNet, packetTimer, mouseGuard;
@@ -103,6 +131,7 @@ namespace Skybreak
         {
             Application.runInBackground=true;
             ConfigureVideo();
+            LoadAccessibilitySettings();
             Physics.IgnoreLayerCollision(9,9);
             difficulty=Mathf.Clamp(PlayerPrefs.GetInt("skill",1),0,2);
             practiceBots=Mathf.Clamp(PlayerPrefs.GetInt("opponents",3),1,7);
@@ -120,6 +149,7 @@ namespace Skybreak
             view.cullingMask=~(1<<8);
             var worldData=view.GetUniversalAdditionalCameraData();
             worldData.renderPostProcessing=false;
+            firstRunIntro=PlayerPrefs.GetInt("introSeen",0)==0;
             choice=Mathf.Clamp(PlayerPrefs.GetInt("stage",0),0,StageCount-1);
             if(Option("-skyProbe")!="" || Option("-skyTrack")!=""){
                 if(!int.TryParse(Option("-stage"),out choice))choice=0;
@@ -136,7 +166,7 @@ namespace Skybreak
             gunData.renderType=CameraRenderType.Overlay;
             worldData.cameraStack.Add(gunCam);
             var holder=new GameObject("Loadout"); holder.transform.SetParent(view.transform,false);
-            gun=holder.AddComponent<ViewGun>(); gun.Init(view);
+            gun=holder.AddComponent<ViewGun>(); ApplyWeaponSkin(); gun.Init(view);
             effects=gameObject.AddComponent<ImpactFX>(); effects.Init();
             sound=gameObject.AddComponent<Soundscape>(); sound.Init();
             Bind();
@@ -150,6 +180,14 @@ namespace Skybreak
         partial void SaveVideo();
         partial void UpdateVideo();
         partial void FocusVideo(bool focused);
+        partial void LoadAccessibilitySettings();
+        partial void SaveAccessibilitySettings();
+        partial void ConfigureAccessibilityBindings();
+        partial void ApplyAccessibilityVideo();
+        partial void ApplyWeaponSkin();
+        partial void ReleaseAccessibility();
+        partial void ResetMenuRebind();
+        partial void ConsumeRebindEscape(ref bool consumed);
         partial void StartTrack();
         partial void StopTrack();
         partial void ReleaseHud();
@@ -167,12 +205,13 @@ namespace Skybreak
             fire=actions.AddAction("Fire",InputActionType.Button,"<Mouse>/leftButton");
             scope=actions.AddAction("Aim",InputActionType.Button,"<Mouse>/rightButton");
             wheel=actions.AddAction("Cycle",InputActionType.PassThrough,"<Mouse>/scroll/y");
+            ConfigureAccessibilityBindings();
             actions.Enable();
         }
         void OnDestroy()
         {
             StopBattleRecord("destroyed");
-            StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
+            ReleaseAccessibility(); StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
         }
         void OnApplicationQuit()
         {
@@ -192,7 +231,12 @@ namespace Skybreak
         }
         void Pause(bool on)
         {
-            pause=on; CursorMode(!on && phase==Phase.Match); panel=Panel.Main;
+            pause=on; mouseTurn=Vector2.zero;
+            if(on && me!=null){
+                me.focus=false;me.command.focus=false;me.press.focus=false;focusPhase=0;
+            }
+            ResetMenuRebind();
+            CursorMode(!on && phase==Phase.Match); panel=Panel.Main;
             sound.Cue("click");
         }
         void Save()
@@ -215,8 +259,15 @@ namespace Skybreak
             PlayerPrefs.SetFloat("gain",volume);
             PlayerPrefs.SetFloat("fov",baseFov);
             SaveVideo();
+            SaveAccessibilitySettings();
             try{PlayerPrefs.Save();}
             catch(Exception){Debug.LogWarning("[Skybreak] Settings save skipped");}
+        }
+        void CompleteFirstRun(bool begin)
+        {
+            firstRunIntro=false;
+            if(!testing){PlayerPrefs.SetInt("introSeen",1);PlayerPrefs.Save();}
+            if(begin)Begin(false);
         }
         void Home(string reason="")
         {
@@ -228,6 +279,7 @@ namespace Skybreak
             if(client)goal=12;
             SelectStage(choice);
             phase=Phase.Home; panel=Panel.Main; pause=false; client=hosting=false;
+            ResetMenuRebind();
             mouseTurn=Vector2.zero;
             notice=reason;
             gun.gameObject.SetActive(false); gunCam.enabled=false;
@@ -355,7 +407,8 @@ namespace Skybreak
             if(fourth.WasPressedThisFrame())selected=3;
             float scroll=wheel.ReadValue<float>();
             if(Mathf.Abs(scroll)>.01f && swapDelay<=0) {selected=(selected+Weapons+(scroll>0?-1:1))%Weapons;swapDelay=.12f;}
-            mouseTurn=look.ReadValue<Vector2>()*sensitivity*Mathf.Lerp(1,adsMultiplier,ad);
+            float lookScale=look.activeControl?.device is Gamepad ? 210f*Dt : sensitivity;
+            mouseTurn=look.ReadValue<Vector2>()*lookScale*Mathf.Lerp(1,adsMultiplier,ad);
             c.yaw=Mathf.Repeat(p.yaw+mouseTurn.x,360);
             c.pitch=Mathf.Clamp(p.pitch-mouseTurn.y,-85,85);
             c.axis=Vector2.ClampMagnitude(walk.ReadValue<Vector2>(),1);
@@ -369,11 +422,19 @@ namespace Skybreak
         {
             if(actions==null)return;
             UpdateVideo();
-            if(phase==Phase.Home && !pause)MapShortcut();
+            if(phase==Phase.Home && !pause && (!firstRunIntro || testing))MapShortcut();
+            if(phase==Phase.Home && panel==Panel.Main && firstRunIntro && !testing){
+                if(escape.WasPressedThisFrame()){CompleteFirstRun(false);return;}
+                if(enter.WasPressedThisFrame()){CompleteFirstRun(true);return;}
+            }
             if(escape.WasPressedThisFrame()){
-                if(phase==Phase.Match && panel==Panel.Main) Pause(!pause);
-                else if(panel!=Panel.Main){if(panel==Panel.Settings)Save();panel=Panel.Main;}
-                else if(phase!=Phase.Home)Home();
+                bool consumed=false;
+                ConsumeRebindEscape(ref consumed);
+                if(!consumed){
+                    if(phase==Phase.Match && panel==Panel.Main) Pause(!pause);
+                    else if(panel!=Panel.Main){if(panel==Panel.Settings)Save();ResetMenuRebind();panel=Panel.Main;}
+                    else if(phase!=Phase.Home)Home();
+                }
             }
             if(phase==Phase.Home && (panel==Panel.Main || panel==Panel.Maps) && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed!=true)Begin(false);
             if(wire!=null) NetworkTick();

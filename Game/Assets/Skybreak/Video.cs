@@ -44,7 +44,7 @@ namespace Skybreak
 
         partial void SettingsPage()
         {
-            if(int.TryParse(Option("-page"),out int section))page=Mathf.Clamp(section,0,2);
+            if(int.TryParse(Option("-page"),out int section))page=Mathf.Clamp(section,0,3);
         }
         void SetPacing()
         {
@@ -66,6 +66,7 @@ namespace Skybreak
             pipe.shadowDistance=preset==0?36:preset==1?48:58;
             pipe.mainLightShadowmapResolution=preset==2?4096:2048;
             pipe.shadowCascadeCount=2;
+            ApplyAccessibilityVideo();
         }
         partial void ConfigureCameras()
         {

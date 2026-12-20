@@ -98,6 +98,58 @@ namespace Skybreak
                 Check(HudSizing.FontSize(15,1f)==15,"native size changed");
                 Check(Math.Abs(HudSizing.MinimumPixels(4,.4f,2)-5)<.001f,"reticle width floor");
             });
+            Case("ADS and hip reticle states stay strictly mutually exclusive",()=>{
+                Check(HudSizing.UseHipReticle(0f),"hip at 0");
+                Check(HudSizing.UseHipReticle(.78f),"hip at .78");
+                Check(HudSizing.UseHipReticle(.7999f),"hip below .80");
+                Check(!HudSizing.UseHipReticle(.80f),"ADS at .80");
+                Check(!HudSizing.UseHipReticle(.82f),"ADS at .82");
+                Check(!HudSizing.UseHipReticle(1f),"ADS at 1");
+            });
+            Case("weapon skin keys normalize and fall back cleanly",()=>{
+                Check(WeaponSkinKeys.Length==4 && WeaponSkinNames.Length==4,"skin catalog mismatch");
+                Check(NormalizeWeaponSkinKey("GunFinish")=="GunFinish","default skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_ForgeSignal")=="GunFinish_ForgeSignal","forge skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_Saltline")=="GunFinish_Saltline","saltline skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_Nightfall")=="GunFinish_Nightfall","nightfall skin");
+                Check(NormalizeWeaponSkinKey(null)=="GunFinish","null fallback");
+                Check(NormalizeWeaponSkinKey("")=="GunFinish","empty fallback");
+                Check(NormalizeWeaponSkinKey("GunFinish_Unknown")=="GunFinish","unknown fallback");
+                Check(NormalizeWeaponSkinKey("gunfinish_saltline")=="GunFinish","case-sensitive fallback");
+                Check(WeaponSkinIndexOf("GunFinish_ForgeSignal")==1,"forge index");
+                Check(WeaponSkinIndexOf("GunFinish_Saltline")==2,"saltline index");
+                Check(WeaponSkinIndexOf("GunFinish_Nightfall")==3,"nightfall index");
+                Check(WeaponSkinIndexOf("missing")==0,"fallback index");
+            });
+            Case("menu layouts never overlap controls or clip the back button",()=>{
+                var sizes=new (int w,int h)[]{(640,360),(800,600),(960,540),(1280,720),(1920,1080)};
+                foreach(var s in sizes){
+                    float uiScale=Mathf.Min(s.w/1440f,s.h/900f);
+                    float canvasH=s.h/uiScale;
+                    bool compact=MenuLayout.IsCompact(s.w,s.h);
+                    float y=canvasH*.5f-308f+MenuLayout.PanelTopOffset(compact);
+                    float backH=MenuLayout.BackButtonHeight(compact);
+                    var ends=new (string name,float end)[]{
+                        ("settings-0",MenuLayout.SettingsContentEnd(y,0,compact,true)),
+                        ("settings-1",MenuLayout.SettingsContentEnd(y,1,compact,true)),
+                        ("settings-2",MenuLayout.SettingsContentEnd(y,2,compact,true)),
+                        ("settings-3",MenuLayout.SettingsContentEnd(y,3,compact,true)),
+                        ("maps",MenuLayout.MapsContentEnd(y,StageCount,compact)),
+                        ("room",MenuLayout.RoomContentEnd(y,compact)),
+                        ("join",MenuLayout.JoinContentEnd(y,compact)),
+                        ("controls-view",MenuLayout.ControlsContentEnd(y,9,false,compact)),
+                        ("controls-rebind",MenuLayout.ControlsContentEnd(y,9,true,compact)),
+                    };
+                    foreach(var item in ends){
+                        float backY=MenuLayout.ClampBackButtonY(item.end,canvasH,compact,true);
+                        Check(backY>=item.end+MenuLayout.MinBackGap-.001f,$"{item.name} overlaps back button at {s.w}x{s.h}");
+                        Check(backY+backH<=canvasH-MenuLayout.BackBottomMarginWithNotice+.001f,$"{item.name} crowds footer at {s.w}x{s.h}: {backY+backH} > {canvasH-MenuLayout.BackBottomMarginWithNotice}");
+                    }
+                    float sliderEnd=MenuLayout.SliderHeight;
+                    Check(MenuLayout.SliderStep(compact,0)>sliderEnd,$"page 0 slider step overlaps at {s.w}x{s.h}");
+                    Check(MenuLayout.SliderStep(compact,2)>sliderEnd,$"page 2 slider step overlaps at {s.w}x{s.h}");
+                }
+            });
             Case("handshake, self slot, remote rig and local motor",()=>{
                 var h=Host();var c=Attach(h);
                 Check(c.phase==Phase.Match && c.me.rig==null && c.me.motor.enabled && !c.ById(h.me.id).motor.enabled && c.ById(h.me.id).rig!=null,"local/remote mixup");
