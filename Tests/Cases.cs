@@ -121,6 +121,73 @@ namespace Skybreak
                 Check(h.wire.dropped.Contains(1),"missing Drop");
                 Check(p.clip[0]==30 && h.ByPeer(1)==null,"rejected peer fired or retained a seat");
             });
+            Case("invalid input flags and trailing payload are rejected",()=>{
+                for(int flag=0;flag<5;flag++){
+                    var h=Host();Attach(h);var p=h.ByPeer(1);
+                    byte bad=(byte)(flag%2==0?2:255);
+                    var invalidFlag=Packet(Msg.Input,w=>{
+                        w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
+                        for(int i=0;i<5;i++)w.Write(i==flag?bad:(byte)0);
+                    });
+                    h.wire.incoming.Enqueue((1,invalidFlag));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted non-boolean input flag "+flag);
+                }
+                {
+                    var h=Host();Attach(h);var p=h.ByPeer(1);
+                    var trailing=Packet(Msg.Input,w=>{
+                        w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
+                        w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
+                    }).Concat(new byte[]{0x7f}).ToArray();
+                    h.wire.incoming.Enqueue((1,trailing));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted input trailing payload");
+                }
+                {
+                    var h=Host(7);var last=h.roster.Last();
+                    var badHello=Packet(Msg.Hello,w=>w.Write("INTRUDER")).Concat(new byte[]{0x01}).ToArray();
+                    h.wire.incoming.Enqueue((9,badHello));h.NetworkTick();
+                    Check(h.wire.dropped.Contains(9)&&h.ByPeer(9)==null&&h.roster.Contains(last)&&h.wire.sent.Count==0,
+                        "hello with trailing payload mutated room or sent snapshot");
+                }
+            });
+            Case("invalid host flags, non-finite vectors and trailing payload are rejected",()=>{
+                for(int kind=0;kind<4;kind++){
+                    var h=Host();var c=Attach(h);int id=h.me.id;
+                    var shot=Packet(Msg.Shot,w=>{
+                        w.Write(id);
+                        Vec(w,kind==2?new Vector3(float.PositiveInfinity,0,0):kind==3?new Vector3(float.NegativeInfinity,0,0):Vector3.zero);
+                        Vec(w,Vector3.forward);
+                        w.Write(kind==0?(byte)2:(byte)0);w.Write(kind==1?(byte)255:(byte)1);
+                    });
+                    c.wire.incoming.Enqueue((0,shot));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted bad shot kind "+kind);
+                }
+                {
+                    var h=Host();var c=Attach(h);int id=h.me.id;
+                    var trailingShot=Packet(Msg.Shot,w=>{
+                        w.Write(id);Vec(w,Vector3.zero);Vec(w,Vector3.forward);w.Write(false);w.Write(true);
+                    }).Concat(new byte[]{0x01}).ToArray();
+                    c.wire.incoming.Enqueue((0,trailingShot));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted shot trailing payload");
+                }
+                for(int kind=0;kind<3;kind++){
+                    var h=Host();var c=Attach(h);int a=h.me.id,b=c.me.id;
+                    var dmg=Packet(Msg.Damage,w=>{
+                        w.Write(a);w.Write(b);w.Write(20);
+                        w.Write(kind==0?(byte)2:(byte)0);w.Write(kind==1?(byte)255:(byte)0);
+                    });
+                    if(kind==2)dmg=dmg.Concat(new byte[]{0x5a}).ToArray();
+                    c.wire.incoming.Enqueue((0,dmg));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted bad damage kind "+kind);
+                }
+                {
+                    var h=Host();var c=Attach(h);
+                    h.SendSnapshot();
+                    var trailingSnap=h.wire.sent.Last(f=>f.peer==1).data.Concat(new byte[]{0x00}).ToArray();
+                    h.wire.sent.Clear();
+                    c.wire.incoming.Enqueue((0,trailingSnap));c.NetworkTick();
+                    Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted snapshot trailing payload");
+                }
+            });
             Case("disconnect invalidates bot target before next Think",()=>{
                 var h=Host(1);Attach(h);var b=h.roster.First(p=>p.bot);
                 b.brain.target=h.ByPeer(1);b.brain.nextThink=Time.time+.2f;b.brain.sees=true;
@@ -303,15 +370,21 @@ namespace Skybreak
                 var h=Host();var c=Attach(h);h.stage=3;h.SendSnapshot();ToClient(h,c);
                 Check(!c.client && c.phase==Phase.Home && c.stage==c.choice,"accepted map change");
             });
-            Case("invalid magazine and reserve sizes cannot survive a snapshot",()=>{
-                for(int field=0;field<4;field++){
+            Case("invalid snapshot values cannot survive a snapshot",()=>{
+                Check(!Finite(new Vector3(float.NaN,0,0))&&!Finite(new Vector3(0,float.PositiveInfinity,0))
+                    &&!Finite(new Vector3(0,0,float.NegativeInfinity))&&Finite(Vector3.zero),"Finite helper mismatch");
+                for(int field=0;field<8;field++){
                     var h=Host();var c=Attach(h);var p=h.ByPeer(1);
                     if(field==0)p.clip[2]=-1;
                     if(field==1)p.clip[1]=Mag[1]+1;
                     if(field==2)p.stock[3]=-1;
                     if(field==3)p.stock[0]=Mag[0]*5+1;
+                    if(field==4)p.Place(new Vector3(float.NaN,0,0));
+                    if(field==5)p.Place(new Vector3(0,float.PositiveInfinity,0));
+                    if(field==6)p.Place(new Vector3(0,0,float.NegativeInfinity));
+                    if(field==7)p.Place(new Vector3(MaxWireCoordinate+1f,0,0));
                     h.SendSnapshot();ToClient(h,c);
-                    Check(!c.client && c.phase==Phase.Home && c.me==null,"invalid ammo "+field);
+                    Check(!c.client && c.phase==Phase.Home && c.me==null,"invalid snapshot "+field);
                 }
             });
             Case("client respawn clears previous trigger and movement correction",()=>{
