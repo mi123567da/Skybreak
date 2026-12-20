@@ -13,9 +13,19 @@ namespace Skybreak
         public readonly List<(int peer,byte[] data)> sent=new List<(int,byte[])>();
         public readonly List<int> dropped=new List<int>();
         public bool disposed;
+        public bool copyOnSend=true;
         public void Host(int port=Port) {}
         public void Join(string ip,int port=Port) {}
-        public void Send(int peer,byte[] data) => sent.Add((peer,data));
+        public void Send(int peer,byte[] data)
+        {
+            if(data==null || data.Length==0)return;
+            byte[] payload=data;
+            if(copyOnSend){
+                payload=new byte[data.Length];
+                Buffer.BlockCopy(data,0,payload,0,data.Length);
+            }
+            sent.Add((peer,payload));
+        }
         public void Drop(int peer) => dropped.Add(peer); // null is a later event
         public bool Poll(out int peer,out byte[] data)
         {

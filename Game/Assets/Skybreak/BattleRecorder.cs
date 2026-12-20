@@ -256,6 +256,7 @@ namespace Skybreak
 
         void RecordSnapshot()
         {
+            if (!BattleRecording) return;
             RecordEvent("snapshot", json =>
             {
                 RecordField(json, "round", round); RecordField(json, "phase", phase.ToString());
