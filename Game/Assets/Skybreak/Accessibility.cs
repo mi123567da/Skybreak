@@ -14,7 +14,7 @@ namespace Skybreak
         static readonly string[] CrosshairColors={"跟随辅助色","白色","青色","黄色","紫色"};
         static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
         float crosshairSize=1;
-        int crosshairColor,visionMode;
+        int crosshairColor,visionMode,weaponSkinIndex;
         float renderScalePercent=100;
         int rebindingRow=-1;
         int rebindCancelFrame=-1;
@@ -47,6 +47,8 @@ namespace Skybreak
             crosshairColor==4?new Color32(210,120,255,255):HudAccent;
         public string CrosshairColorLabel => CrosshairColors[Mathf.Clamp(crosshairColor,0,CrosshairColors.Length-1)];
         public string VisionModeLabel => VisionModes[Mathf.Clamp(visionMode,0,VisionModes.Length-1)];
+        public string WeaponSkinKey => WeaponSkinKeys[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinKeys.Length-1)];
+        public string WeaponSkinLabel => WeaponSkinNames[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinNames.Length-1)];
         public string RenderScaleLabel => Mathf.RoundToInt(renderScalePercent)+"%";
 
         partial void LoadAccessibilitySettings()
@@ -54,6 +56,7 @@ namespace Skybreak
             crosshairSize=Mathf.Clamp(PlayerPrefs.GetFloat("crosshairSize",1),.65f,1.8f);
             crosshairColor=Mathf.Clamp(PlayerPrefs.GetInt("crosshairColor",0),0,CrosshairColors.Length-1);
             visionMode=Mathf.Clamp(PlayerPrefs.GetInt("visionMode",0),0,VisionModes.Length-1);
+            weaponSkinIndex=WeaponSkinIndexOf(PlayerPrefs.GetString("skybreak.weaponSkin",DefaultWeaponSkin));
             renderScalePercent=PlayerPrefs.HasKey("renderScale")
                 ? Mathf.Clamp(PlayerPrefs.GetInt("renderScale",100),70,100)
                 : (preset==0?85:100);
@@ -66,8 +69,14 @@ namespace Skybreak
             PlayerPrefs.SetFloat("crosshairSize",crosshairSize);
             PlayerPrefs.SetInt("crosshairColor",crosshairColor);
             PlayerPrefs.SetInt("visionMode",visionMode);
+            PlayerPrefs.SetString("skybreak.weaponSkin",WeaponSkinKey);
             PlayerPrefs.SetInt("renderScale",Mathf.RoundToInt(renderScalePercent));
             if(actions!=null)PlayerPrefs.SetString("inputOverrides",actions.SaveBindingOverridesAsJson());
+        }
+
+        partial void ApplyWeaponSkin()
+        {
+            if(gun!=null)gun.SetSkin(WeaponSkinKey);
         }
 
         partial void ApplyAccessibilityVideo()

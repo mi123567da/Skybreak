@@ -232,18 +232,23 @@ namespace Skybreak
                 Stepper("准星颜色",CrosshairColorLabel,ref crosshairColor,0,CrosshairColors.Length-1,x,colorY,w,rowH);
                 float visionY=colorY+rowH+6f;
                 Stepper("色觉辅助",VisionModeLabel,ref visionMode,0,VisionModes.Length-1,x,visionY,w,rowH);
-                float boxY=visionY+rowH+8f;
+                float skinY=visionY+rowH+6f;
+                if(Stepper("武器涂装",WeaponSkinLabel,ref weaponSkinIndex,0,WeaponSkinKeys.Length-1,x,skinY,w,rowH,true)){
+                    ApplyWeaponSkin();
+                    Save();
+                }
+                float boxY=skinY+rowH+8f;
                 float boxH=compact?64f:70f;
                 Box(x,boxY,w,boxH,A(Ink,.75f));
                 Txt("准星与受击、击杀、生命提示同步调整。",x+18,boxY+8f,w-36,24,15,Paper);
-                Txt("仅改变 HUD 颜色，不改变场景材质。",x+18,boxY+34f,w-36,22,14,Muted);
+                Txt("辅助色仅改 HUD；武器涂装即时生效。",x+18,boxY+34f,w-36,22,14,Muted);
                 float resetY=boxY+boxH+8f;
                 float resetH=compact?42f:44f;
                 if(Button("恢复辅助默认","重置准星与色觉",x,resetY,w,resetH)){
                     crosshairSize=1;crosshairColor=0;visionMode=0;Save();
                 }
             }
-            return MenuLayout.SettingsContentEnd(y,page,compact,false);
+            return MenuLayout.SettingsContentEnd(y,page,compact,true);
         }
         static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
         void Menu(bool overlay)

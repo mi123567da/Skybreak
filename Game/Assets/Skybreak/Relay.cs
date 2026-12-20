@@ -21,6 +21,34 @@ namespace Skybreak
         static readonly string[] Classes={"自动步枪","霰弹枪","冲锋枪","精确步枪"};
         static readonly string[] Maps={"中继站","锻造厂","临港码头","穹顶花园","深层仓库"};
         static readonly string[] Sectors={"RELAY 09","FOUNDRY 17","HARBOR 24","EDEN 31","VAULT 05"};
+        internal const string DefaultWeaponSkin="GunFinish";
+        internal static readonly string[] WeaponSkinKeys={
+            "GunFinish",
+            "GunFinish_ForgeSignal",
+            "GunFinish_Saltline",
+            "GunFinish_Nightfall"
+        };
+        internal static readonly string[] WeaponSkinNames={
+            "默认涂装",
+            "锻炉警戒",
+            "盐线陶瓷",
+            "夜幕守卫"
+        };
+        internal static string NormalizeWeaponSkinKey(string key)
+        {
+            if(!string.IsNullOrEmpty(key)){
+                for(int i=0;i<WeaponSkinKeys.Length;i++)
+                    if(string.Equals(WeaponSkinKeys[i],key,StringComparison.Ordinal))return WeaponSkinKeys[i];
+            }
+            return DefaultWeaponSkin;
+        }
+        internal static int WeaponSkinIndexOf(string key)
+        {
+            string normalized=NormalizeWeaponSkinKey(key);
+            for(int i=0;i<WeaponSkinKeys.Length;i++)
+                if(WeaponSkinKeys[i]==normalized)return i;
+            return 0;
+        }
         static readonly int[] Mag = {30,7,40,12};
         static readonly float[] Delay = {.108f,.78f,.075f,.31f}, ReloadTime = {1.55f,2.12f,1.38f,1.88f};
         int choice, stage;
@@ -137,7 +165,7 @@ namespace Skybreak
             gunData.renderType=CameraRenderType.Overlay;
             worldData.cameraStack.Add(gunCam);
             var holder=new GameObject("Loadout"); holder.transform.SetParent(view.transform,false);
-            gun=holder.AddComponent<ViewGun>(); gun.Init(view);
+            gun=holder.AddComponent<ViewGun>(); ApplyWeaponSkin(); gun.Init(view);
             effects=gameObject.AddComponent<ImpactFX>(); effects.Init();
             sound=gameObject.AddComponent<Soundscape>(); sound.Init();
             Bind();
@@ -155,6 +183,7 @@ namespace Skybreak
         partial void SaveAccessibilitySettings();
         partial void ConfigureAccessibilityBindings();
         partial void ApplyAccessibilityVideo();
+        partial void ApplyWeaponSkin();
         partial void ReleaseAccessibility();
         partial void ResetMenuRebind();
         partial void ConsumeRebindEscape(ref bool consumed);
