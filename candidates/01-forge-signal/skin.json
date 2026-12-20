@@ -1,0 +1,74 @@
+{
+  "id": "01-forge-signal",
+  "title": "工务警戒 / Forge Signal",
+  "summary": "深石墨、暖钢、警戒橙。强调枪机、弹匣和护木的轮廓。",
+  "source": "Game/Assets/Skybreak/Resources/GunFinish.png",
+  "target": "Game/Assets/Skybreak/Resources/GunFinish.png",
+  "uv_contract": {
+    "atlas_size": [
+      2048,
+      2048
+    ],
+    "cell_size": 256,
+    "safe_guard_px": 34,
+    "uv_remap": "unchanged, GunFinish.Remap",
+    "solid_palette_chips": "unchanged 32 x 64px chips at x=1536, y=1792"
+  },
+  "material_contract": {
+    "shader_refs": [
+      "Universal Render Pipeline/Lit",
+      "Universal Render Pipeline/Unlit"
+    ],
+    "metal_material": "Relay / satin alloy, Metallic 0.07, Smoothness 0.24",
+    "fabric_material": "Relay / ripstop, Metallic 0.07, Smoothness 0.10",
+    "logic_changed": false
+  },
+  "decals": [
+    {
+      "cell": 9,
+      "ink": "Orange",
+      "pattern": "three diagonal warning bars",
+      "safe_margin_px": 58
+    }
+  ],
+  "palette": {
+    "Void": "#0b111a",
+    "Gasket": "#596573",
+    "Navy": "#1a2e43",
+    "Blue": "#35566b",
+    "Steel": "#9baeb4",
+    "Nickel": "#c6d0d0",
+    "Cream": "#e5d9bd",
+    "White": "#f5e9c8",
+    "Rust": "#6f271c",
+    "Orange": "#d75b22",
+    "Sun": "#f4b943",
+    "Gold": "#c8913f",
+    "Weave": "#344650",
+    "Glove": "#17222b",
+    "Pad": "#3c5560",
+    "Seam": "#83949a",
+    "Cyan": "#17a39a",
+    "Red": "#e02f45",
+    "Hot": "#f35138",
+    "Lemon": "#e8cf57",
+    "Fire": "#f49a31",
+    "Lens": "#2b5565",
+    "Glint": "#8ac6bd",
+    "Tide": "#195d65",
+    "Jade": "#188d83",
+    "Mint": "#69bfa9",
+    "Sand": "#c09b67",
+    "Brass": "#ae7a40",
+    "Walnut": "#5b3e30",
+    "Flax": "#d3ba83",
+    "Basalt": "#222b33",
+    "Olive": "#60684b"
+  },
+  "files": {
+    "texture": "candidates/01-forge-signal/Game/Assets/Skybreak/Resources/GunFinish.png",
+    "meta": "candidates/01-forge-signal/Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+    "texture_sha256": "845a61fc24ae592e08985cead2074a42227206f5c21d80d28cba53b0dc101e32",
+    "texture_bytes": 2100562
+  }
+}

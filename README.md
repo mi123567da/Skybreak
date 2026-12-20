@@ -1,72 +1,12 @@
-# 断空 · SKYBREAK
+# 断空 · NightBatch 05 · Weapon Skins
 
-[上一版 0.2.0 发布页](https://github.com/mi123567da/Skybreak/releases/tag/v0.2.0)　·　[键位和联机](Tools/Play.txt)　·　[0.2.0 实机测试](docs/performance.md)
+隔离资产批次，仅包含枪械外观图集候选和验证资料。主工程 Game、正式包、桌面入口与射击逻辑未修改。
 
-在五座空中设施里打自由混战。可以带七名机器人练习，也可以开一间八人局域网房间。本地 Windows x64 测试版为 **0.2.2**。将 **Skybreak-v0.2.2-Windows-x64.zip** 完整解压后双击 **Skybreak.exe**，在大厅左下角确认版本号。0.2.1 和 0.2.0 仍保留在本机交付目录。
+- 基线图集：00-base-rollback/GunFinish.png
+- 基线 SHA-256：d1651352af0c45a807e6ddbca18ef1ccb7108367c089332ef3eff5d0432293a1
+- 隔离批次基线提交：b5e39175d74cf330b6fdd97f80b77fa4d7cd9022
+- 目标资源引用：Game/Assets/Skybreak/Resources/GunFinish.png
+- 复用导入设置：候选随附原 GunFinish.png.meta，含 2048、BC7、MipMap、Trilinear、Clamp、Aniso 1
+- 候选应用方式：将候选包内 Game/Assets/Skybreak/Resources/GunFinish.png 替换到隔离工作副本，保留项目中的 .meta
 
-0.2.2 继续优化五张场地的机械结构、锁件、树根、炉体和天空光照，增加了可旋转的纯视觉机械部件。四个武器槽位、弹道和伤害数值保持不变。下方截图来自历史版本。
-
-![中继站实机菜单](docs/menu.png)
-
-## 第一局
-
-按 **M** 打开地图列表，用左右方向键预览，按 **Enter** 或点「快速开战」。默认有三名练习对手。先获得 12 次击杀或在五分钟结束时领先即可获胜。同分先比阵亡次数，仍然相同则平局。阵亡约 2.5 秒后重生，出生保护在开火时解除。结算后 9 秒自动开始下一局。
-
-| 地图 | 交火位置 |
-| --- | --- |
-| 中继站 · RELAY 09 | 中央环架、双翼斜坡和货运区 |
-| 锻造厂 · FOUNDRY 17 | 炉体背面、管廊和侧道 |
-| 临港码头 · HARBOR 24 | 龙门吊、装卸高台和桥下通道 |
-| 穹顶花园 · EDEN 31 | 树庭、花池矮墙和环廊 |
-| 深层仓库 · VAULT 05 | 金库门、保险柜阵列和两侧翼廊 |
-
-![五张地图及局内画面](docs/maps.jpg)
-
-| 键位 | 动作 |
-| --- | --- |
-| WASD、左 Shift、空格 | 移动、冲刺、跳跃 |
-| 鼠标左键、右键、R | 开火、瞄准、换弹 |
-| 1、2、3、4 或滚轮 | AX-30 自动步枪、SG-7 霰弹枪、VX-45 冲锋枪、MR-12 半自动精确步枪 |
-| Tab、Esc、F3 | 战绩、菜单、帧率和帧时间图 |
-| F11 或 Alt + Enter | 窗口与全屏切换 |
-
-![四把枪的第一人称视角和开镜对照](docs/weapons.jpg)
-
-「游戏设置 → 舒适」可以分别调整视野、瞄准缩放、枪身晃动和闪光亮度。「极简动态」一键把后三项降到零。冲刺不会自动拉大视野，阵亡时镜头保持水平。「画面」默认使用原生分辨率、4× MSAA 和 144 帧上限。性能档使用 85% 渲染比例与 2× MSAA。帧率上限可单独调整。
-
-如果遇到长帧或图形兼容问题，退出后双击同目录的 **Skybreak-DX11.cmd** 试用 Direct3D 11。下次打开 Skybreak.exe 时恢复默认接口。
-
-## 建筑与画面
-
-0.2.2 对五张地图增加了轴承、转盘、锁杆、滑轮、钢索、鼓风扇、树根和金库锁盘等几何细节。构建时仍会剔除被实体完全包住的三角形，五张地图的场地三角形分别为 24,743、39,002、49,071、42,869 和 48,246。旋转件只负责画面表现，碰撞体和出生点与上一版逐项保持一致。
-
-![建筑倒角实机](docs/corners.jpg)
-
-本轮在同一台 Windows 机器上以 1440×900 实测，场地和机器人组合的采样约为 95 至 109 FPS，四把枪场景约为 136 FPS。结果受显卡、分辨率和后台负载影响，当前数据不代表所有设备稳定 144 FPS。[本轮交接报告](Local/交接.md)保留构建、解压和复测记录。
-
-## 局域网联机
-
-1. 房主选「创建房间」，设置战场、难度与 0 至 7 个机器人，记下显示的局域网 IPv4 地址，点击「开启对局」。
-2. 好友使用 **同一版本** 连到同一局域网，选择「加入房间」，输入房主地址，点击「连接房间」。房间使用 TCP 27941。同一台机器可以用 `127.0.0.1` 测试。
-3. 加入时自动切到房主地图，退出后回到本地所选地图。v0.1.0 的协议与 v0.2.0 不兼容。
-
-玩家和机器人共用 8 个席位。房间满员时新玩家可以替换机器人，离开时按房主的设置补位。房主裁定移动、命中、伤害与得分。客户端预测本地移动。联机时菜单不暂停比赛。房主退出即关闭房间。适用于可信局域网，无账号验证、公网匹配或房主迁移。
-
-## 开发与验证
-
-主分支使用 **Unity 6000.7.1f1** 和 URP 17.7.0。用 Unity Hub 打开 `Game`，加载 `Assets/Scenes/Relay09.unity`，按 Play。入口在 `Assets/Skybreak/Relay.cs`。关卡可以通过 **Skybreak → Bake All Stages** 更新。没有预制体的编辑器工作区可按需直接生成场地。
-
-**Skybreak → Build Windows** 会重建五个预制体，逐一回读网格、材质和出生点，之后生成 `Builds/Windows`。本版采用 Game/Assets/Skybreak/Resources 中的九张重绘图集。安装 Python、NumPy 和 Pillow 后运行 `python -B Tools/Baking/build.py`，可在 Local/ProceduralAtlases 单独生成旧版程序化参考图，保留现有重绘文件。加 --hulls-only 仅生成五套场景图，加 --mip5 另导出三种角色状态的五级纹理。预制体、缓存、测试日志和本机路径不进仓库。
-
-在仓库根目录执行以下命令。逻辑测试需要 .NET SDK 和已生成 Unity 引用的工程。联机测试会启动多个 Windows 游戏进程，请依次执行。
-
-```powershell
-pwsh -File ./Tests/Verify.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
-pwsh -File ./Tests/WireLoopback.ps1 -UnityData "<Unity 安装目录>\Editor\Data"
-pwsh -File ./Tests/RoomSmoke.ps1 -Scenario duel -Stage 2 -Seconds 36
-pwsh -File ./Tests/RoomSmoke.ps1 -Scenario full -Stage 4 -Seconds 68
-pwsh -File ./Tests/RoomSmoke.ps1 -Scenario squad -Stage 1 -Seconds 49
-pwsh -File ./Tools/Package.ps1 -Output "./Artifacts"
-```
-
-[UE 5.7 C++ 实验分支](https://github.com/mi123567da/Skybreak/tree/unreal/Unreal) 另含场地、角色、机器人、对局复制与打包脚本。该分支尚未用 UE 编译和运行，两种引擎的版本无法互联。
+候选名称和验收结论以 验收报告.md 为准。候选是图集替换方案，未接入主线菜单或武器逻辑。

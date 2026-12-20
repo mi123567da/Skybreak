@@ -1,0 +1,227 @@
+{
+  "source_sha256": "d1651352af0c45a807e6ddbca18ef1ccb7108367c089332ef3eff5d0432293a1",
+  "candidates": [
+    {
+      "id": "01-forge-signal",
+      "title": "工务警戒 / Forge Signal",
+      "summary": "深石墨、暖钢、警戒橙。强调枪机、弹匣和护木的轮廓。",
+      "source": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "target": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "uv_contract": {
+        "atlas_size": [
+          2048,
+          2048
+        ],
+        "cell_size": 256,
+        "safe_guard_px": 34,
+        "uv_remap": "unchanged, GunFinish.Remap",
+        "solid_palette_chips": "unchanged 32 x 64px chips at x=1536, y=1792"
+      },
+      "material_contract": {
+        "shader_refs": [
+          "Universal Render Pipeline/Lit",
+          "Universal Render Pipeline/Unlit"
+        ],
+        "metal_material": "Relay / satin alloy, Metallic 0.07, Smoothness 0.24",
+        "fabric_material": "Relay / ripstop, Metallic 0.07, Smoothness 0.10",
+        "logic_changed": false
+      },
+      "decals": [
+        {
+          "cell": 9,
+          "ink": "Orange",
+          "pattern": "three diagonal warning bars",
+          "safe_margin_px": 58
+        }
+      ],
+      "palette": {
+        "Void": "#0b111a",
+        "Gasket": "#596573",
+        "Navy": "#1a2e43",
+        "Blue": "#35566b",
+        "Steel": "#9baeb4",
+        "Nickel": "#c6d0d0",
+        "Cream": "#e5d9bd",
+        "White": "#f5e9c8",
+        "Rust": "#6f271c",
+        "Orange": "#d75b22",
+        "Sun": "#f4b943",
+        "Gold": "#c8913f",
+        "Weave": "#344650",
+        "Glove": "#17222b",
+        "Pad": "#3c5560",
+        "Seam": "#83949a",
+        "Cyan": "#17a39a",
+        "Red": "#e02f45",
+        "Hot": "#f35138",
+        "Lemon": "#e8cf57",
+        "Fire": "#f49a31",
+        "Lens": "#2b5565",
+        "Glint": "#8ac6bd",
+        "Tide": "#195d65",
+        "Jade": "#188d83",
+        "Mint": "#69bfa9",
+        "Sand": "#c09b67",
+        "Brass": "#ae7a40",
+        "Walnut": "#5b3e30",
+        "Flax": "#d3ba83",
+        "Basalt": "#222b33",
+        "Olive": "#60684b"
+      },
+      "files": {
+        "texture": "candidates/01-forge-signal/Game/Assets/Skybreak/Resources/GunFinish.png",
+        "meta": "candidates/01-forge-signal/Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+        "texture_sha256": "845a61fc24ae592e08985cead2074a42227206f5c21d80d28cba53b0dc101e32",
+        "texture_bytes": 2100562
+      }
+    },
+    {
+      "id": "02-saltline-ceramic",
+      "title": "盐线陶白 / Saltline Ceramic",
+      "summary": "冷白陶瓷、深蓝骨架、朱红服务标。高亮主体和暗色边缘分层。",
+      "source": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "target": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "uv_contract": {
+        "atlas_size": [
+          2048,
+          2048
+        ],
+        "cell_size": 256,
+        "safe_guard_px": 34,
+        "uv_remap": "unchanged, GunFinish.Remap",
+        "solid_palette_chips": "unchanged 32 x 64px chips at x=1536, y=1792"
+      },
+      "material_contract": {
+        "shader_refs": [
+          "Universal Render Pipeline/Lit",
+          "Universal Render Pipeline/Unlit"
+        ],
+        "metal_material": "Relay / satin alloy, Metallic 0.07, Smoothness 0.24",
+        "fabric_material": "Relay / ripstop, Metallic 0.07, Smoothness 0.10",
+        "logic_changed": false
+      },
+      "decals": [
+        {
+          "cell": 6,
+          "ink": "Cream",
+          "pattern": "service stripe with light inset",
+          "safe_margin_px": 72
+        }
+      ],
+      "palette": {
+        "Void": "#11151c",
+        "Gasket": "#69727a",
+        "Navy": "#213848",
+        "Blue": "#536873",
+        "Steel": "#b5c1c2",
+        "Nickel": "#e0e2de",
+        "Cream": "#f0ead8",
+        "White": "#fff8e8",
+        "Rust": "#74332d",
+        "Orange": "#cf3b2d",
+        "Sun": "#f07a3d",
+        "Gold": "#d3994a",
+        "Weave": "#44505a",
+        "Glove": "#202832",
+        "Pad": "#59646b",
+        "Seam": "#a2a8a4",
+        "Cyan": "#1e9f9f",
+        "Red": "#d92e4b",
+        "Hot": "#ff4e43",
+        "Lemon": "#f0d95d",
+        "Fire": "#e47d33",
+        "Lens": "#3f6877",
+        "Glint": "#abd4cf",
+        "Tide": "#1e5965",
+        "Jade": "#2d9e96",
+        "Mint": "#94d2bf",
+        "Sand": "#d8b77c",
+        "Brass": "#be884b",
+        "Walnut": "#6c4535",
+        "Flax": "#e4c58c",
+        "Basalt": "#272d33",
+        "Olive": "#6e705f"
+      },
+      "files": {
+        "texture": "candidates/02-saltline-ceramic/Game/Assets/Skybreak/Resources/GunFinish.png",
+        "meta": "candidates/02-saltline-ceramic/Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+        "texture_sha256": "096c378db5700afaac7f2855dbc93ac28f358178148583356156c81b7b2a5e90",
+        "texture_bytes": 2176643
+      }
+    },
+    {
+      "id": "03-nightfall-guard",
+      "title": "夜幕哨戒 / Nightfall Guard",
+      "summary": "低光深蓝、冷石墨、琥珀识别点。保留红色火控和青色 VX 识别。",
+      "source": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "target": "Game/Assets/Skybreak/Resources/GunFinish.png",
+      "uv_contract": {
+        "atlas_size": [
+          2048,
+          2048
+        ],
+        "cell_size": 256,
+        "safe_guard_px": 34,
+        "uv_remap": "unchanged, GunFinish.Remap",
+        "solid_palette_chips": "unchanged 32 x 64px chips at x=1536, y=1792"
+      },
+      "material_contract": {
+        "shader_refs": [
+          "Universal Render Pipeline/Lit",
+          "Universal Render Pipeline/Unlit"
+        ],
+        "metal_material": "Relay / satin alloy, Metallic 0.07, Smoothness 0.24",
+        "fabric_material": "Relay / ripstop, Metallic 0.07, Smoothness 0.10",
+        "logic_changed": false
+      },
+      "decals": [
+        {
+          "cell": 24,
+          "ink": "Jade",
+          "pattern": "serial bars and amber ID line",
+          "safe_margin_px": 70
+        }
+      ],
+      "palette": {
+        "Void": "#070b10",
+        "Gasket": "#4e5964",
+        "Navy": "#0c1d2d",
+        "Blue": "#1c3b52",
+        "Steel": "#6d818c",
+        "Nickel": "#afbfc2",
+        "Cream": "#d2d6cb",
+        "White": "#f0eee4",
+        "Rust": "#4a1c22",
+        "Orange": "#a82b32",
+        "Sun": "#e8a82f",
+        "Gold": "#b77b2b",
+        "Weave": "#23333c",
+        "Glove": "#0d151d",
+        "Pad": "#233f4b",
+        "Seam": "#71828a",
+        "Cyan": "#0f8b8f",
+        "Red": "#d12d45",
+        "Hot": "#ef443d",
+        "Lemon": "#e8ce55",
+        "Fire": "#eb8f2d",
+        "Lens": "#244c5d",
+        "Glint": "#75b5b3",
+        "Tide": "#0d3f52",
+        "Jade": "#0f6c71",
+        "Mint": "#4aab9f",
+        "Sand": "#98734f",
+        "Brass": "#7e4f32",
+        "Walnut": "#3d2a25",
+        "Flax": "#b79c6f",
+        "Basalt": "#131a22",
+        "Olive": "#4b5444"
+      },
+      "files": {
+        "texture": "candidates/03-nightfall-guard/Game/Assets/Skybreak/Resources/GunFinish.png",
+        "meta": "candidates/03-nightfall-guard/Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+        "texture_sha256": "076c6958c0dafd1f100a0a9d272178216c74790617aec41a4e2f4fcec46e2613",
+        "texture_bytes": 1888453
+      }
+    }
+  ]
+}

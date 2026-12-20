@@ -1,0 +1,211 @@
+{
+  "base_texture_sha256": "d1651352af0c45a807e6ddbca18ef1ccb7108367c089332ef3eff5d0432293a1",
+  "base_meta_sha256": "62c340fe8d1577d2ad300b03b9badb1881b67ee663a103fb4c6c920255415a9b",
+  "expected_resource": "Game/Assets/Skybreak/Resources/GunFinish.png",
+  "expected_meta": "Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+  "candidates": [
+    {
+      "id": "01-forge-signal",
+      "texture_sha256": "845a61fc24ae592e08985cead2074a42227206f5c21d80d28cba53b0dc101e32",
+      "texture_bytes": 2100562,
+      "package_sha256": "6aa983452775f3c252e8a01f67c5af610a7f8445b22a08ded168f1f7d41ffdb8",
+      "package_bytes": 2092983,
+      "meta_sha256": "62c340fe8d1577d2ad300b03b9badb1881b67ee663a103fb4c6c920255415a9b",
+      "mips": {
+        "levels": [
+          {
+            "level": 1,
+            "size": 1024,
+            "central_luma_min": 0.0489,
+            "central_luma_max": 0.6578,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0085,
+            "finite": true
+          },
+          {
+            "level": 2,
+            "size": 512,
+            "central_luma_min": 0.048,
+            "central_luma_max": 0.6574,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0083,
+            "finite": true
+          },
+          {
+            "level": 3,
+            "size": 256,
+            "central_luma_min": 0.0476,
+            "central_luma_max": 0.6572,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0083,
+            "finite": true
+          },
+          {
+            "level": 4,
+            "size": 128,
+            "central_luma_min": 0.0471,
+            "central_luma_max": 0.6569,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0083,
+            "finite": true
+          },
+          {
+            "level": 5,
+            "size": 64,
+            "central_luma_min": 0.0468,
+            "central_luma_max": 0.6569,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0082,
+            "finite": true
+          },
+          {
+            "level": 6,
+            "size": 32,
+            "central_luma_min": 0.0473,
+            "central_luma_max": 0.6572,
+            "max_center_edge_delta": 0.1844,
+            "mean_center_edge_delta": 0.0083,
+            "finite": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "02-saltline-ceramic",
+      "texture_sha256": "096c378db5700afaac7f2855dbc93ac28f358178148583356156c81b7b2a5e90",
+      "texture_bytes": 2176643,
+      "package_sha256": "6ba2ec65143f70421764b298aa1c3176187316d804ddcb98fe44e4ea0a3785cc",
+      "package_bytes": 2168641,
+      "meta_sha256": "62c340fe8d1577d2ad300b03b9badb1881b67ee663a103fb4c6c920255415a9b",
+      "mips": {
+        "levels": [
+          {
+            "level": 1,
+            "size": 1024,
+            "central_luma_min": 0.0611,
+            "central_luma_max": 0.7009,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0068,
+            "finite": true
+          },
+          {
+            "level": 2,
+            "size": 512,
+            "central_luma_min": 0.0602,
+            "central_luma_max": 0.7005,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0066,
+            "finite": true
+          },
+          {
+            "level": 3,
+            "size": 256,
+            "central_luma_min": 0.0598,
+            "central_luma_max": 0.7003,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0065,
+            "finite": true
+          },
+          {
+            "level": 4,
+            "size": 128,
+            "central_luma_min": 0.0592,
+            "central_luma_max": 0.7001,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0066,
+            "finite": true
+          },
+          {
+            "level": 5,
+            "size": 64,
+            "central_luma_min": 0.059,
+            "central_luma_max": 0.6999,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0065,
+            "finite": true
+          },
+          {
+            "level": 6,
+            "size": 32,
+            "central_luma_min": 0.0597,
+            "central_luma_max": 0.7001,
+            "max_center_edge_delta": 0.1645,
+            "mean_center_edge_delta": 0.0066,
+            "finite": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "03-nightfall-guard",
+      "texture_sha256": "076c6958c0dafd1f100a0a9d272178216c74790617aec41a4e2f4fcec46e2613",
+      "texture_bytes": 1888453,
+      "package_sha256": "8efe1d0802ca414db60562ba9e6823f4b3e52d64bc1f18f437acbbca247f375c",
+      "package_bytes": 1880444,
+      "meta_sha256": "62c340fe8d1577d2ad300b03b9badb1881b67ee663a103fb4c6c920255415a9b",
+      "mips": {
+        "levels": [
+          {
+            "level": 1,
+            "size": 1024,
+            "central_luma_min": 0.0322,
+            "central_luma_max": 0.6706,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0075,
+            "finite": true
+          },
+          {
+            "level": 2,
+            "size": 512,
+            "central_luma_min": 0.0316,
+            "central_luma_max": 0.6702,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0073,
+            "finite": true
+          },
+          {
+            "level": 3,
+            "size": 256,
+            "central_luma_min": 0.0311,
+            "central_luma_max": 0.6699,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0073,
+            "finite": true
+          },
+          {
+            "level": 4,
+            "size": 128,
+            "central_luma_min": 0.031,
+            "central_luma_max": 0.6698,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0073,
+            "finite": true
+          },
+          {
+            "level": 5,
+            "size": 64,
+            "central_luma_min": 0.0309,
+            "central_luma_max": 0.6697,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0072,
+            "finite": true
+          },
+          {
+            "level": 6,
+            "size": 32,
+            "central_luma_min": 0.0308,
+            "central_luma_max": 0.6698,
+            "max_center_edge_delta": 0.1698,
+            "mean_center_edge_delta": 0.0074,
+            "finite": true
+          }
+        ]
+      }
+    }
+  ],
+  "logic_scope": {
+    "main_code_files_modified": false,
+    "uv_remap_modified": false,
+    "shooting_logic_modified": false
+  }
+}
