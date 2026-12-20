@@ -11,6 +11,7 @@ namespace Skybreak
         const float RifleTip = .852f, ShotgunTip = .744f;
         const float CompactTip = .572f, MarksmanTip = 1.125f;
         const float Thigh = .45f, Shin = .445f, Arm = .305f, Forearm = .275f;
+        const float HitPaintTime = .11f;
         const float Cycle = 2f * Mathf.PI;
         enum Joint { Hips, Chest, Helmet, LThigh, LShin, LFoot, RThigh, RShin, RFoot,
                      LArm, LForearm, RArm, RForearm, Count }
@@ -22,13 +23,13 @@ namespace Skybreak
         Transform owner, visual, gun, flare, field;
         Transform[] joints;
         SkinnedMeshRenderer body;
-        MeshRenderer serialRenderer;
-        MeshFilter weaponMesh, numberPlate;
+        MeshRenderer serialRenderer, factionRenderer;
+        MeshFilter weaponMesh, numberPlate, factionMarker;
         Mesh digits;
-        Material coating;
+        Material coating, factionCoating;
         WeaponModel equipped;
         bool alive, protectedSpawn, distant, muzzleLit, pending, fresh;
-        int unit, lastFrame, stretched;
+        int unit, faction, lastFrame, stretched;
         float pitch, spinePitch, fired, struck, flinchSide, lastSolve, lastSample;
         float gait, speedMps, phase, strideLength, lift, flightTime;
         Vector3 lastPosition, travel, restBreech;
@@ -49,7 +50,11 @@ namespace Skybreak
         public Vector3 Muzzle => gun == null ? transform.position :
             gun.TransformPoint(new Vector3(0f, 0f, Tip));
 
-        public void Init(int id)
+        // The legacy entry point remains deterministic for free-for-all matches.
+        // A later roster with real factions can call Init(id, faction) directly.
+        public void Init(int id) => Init(id, (Mathf.Max(1, id) - 1) & 1);
+
+        public void Init(int id, int factionId)
         {
             if (visual == null)
             {
@@ -74,6 +79,8 @@ namespace Skybreak
 
                 Transform serial = Child(joints[(int)Joint.Chest], "Serial");
                 numberPlate = Attach(serial, null, parts.paint, out serialRenderer);
+                Transform marker = Child(joints[(int)Joint.Chest], "Faction marker");
+                factionMarker = Attach(marker, parts.factionMarker, parts.FactionMaterial(0, 0), out factionRenderer);
                 gun = Child(visual, "Weapon");
                 equipped = parts.weapons[0];
                 weaponMesh = Attach(gun, equipped.near, parts.paint, out _);
@@ -86,6 +93,9 @@ namespace Skybreak
             }
 
             int serialId = Mathf.Clamp(id, 1, 99);
+            faction = factionId & 1;
+            factionCoating = null;
+            factionRenderer.sharedMaterial = parts.FactionMaterial(faction, 0);
             if (unit != serialId)
             {
                 unit = serialId;
@@ -190,6 +200,7 @@ namespace Skybreak
                     body.sharedMesh = far ? parts.farSuit : parts.suit;
                     body.localBounds = SuitBounds;
                     serialRenderer.enabled = !far;
+                    factionMarker.sharedMesh = far ? parts.farFactionMarker : parts.factionMarker;
                 }
                 equipped = next;
                 weaponMesh.sharedMesh = far ? equipped.far : equipped.near;
@@ -296,8 +307,12 @@ namespace Skybreak
             float shotAge = now - fired, hitAge = now - struck;
             bool settling = pending;
             pending = shotAge < .19f || hitAge < .28f;
-            Material paint = protectedSpawn ? parts.guard : hitAge < .075f ? parts.hit : parts.paint;
+            int factionState = protectedSpawn ? 2 : hitAge < HitPaintTime ? 1 : 0;
+            Material paint = protectedSpawn ? parts.guard : factionState == 1 ? parts.hit : parts.paint;
             if (coating != paint) body.sharedMaterial = coating = paint;
+            Material factionPaint = parts.FactionMaterial(faction, factionState);
+            if (factionCoating != factionPaint)
+                factionRenderer.sharedMaterial = factionCoating = factionPaint;
 
             // Always update the muzzle. Sleep only the articulated mesh when out
             // of view, and stagger hidden actors' catch-up poses across frames.
@@ -471,9 +486,10 @@ namespace Skybreak
         sealed class Parts
         {
             internal int users;
-            internal readonly Mesh suit, farSuit, flash, shield;
+            internal readonly Mesh suit, farSuit, factionMarker, farFactionMarker, flash, shield;
             internal readonly WeaponModel[] weapons;
             internal readonly Material paint, guard, lights, hit;
+            readonly Material[] factionPaint;
             readonly Texture2D palette, contact, protection;
             int viewFrame = -1;
             Vector3 eye;
@@ -512,6 +528,17 @@ namespace Skybreak
                 lights.SetTexture("_BaseMap", palette);
                 suit = Forge.Armour(false);
                 farSuit = Forge.Armour(true);
+                factionMarker = Forge.FactionMarker(false);
+                farFactionMarker = Forge.FactionMarker(true);
+                factionPaint = new[]
+                {
+                    Accent("Ember", new Color(.82f, .07f, .035f, 1f)),
+                    Accent("Ember / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent("Ember / Guard", new Color(.22f, .96f, .84f, 1f)),
+                    Accent("Tide", new Color(.035f, .67f, .72f, 1f)),
+                    Accent("Tide / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent("Tide / Guard", new Color(.22f, .96f, .84f, 1f))
+                };
                 weapons = new[]
                 {
                     new WeaponModel(Pattern.Carbine, "Carbine", Ink.Ivory, RifleTip, .426f, .023f, .104f, .038f, .63f),
@@ -532,10 +559,27 @@ namespace Skybreak
                 return material;
             }
 
+            static Material Accent(string name, Color colour)
+            {
+                var material = new Material(Shader.Find("Universal Render Pipeline/Lit"))
+                {
+                    name = "Relay / Faction / " + name
+                };
+                material.SetColor("_BaseColor", colour);
+                material.SetFloat("_Metallic", .12f);
+                material.SetFloat("_Smoothness", .32f);
+                return material;
+            }
+
+            internal Material FactionMaterial(int faction, int state)
+                => factionPaint[Mathf.Clamp(faction, 0, 1) * 3 + Mathf.Clamp(state, 0, 2)];
+
             internal void Release()
             {
-                Destroy(suit); Destroy(farSuit); Destroy(flash); Destroy(shield);
+                Destroy(suit); Destroy(farSuit); Destroy(factionMarker); Destroy(farFactionMarker);
+                Destroy(flash); Destroy(shield);
                 foreach (WeaponModel model in weapons) { Destroy(model.near); Destroy(model.far); }
+                foreach (Material material in factionPaint) Destroy(material);
                 Destroy(paint); Destroy(hit); Destroy(guard); Destroy(lights);
             }
         }
@@ -744,6 +788,21 @@ namespace Skybreak
                 f.Limbs(-1);
                 f.Limbs(1);
                 return f.Finish(distant ? "Interceptor LOD" : "Interceptor");
+            }
+
+            // A small front/back chevron is an inexpensive silhouette anchor. Its
+            // material carries the faction colour, so it remains readable at LOD.
+            internal static Mesh FactionMarker(bool distant)
+            {
+                var f = new Forge(distant, distant ? 48 : 96);
+                f.Box(Ink.Red, 0f, .376f, .205f, .218f, .038f, .014f, 0f, 0f, -18f);
+                f.Box(Ink.Red, 0f, .376f, -.205f, .218f, .038f, .014f, 0f, 0f, 18f);
+                if (!distant)
+                {
+                    f.Box(Ink.Red, 0f, .409f, .205f, .034f, .072f, .014f);
+                    f.Box(Ink.Red, 0f, .409f, -.205f, .034f, .072f, .014f);
+                }
+                return f.Finish(distant ? "Faction marker LOD" : "Faction marker");
             }
 
             void Belt()
