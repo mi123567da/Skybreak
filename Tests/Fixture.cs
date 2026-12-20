@@ -194,6 +194,12 @@ namespace UnityEngine
         }
     }
 }
+#if !UNITY_SCRIPTING
+namespace Unity.Scripting.LifecycleManagement
+{
+    public sealed class NoAutoStaticsCleanupAttribute : Attribute { }
+}
+#endif
 namespace UnityEngine.InputSystem
 {
     public enum InputActionType {Value,Button,PassThrough}

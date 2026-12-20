@@ -2,17 +2,34 @@
 # Run with pwsh 7. No NuGet, Unity Editor, network, or game process.
 param(
     [string]$Project = (Join-Path $PSScriptRoot '..'),
-    [Parameter(Mandatory)][string]$UnityData,
+    [string]$UnityData,
+    [string]$ScriptAssemblies,
     [switch]$LogicOnly
 )
 $ErrorActionPreference='Stop'
-$source=Join-Path (Resolve-Path -LiteralPath $Project).Path 'Game\Assets\Skybreak'
+$projectRoot=(Resolve-Path -LiteralPath $Project).Path
+$source=Join-Path $projectRoot 'Game\Assets\Skybreak'
 $dotnet=(Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
 $sdk=Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $dotnet) 'sdk') -Directory |
     Where-Object Name -Match '^\d+\.\d+\.\d+$' | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 $csc=Join-Path $sdk.FullName 'Roslyn\bincore\csc.dll'
-$mono=Join-Path $UnityData 'MonoBleedingEdge\bin\mono.exe'
-$ref=Join-Path $UnityData 'NetStandard\ref\2.1.0\netstandard.dll'
+$unityRoot=$null
+if ($UnityData) {
+    $unityRoot=(Resolve-Path -LiteralPath $UnityData).Path
+    $mono=Join-Path $unityRoot 'MonoBleedingEdge\bin\mono.exe'
+    $ref=Join-Path $unityRoot 'NetStandard\ref\2.1.0\netstandard.dll'
+    if (!(Test-Path -LiteralPath $mono -PathType Leaf) -or !(Test-Path -LiteralPath $ref -PathType Leaf)) {
+        throw "UnityData 缺少 Mono 或 netstandard 引用 $unityRoot"
+    }
+} else {
+    if (!$LogicOnly) { throw '没有 UnityData 时只能使用 -LogicOnly。' }
+    $netstandardRoot=Join-Path (Split-Path -Parent $dotnet) 'packs\NETStandard.Library.Ref'
+    $netstandard=Get-ChildItem -LiteralPath $netstandardRoot -Directory -ErrorAction SilentlyContinue |
+        Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+    if (!$netstandard) { throw '没有 UnityData，也找不到 .NET Standard reference pack。' }
+    $ref=Join-Path $netstandard.FullName 'ref\netstandard2.1\netstandard.dll'
+    if (!(Test-Path -LiteralPath $ref -PathType Leaf)) { throw "Missing .NET Standard reference $ref" }
+}
 $work=Join-Path $PSScriptRoot ('.check\run-'+[Guid]::NewGuid().ToString('N'))
 $assets=Join-Path $work 'Game\Assets\Skybreak'
 [void][IO.Directory]::CreateDirectory($assets)
@@ -32,12 +49,52 @@ try {
         }
         [IO.File]::WriteAllText((Join-Path $assets $file.Name),[IO.File]::ReadAllText($file.FullName).Replace("`r`n","`n"))
     }
-    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref","/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll")
+    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref")
+    if($unityRoot){
+        $flags+="/reference:$unityRoot\Managed\UnityEngine\Unity.Scripting.dll"
+        $flags+='/define:UNITY_SCRIPTING'
+    }
     if(!$LogicOnly){
-        $managed=Join-Path $UnityData 'Managed\UnityEngine'
-        $scripts=Join-Path (Split-Path -Parent (Split-Path -Parent $source)) 'Library\ScriptAssemblies'
+        $managed=Join-Path $unityRoot 'Managed\UnityEngine'
+        $requiredScripts=@('Unity.InputSystem','Unity.RenderPipelines.Core.Runtime','Unity.RenderPipelines.Universal.Runtime')
+        $testScriptDir={
+            param([string]$Dir)
+            if(!$Dir -or !(Test-Path -LiteralPath $Dir -PathType Container)){return $false}
+            foreach($name in $requiredScripts){
+                if(!(Test-Path -LiteralPath (Join-Path $Dir "$name.dll") -PathType Leaf)){return $false}
+            }
+            return $true
+        }
+        $scripts=$null
+        if($ScriptAssemblies){
+            $candidate=(Resolve-Path -LiteralPath $ScriptAssemblies).Path
+            if(!(& $testScriptDir $candidate)){throw "ScriptAssemblies 缺少必需 DLL: $candidate"}
+            $scripts=$candidate
+        } else {
+            $localScripts=Join-Path $projectRoot 'Game\Library\ScriptAssemblies'
+            if(& $testScriptDir $localScripts){
+                $scripts=$localScripts
+            } elseif ((Test-Path -LiteralPath (Join-Path $projectRoot '.git') -PathType Leaf) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+                $commonDir=(git -C $projectRoot rev-parse --git-common-dir 2>$null | Select-Object -First 1)
+                $gitExit=$LASTEXITCODE
+                $global:LASTEXITCODE=0
+                if($gitExit -eq 0 -and $commonDir){
+                    $commonPath=[IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $commonDir.Trim()))
+                    if((Split-Path -Leaf $commonPath) -eq '.git'){
+                        $mainScripts=Join-Path (Split-Path -Parent $commonPath) 'Game\Library\ScriptAssemblies'
+                        if(& $testScriptDir $mainScripts){
+                            $scripts=$mainScripts
+                            Write-Host "Reusing read-only ScriptAssemblies from $scripts"
+                        }
+                    }
+                }
+            }
+        }
+        if(!$scripts){
+            throw "未找到包含 $($requiredScripts -join ', ') 的 Game\Library\ScriptAssemblies。请先在 Unity 打开工程或传入 -ScriptAssemblies。"
+        }
         $refs=@(Get-ChildItem -LiteralPath $managed -File -Filter 'UnityEngine*.dll' | ForEach-Object { "/reference:$($_.FullName)" })
-        foreach($name in 'Unity.InputSystem','Unity.RenderPipelines.Core.Runtime','Unity.RenderPipelines.Universal.Runtime'){
+        foreach($name in $requiredScripts){
             $refs+="/reference:$scripts\$name.dll"
         }
         $sources=@(Get-ChildItem -LiteralPath $assets -File -Filter '*.cs' | ForEach-Object FullName)
@@ -49,8 +106,15 @@ try {
     $tests=$PSScriptRoot
     & $dotnet $csc @flags /target:exe "/out:$work\Cases.exe" @files "$tests\Fixture.cs" "$tests\Cases.cs" "$tests\TimingCases.cs"
     if($LASTEXITCODE){throw 'Managed test compilation failed.'}
-    Copy-Item -LiteralPath "$UnityData\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
-    & $mono "$work\Cases.exe"
+    if ($unityRoot) {
+        Copy-Item -LiteralPath "$unityRoot\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
+        & $mono "$work\Cases.exe"
+    } else {
+        $runtimeVersion = ([version]$sdk.Name).ToString(2)
+        [IO.File]::WriteAllText((Join-Path $work 'Cases.runtimeconfig.json'),
+            '{"runtimeOptions":{"tfm":"net' + $runtimeVersion + '","framework":{"name":"Microsoft.NETCore.App","version":"' + $runtimeVersion + '.0"}}}')
+        & $dotnet "$work\Cases.exe"
+    }
     if($LASTEXITCODE){throw 'One or more review cases failed.'}
 } finally {
     Pop-Location
