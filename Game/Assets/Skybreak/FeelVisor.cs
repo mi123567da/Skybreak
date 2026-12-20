@@ -28,7 +28,7 @@ namespace Skybreak
             return "5+ 连杀";
         }
 
-        static Color FeedbackColor(FeedbackTone tone)
+        Color FeedbackColor(FeedbackTone tone)
         {
             switch (tone)
             {
