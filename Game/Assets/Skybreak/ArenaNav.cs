@@ -26,13 +26,16 @@ namespace Skybreak
         sealed class Agent
         {
             public readonly int[] path;
-            public int cursor, destination, region, stalls;
-            public Vector3 requested, endpoint, last, sample, escape;
-            public float seen, sampleAt, retryAt, pullAt, escapeUntil;
+            public int id, lastNode, cursor, destination, region;
+            public Vector3 requested, endpoint, last, escape;
+            public float seen, retryAt, pullAt;
+            public BotTactics.StuckState stuck;
             public Agent(int capacity) { path = new int[capacity]; }
         }
 
         readonly Dictionary<int, Agent> agents = new Dictionary<int, Agent>(8);
+        readonly List<Agent> agentList = new List<Agent>(8);
+        readonly Stack<Agent> agentPool = new Stack<Agent>(8);
         readonly int[] columns = new int[Width * Depth];
         Node[] nodes;
         int count;
@@ -40,14 +43,17 @@ namespace Skybreak
         int[] links;
 
         // Shared A* scratch. A positive stamp denotes an open node, a negative one a closed node.
-        int[] stamp, parent, heap, slot;
-        float[] cost, priority;
-        int search, heapCount;
+        int[] stamp, parent, heap, slot, trafficStamp;
+        float[] cost, priority, trafficPenalty;
+        int search, heapCount, trafficTick;
 
         public void Bake(Vector3[] spawns)
         {
             agents.Clear();
-            count = search = 0;
+            agentList.Clear();
+            agentPool.Clear();
+            BotTactics.ResetAll();
+            count = search = trafficTick = 0;
             Array.Clear(columns, 0, columns.Length);
             nodes = new Node[columns.Length + 1];
             float ceiling = 32f, floor = -4f;
@@ -86,8 +92,10 @@ namespace Skybreak
             parent = new int[size];
             heap = new int[size];
             slot = new int[size];
+            trafficStamp = new int[size];
             cost = new float[size];
             priority = new float[size];
+            trafficPenalty = new float[size];
             BuildLinks();
             LabelRegions();
         }
@@ -271,13 +279,55 @@ namespace Skybreak
             return first;
         }
 
-        void FindPath(Agent a, int start)
+        void MarkTraffic(Agent self, float now)
+        {
+            if (++trafficTick == int.MaxValue)
+            {
+                Array.Clear(trafficStamp, 0, trafficStamp.Length);
+                trafficTick = 1;
+            }
+            for (int k = 0; k < agentList.Count; k++)
+            {
+                Agent other = agentList[k];
+                if (other == self || now - other.seen > 0.25f) continue;
+                int occupied = other.lastNode;
+                if (occupied > 0 && occupied < trafficStamp.Length) AddTrafficPenalty(occupied, 0.80f);
+                if (other.cursor < 0) continue;
+                int stop = Mathf.Max(0, other.cursor - 6);
+                for (int idx = other.cursor; idx >= stop; idx--)
+                {
+                    int wp = other.path[idx];
+                    if (wp <= 0 || wp >= trafficStamp.Length) continue;
+                    float weight = 0.42f - (other.cursor - idx) * 0.045f;
+                    AddTrafficPenalty(wp, Mathf.Max(0.14f, weight));
+                }
+            }
+        }
+
+        void AddTrafficPenalty(int node, float penalty)
+        {
+            if (trafficStamp[node] != trafficTick)
+            {
+                trafficStamp[node] = trafficTick;
+                trafficPenalty[node] = penalty;
+            }
+            else if (penalty > trafficPenalty[node])
+            {
+                trafficPenalty[node] = penalty;
+            }
+        }
+
+        void FindPath(Agent a, int start, float now)
         {
             if (++search == int.MaxValue)
             {
                 Array.Clear(stamp, 0, stamp.Length);
                 search = 1;
             }
+            MarkTraffic(a, now);
+            Vector3 startPos = nodes[start].point;
+            Vector3 goalPos = nodes[a.destination].point;
+            int maxPath = a.path.Length - 1;
             heapCount = 0;
             cost[start] = priority[start] = 0;
             PushOrLower(start);
@@ -288,7 +338,7 @@ namespace Skybreak
                 {
                     // Reverse storage lets the follower skip any number of visible corners.
                     a.cursor = 0;
-                    while (i != start)
+                    while (i != start && a.cursor < maxPath)
                     {
                         a.path[a.cursor++] = i;
                         i = parent[i];
@@ -300,7 +350,10 @@ namespace Skybreak
                 {
                     int j = links[i * 8 + d];
                     if (j == 0 || stamp[j] == -search) continue;
-                    float next = cost[i] + (d < 4 ? 1f : Diagonal) + nodes[j].penalty
+                    float extra = BotTactics.LaneBias(a.id, nodes[j].point, startPos, goalPos);
+                    if (trafficStamp[j] == trafficTick) extra += trafficPenalty[j];
+                    if (a.stuck.IsNodeBlocked(j, now)) extra += 3.5f;
+                    float next = cost[i] + (d < 4 ? 1f : Diagonal) + nodes[j].penalty + extra
                                + 0.5f * Mathf.Abs(nodes[i].point.y - nodes[j].point.y);
                     if (stamp[j] == search && next >= cost[j]) continue;
                     parent[j] = i;
@@ -364,96 +417,127 @@ namespace Skybreak
 
         Vector3 Waypoint(Agent a, int index) => index == 0 ? a.endpoint : nodes[a.path[index]].point;
 
-        bool Pull(Agent a, int start, Vector3 feet)
+        bool Pull(Agent a, int start, Vector3 feet, float now)
         {
             // Bound work at a tight corner, even if the remainder of the route is long.
             for (int k = Mathf.Max(0, a.cursor - 18); k <= a.cursor; k++)
             {
-                if (!Visible(start, feet, a.path[k], Waypoint(a, k))) continue;
+                int node = a.path[k];
+                if (a.stuck.IsNodeBlocked(node, now)) continue;
+                if (!Visible(start, feet, node, Waypoint(a, k))) continue;
                 a.cursor = k;
                 return true;
             }
             return false;
         }
 
-        void Plan(Agent a, int start, Vector3 feet)
+        void Plan(Agent a, int start, Vector3 feet, float now)
         {
-            if (Visible(start, feet, a.destination, a.endpoint))
+            if (!a.stuck.IsNodeBlocked(a.destination, now) &&
+                Visible(start, feet, a.destination, a.endpoint))
             {
                 a.path[0] = a.destination;
                 a.cursor = 0;
                 return;
             }
-            FindPath(a, start);
-            if (a.cursor >= 0) Pull(a, start, feet);
+            FindPath(a, start, now);
+            if (a.cursor >= 0) Pull(a, start, feet, now);
         }
 
         Vector3 Separate(Agent a, int start, Vector3 feet, Vector3 forward, float now)
         {
             Vector3 right = new Vector3(forward.z, 0f, -forward.x);
+            float preferredSide = BotTactics.LaneSign(a.id) >= 0f ? 1f : -1f;
             float shift = 0f;
-            foreach (var entry in agents)
+            for (int idx = 0; idx < agentList.Count; idx++)
             {
-                Agent b = entry.Value;
+                Agent b = agentList[idx];
                 if (a == b || now - b.seen > 0.2f || Mathf.Abs(b.last.y - feet.y) > 1.2f) continue;
                 Vector3 offset = Flat(b.last - feet);
                 float d2 = offset.sqrMagnitude;
-                if (d2 > 1.44f || Vector3.Dot(offset, forward) < -0.05f) continue;
+                if (d2 < 0.0001f || d2 > 2.56f || Vector3.Dot(offset, forward) < -0.10f) continue;
                 float side = Vector3.Dot(offset, right);
-                if (Mathf.Abs(side) > 0.78f) continue;
-                // Head-on pairs both pass to their own right.
-                shift += (side > 0.05f ? -1f : 1f) * (1.44f - d2) * 1.8f;
+                if (Mathf.Abs(side) > 1.05f) continue;
+                // 前方近乎共线时按槽位分翼避让，减少多机直线排队冲锋。
+                float push = Mathf.Abs(side) > 0.08f ? (side > 0f ? -1f : 1f) : preferredSide;
+                shift += push * (2.56f - d2) * 1.15f;
             }
             if (Mathf.Abs(shift) < 0.02f) return forward;
-            Vector3 steer = (forward + right * Mathf.Clamp(shift, -2f, 2f)).normalized;
+            Vector3 steer = BotTactics.SafeFlatNormalized(forward + right * Mathf.Clamp(shift, -2f, 2f), forward);
             return Trace(start, feet, feet + steer * 0.48f, 0) ? steer : forward;
         }
 
-        Vector3 Escape(Agent a, int start, Vector3 feet, Vector3 desired, int id)
+        Vector3 Escape(Agent a, int start, Vector3 feet, Vector3 desired, Vector3 escapeDir, float now)
         {
-            Vector3 side = new Vector3(desired.z, 0f, -desired.x);
-            if (((id ^ a.stalls) & 1) != 0) side = -side;
             Vector3 best = feet;
             float score = float.NegativeInfinity;
+            // 优先评估 1 跳和 2 跳可达节点，便于从门洞/箱角脱出而不是原地反复横跳。
             for (int d = 0; d < 8; d++)
             {
                 int j = links[start * 8 + d];
                 if (j == 0) continue;
-                Vector3 offset = Flat(nodes[j].point - feet);
-                if (offset.sqrMagnitude < 0.04f) continue;
-                Vector3 dir = offset.normalized;
-                float s = Vector3.Dot(dir, side) - 0.45f * Vector3.Dot(dir, desired) - nodes[j].penalty;
-                if (s <= score || !Visible(start, feet, j, nodes[j].point)) continue;
-                score = s;
-                best = nodes[j].point;
+                TryEscapeCandidate(a, start, j, feet, desired, escapeDir, now, ref best, ref score);
+                int jOffset = j * 8;
+                for (int d2 = 0; d2 < 4; d2++)
+                {
+                    int k = links[jOffset + d2];
+                    if (k == 0 || k == start || k == j) continue;
+                    TryEscapeCandidate(a, start, k, feet, desired, escapeDir, now, ref best, ref score);
+                }
             }
             return best;
         }
 
+        void TryEscapeCandidate(Agent a, int start, int candidate, Vector3 feet,
+                                Vector3 desired, Vector3 escapeDir, float now,
+                                ref Vector3 best, ref float bestScore)
+        {
+            Vector3 offset = Flat(nodes[candidate].point - feet);
+            if (offset.sqrMagnitude < 0.04f) return;
+            float s = BotTactics.ScoreEscapeCandidate(
+                offset, desired, escapeDir, nodes[candidate].penalty,
+                a.stuck.IsNodeBlocked(candidate, now));
+            if (s <= bestScore || !Visible(start, feet, candidate, nodes[candidate].point)) return;
+            bestScore = s;
+            best = nodes[candidate].point;
+        }
+
         public Vector3 Steer(int id, Vector3 feet, Vector3 goal)
         {
-            if (count == 0) return Vector3.zero;
+            if (count == 0 || !BotTactics.IsFinite(feet) || !BotTactics.IsFinite(goal)) return Vector3.zero;
             int start = Nearest(feet, 0);
             if (start == 0) return Vector3.zero;
             if (!agents.TryGetValue(id, out Agent a))
             {
-                a = new Agent(count + 1);
+                a = agentPool.Count > 0 ? agentPool.Pop() : new Agent(count + 1);
+                a.id = id;
+                a.lastNode = start;
+                a.region = 0;
+                a.cursor = -1;
+                a.destination = 0;
+                a.requested = Vector3.zero;
+                a.endpoint = Vector3.zero;
+                a.last = feet;
+                a.seen = 0f;
+                a.retryAt = 0f;
+                a.pullAt = 0f;
+                a.escape = feet;
+                a.stuck = default;
                 agents.Add(id, a);
+                agentList.Add(a);
             }
 
             float now = Time.time;
             int region = nodes[start].region;
             bool reset = region != a.region || now - a.seen > 0.6f || (feet - a.last).sqrMagnitude > 4f;
             a.last = feet;
+            a.lastNode = start;
             a.seen = now;
             if (reset)
             {
                 a.region = region;
                 a.cursor = -1;
-                a.sample = feet;
-                a.sampleAt = now + 0.45f;
-                a.escapeUntil = 0f;
-                a.stalls = 0;
+                a.stuck.Reset(feet, now);
             }
 
             Vector3 change = goal - a.requested;
@@ -478,44 +562,36 @@ namespace Skybreak
                 (Flat(a.endpoint - feet).sqrMagnitude <= 0.0144f &&
                  Mathf.Abs(a.endpoint.y - feet.y) < 0.55f))
             {
-                a.sample = feet;
-                a.sampleAt = now + 0.45f;
-                a.escapeUntil = 0f;
-                a.stalls = 0;
+                a.stuck.NotifyArrived(feet, now);
                 return Vector3.zero;
             }
 
-            if (now < a.escapeUntil)
+            if (now < a.stuck.escapeUntil)
             {
-                Vector3 outwards = Flat(a.escape - feet);
-                if (outwards.sqrMagnitude > 0.0121f) return outwards.normalized;
-                a.escapeUntil = 0f;
+                Vector3 outwards = BotTactics.SafeFlatNormalized(a.escape - feet, Vector3.zero);
+                if (outwards.sqrMagnitude > 0.01f) return outwards;
+                a.stuck.escapeUntil = 0f;
             }
 
             if (replan || now >= a.pullAt ||
                 (a.cursor > 0 && Flat(Waypoint(a, a.cursor) - feet).sqrMagnitude < 0.0625f))
             {
-                if (replan || !Pull(a, start, feet)) Plan(a, start, feet);
+                if (replan || !Pull(a, start, feet, now)) Plan(a, start, feet, now);
                 a.pullAt = now + 0.09f;
             }
             if (a.cursor < 0) return Vector3.zero;
 
+            int currentNode = a.path[a.cursor];
             Vector3 delta = Flat(Waypoint(a, a.cursor) - feet);
-            Vector3 dir = delta.normalized;
-            if (now >= a.sampleAt)
+            Vector3 dir = BotTactics.SafeFlatNormalized(delta, goal - feet);
+            if (a.stuck.Evaluate(id, feet, dir, currentNode, now, out Vector3 escapeBias))
             {
-                bool stuck = Flat(feet - a.sample).sqrMagnitude < 0.0225f;
-                a.sampleAt = now + 0.45f;
-                a.sample = feet;
-                if (stuck)
-                {
-                    a.escape = Escape(a, start, feet, dir, id);
-                    a.stalls++;
-                    a.escapeUntil = now + 0.26f;
-                    a.cursor = -1;
-                    return Flat(a.escape - feet).normalized;
-                }
-                a.stalls = 0;
+                a.escape = Escape(a, start, feet, dir, escapeBias, now);
+                a.cursor = -1;
+                Vector3 escDir = BotTactics.SafeFlatNormalized(a.escape - feet, Vector3.zero);
+                if (escDir.sqrMagnitude > 0.01f) return escDir;
+                a.stuck.escapeUntil = 0f;
+                return Vector3.zero;
             }
 
             dir = Separate(a, start, feet, dir, now);
@@ -523,21 +599,34 @@ namespace Skybreak
             // At a ramp crest a horizontal probe would hit the side of the landing.
             Vector3 sweep = dir;
             sweep.y = Mathf.Max(0f, (dir.x * nodes[start].riseX + dir.z * nodes[start].riseZ) / Pitch);
-            if (distance > 0.01f && Wall(feet, sweep.normalized, distance * sweep.magnitude, out RaycastHit hit))
+            if (distance > 0.01f && sweep.sqrMagnitude > 0.0001f &&
+                Wall(feet, sweep.normalized, distance * sweep.magnitude, out RaycastHit hit))
             {
-                Vector3 normal = Flat(hit.normal).normalized;
+                Vector3 normal = BotTactics.SafeFlatNormalized(hit.normal, -dir);
                 Vector3 slide = dir - normal * Vector3.Dot(dir, normal);
                 a.pullAt = 0f;
                 if (slide.sqrMagnitude > 0.025f)
                 {
-                    slide = (slide.normalized + normal * 0.12f).normalized;
-                    if (Trace(start, feet, feet + slide * distance, 0)) return slide;
+                    slide = BotTactics.SafeFlatNormalized(slide.normalized + normal * 0.12f, dir);
+                    if (slide.sqrMagnitude > 0.01f && Trace(start, feet, feet + slide * distance, 0)) return slide;
                 }
-                return Flat(nodes[start].point - feet).normalized;
+                Vector3 recenter = BotTactics.SafeFlatNormalized(nodes[start].point - feet, Vector3.zero);
+                if (recenter.sqrMagnitude > 0.01f) return recenter;
+                Vector3 sideEscape = Escape(a, start, feet, dir, normal, now);
+                return BotTactics.SafeFlatNormalized(sideEscape - feet, Vector3.zero);
             }
             return dir;
         }
 
-        public void Forget(int id) => agents.Remove(id);
+        public void Forget(int id)
+        {
+            if (agents.TryGetValue(id, out Agent a))
+            {
+                agents.Remove(id);
+                agentList.Remove(a);
+                agentPool.Push(a);
+            }
+            BotTactics.Forget(id);
+        }
     }
 }

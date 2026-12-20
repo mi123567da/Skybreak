@@ -68,9 +68,10 @@ namespace Skybreak
                 float desired=p.gun==0?10:p.gun==3?16:p.gun==2?7:5;
                 Vector3 flank=Vector3.Cross(Vector3.up,delta.normalized)*brain.sign;
                 float evade=now<brain.evadeUntil?1.25f:.72f;
-                stride=distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,brain.goal)+flank*(now<brain.evadeUntil?.78f:.28f) :
+                Vector3 moveGoal=BotTactics.ResolveGoal(p.id,p.Pos,brain.goal,enemy.Pos,p.hp,brain.sees,p.sinceHurt,now,desired,out bool retreat);
+                stride=retreat || distance>desired+3 || p.reload>0 ? nav.Steer(p.id,p.Pos,moveGoal)+flank*(retreat?.12f:now<brain.evadeUntil?.78f:.28f) :
                     (distance<desired*.54f ? -delta.normalized*.6f : Vector3.zero)+flank*evade;
-                if(Physics.Raycast(p.Pos+Vector3.up*.7f,stride,.85f,1))brain.sign*=-1;
+                stride=BotTactics.ClampStride(p.Pos,stride,flank,ref brain.sign);
             } else {
                 if(now>=brain.roam || (brain.goal-p.Pos).sqrMagnitude<2.5f){
                     var other=roster[rng.Next(roster.Count)];

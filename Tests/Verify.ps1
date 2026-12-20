@@ -25,7 +25,7 @@ try {
         $previous[$key]=[Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key,$settings[$key])
     }
-    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs'
+    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','BotTactics.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
         if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))
@@ -52,6 +52,10 @@ try {
     Copy-Item -LiteralPath "$UnityData\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
     & $mono "$work\Cases.exe"
     if($LASTEXITCODE){throw 'One or more review cases failed.'}
+    & $dotnet $csc @flags /target:exe "/out:$work\AiTacticsCases.exe" (Join-Path $assets 'BotTactics.cs') "$tests\Fixture.cs" "$tests\AiTacticsCases.cs"
+    if($LASTEXITCODE){throw 'AI tactics test compilation failed.'}
+    & $mono "$work\AiTacticsCases.exe"
+    if($LASTEXITCODE){throw 'One or more AI tactics cases failed.'}
 } finally {
     Pop-Location
     foreach($key in $previous.Keys){[Environment]::SetEnvironmentVariable($key,$previous[$key])}
