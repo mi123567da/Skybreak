@@ -25,7 +25,7 @@ try {
         $previous[$key]=[Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key,$settings[$key])
     }
-    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs'
+    $core='Relay.cs','Room.cs','Combat.cs','CombatFeedback.cs','Playcheck.cs','HudSizing.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
         if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))
@@ -47,7 +47,7 @@ try {
     }
     $files=@($core | ForEach-Object {Join-Path $assets $_})
     $tests=$PSScriptRoot
-    & $dotnet $csc @flags /target:exe "/out:$work\Cases.exe" @files "$tests\Fixture.cs" "$tests\Cases.cs" "$tests\TimingCases.cs"
+    & $dotnet $csc @flags /target:exe "/out:$work\Cases.exe" @files "$tests\Fixture.cs" "$tests\Cases.cs" "$tests\TimingCases.cs" "$tests\FeelCases.cs"
     if($LASTEXITCODE){throw 'Managed test compilation failed.'}
     Copy-Item -LiteralPath "$UnityData\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
     & $mono "$work\Cases.exe"

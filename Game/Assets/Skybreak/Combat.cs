@@ -173,6 +173,20 @@ namespace Skybreak
             if(d<0 || b<0)return float.PositiveInfinity;
             return Mathf.Max(0,b-Mathf.Sqrt(d));
         }
+        bool HitPilotShield(Vector3 origin,Vector3 ray,float maxDist,Pilot shooter)
+        {
+            for(int k=0;k<roster.Count;k++){
+                var other=roster[k];
+                if(other==shooter||!other.Alive||other.shield<=0)continue;
+                Vector3 basePos=other.Pos;
+                float d=Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*1.62f,.235f),
+                        Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*1.17f,.385f),
+                        Mathf.Min(Sphere(origin,ray,basePos+Vector3.up*.74f,.34f),
+                        Sphere(origin,ray,basePos+Vector3.up*.31f,.31f))));
+                if(d<maxDist)return true;
+            }
+            return false;
+        }
         readonly int[] hits=new int[Capacity];
         readonly bool[] heads=new bool[Capacity];
         void Shoot(Pilot p)
@@ -183,6 +197,7 @@ namespace Skybreak
             var aim=p.tap && p.press.gun==w ? p.press :
                 new Intent{yaw=p.yaw,pitch=p.pitch,focus=p.focus};
             int count=w==1?9:1;
+            bool shieldHit=false;
             System.Array.Clear(hits,0,Capacity);System.Array.Clear(heads,0,Capacity);
             for(int i=0;i<count;i++){
                 float spread=w==1?(aim.focus?3.65f:5.55f):
@@ -206,6 +221,7 @@ namespace Skybreak
                     if(Mathf.Min(h,body)>=distance)continue;
                     distance=Mathf.Min(h,body);index=k;head=h<=body;normal=-ray;
                 }
+                if(p==me && !client && !shieldHit && HitPilotShield(origin,ray,distance,p))shieldHit=true;
                 if(index>=0) {
                     int raw=w==0?(head?48:24):w==1?(head?25:17):
                         w==2?(head?25:15):(head?108:56);
@@ -216,6 +232,7 @@ namespace Skybreak
                 }
                 if(w==0 || i<4 || index>=0)EmitShot(p,origin+distance*ray,normal,index>=0,i==0);
             }
+            if(shieldHit)combatFeedback.RecordHit(HitKind.Shielded,0);
             for(int k=0;k<roster.Count && phase==Phase.Match;k++)if(hits[k]>0)Damage(p,roster[k],hits[k],heads[k]);
         }
         void Damage(Pilot a,Pilot b,int amount,bool head)
@@ -237,6 +254,11 @@ namespace Skybreak
                 if(p==me) { ownShots++; if(!client||predictedShot<-.05f)Kick(p); }
                 else {p.rig.Fire();sound.Shot(p.Eye,p.gun,false);}
             }
+            if(client && p==me && !flesh){
+                var delta=end-p.Eye;float dist=delta.magnitude;
+                if(dist>.001f && HitPilotShield(p.Eye,delta*(1f/dist),dist,p))
+                    combatFeedback.RecordHit(HitKind.Shielded,0);
+            }
             var muzzle=p==me?gun.Muzzle:p.rig.Muzzle;
             if((muzzle-p.Eye).sqrMagnitude>5)muzzle=p.Eye+p.Aim*.6f;
             effects.Shot(muzzle,end,normal,flesh,p.gun,p==me);
@@ -247,12 +269,15 @@ namespace Skybreak
             if(b==me){
                 var v=a.Pos-b.Pos;
                 hurtAngle=Mathf.DeltaAngle(me.yaw,Mathf.Atan2(v.x,v.z)*Mathf.Rad2Deg);
-                damageFx=.52f;sound.Cue(died?"down":"hurt");if(died)killer=a.name;
+                combatFeedback.RegisterDamageFrom(me.Pos.x,me.Pos.z,me.yaw,a.Pos.x,a.Pos.z,damage);
+                damageFx=.52f;sound.Cue(died?"down":"hurt");
+                if(died){killer=a.name;combatFeedback.OnDeath();}
             } else b.rig.Hit();
             if(a==me) {
                 lastDamage=damage; hitFx=died?.32f:.17f; headFx=head;killFx=died;
+                combatFeedback.RecordHit(died?HitKind.Kill:(head?HitKind.Headshot:HitKind.Normal),damage,head);
                 sound.Cue(died?"kill":(head?"head":"hit"));
-                if(died){fragFx=1.65f;fragLabel=b.name;}
+                if(died){fragFx=1.65f;fragLabel=b.name;combatFeedback.RegisterKill(b.name,head);}
             }
             if(!died)return;
             totalKills++;

@@ -71,6 +71,7 @@ namespace Skybreak
         }
 
         readonly List<Pilot> roster=new List<Pilot>(Capacity);
+        readonly CombatFeedback combatFeedback=new CombatFeedback();
         Pilot me;
         Phase phase;
         Panel panel;
@@ -207,7 +208,7 @@ namespace Skybreak
         {
             Disconnect();
             foreach(var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
-            roster.Clear(); me=null; feed.Clear();
+            roster.Clear(); me=null; feed.Clear(); combatFeedback.ResetAll();
             effects.ClearAll();
             if(client)goal=12;
             SelectStage(choice);
@@ -291,14 +292,14 @@ namespace Skybreak
         }
         void FreshLife(Pilot p)
         {
-            selected=p.gun; ad=focusPhase=swapDelay=damageFx=hitFx=fragFx=0; killer="";
+            selected=p.gun; ad=focusPhase=swapDelay=damageFx=hitFx=fragFx=0; killer=""; combatFeedback.ResetAll();
             respawnFade=p.life>1?.22f:0;
             predictedShot=aimBloom=0; ResetInputClock();
             mouseGuard=Time.unscaledTime+.16f; sound.Cue("spawn");
         }
         void Restart()
         {
-            phase=Phase.Match; remaining=RoundLength; winner=""; round++; feed.Clear();
+            phase=Phase.Match; remaining=RoundLength; winner=""; round++; feed.Clear(); combatFeedback.ResetAll();
             effects.ClearAll();
             foreach(var p in roster) p.hp=p.kills=p.deaths=0;
             foreach(var p in roster) Respawn(p);
@@ -361,7 +362,7 @@ namespace Skybreak
             if(pause&&!hosting&&!client)return;
             float dt=Dt;
             respawnFade=Mathf.Max(0,respawnFade-dt);
-            swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;readyNotice-=dt;
+            swapDelay-=dt; aimBloom=Mathf.Max(0,aimBloom-dt*3); damageFx-=dt;fragFx-=dt;hitFx-=dt;readyNotice-=dt; combatFeedback.Tick(dt);
             remaining=Mathf.Max(0,remaining-Time.deltaTime);
             if (phase==Phase.Podium) {
                 CheckBoardExit();
