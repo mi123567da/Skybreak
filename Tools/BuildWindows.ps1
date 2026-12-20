@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$UnityEditor,
     [string]$Project = (Join-Path $PSScriptRoot '..'),
@@ -47,17 +47,11 @@ if (Test-Path -LiteralPath $buildDirectory) {
 [void][IO.Directory]::CreateDirectory($buildDirectory)
 [void][IO.Directory]::CreateDirectory($logDirectory)
 
-$arguments = @(
-    '-batchmode', '-quit', '-nographics',
-    '-projectPath', $game,
-    '-buildTarget', 'StandaloneWindows64',
-    '-executeMethod', 'Skybreak.Editor.SkyBuild.Windows',
-    '-logFile', $log
-)
+$argString = '-batchmode -quit -nographics -projectPath "{0}" -buildTarget StandaloneWindows64 -executeMethod Skybreak.Editor.SkyBuild.Windows -logFile "{1}"' -f $game, $log
 Push-Location -LiteralPath $game
 try {
-    & $unity @arguments
-    if ($LASTEXITCODE) { throw "Unity build failed with exit code $LASTEXITCODE. See $log" }
+    $proc = Start-Process -FilePath $unity -ArgumentList $argString -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw "Unity build failed with exit code $($proc.ExitCode). See $log" }
 } finally {
     Pop-Location
 }
