@@ -213,6 +213,7 @@ namespace Skybreak
                 a.stock[a.gun]=Mathf.Min(Mag[a.gun]*5,a.stock[a.gun]+Mag[a.gun]);
             }
             EmitHit(a,b,amount,head,!b.Alive);
+            if(hosting){RecordDamage(a,b,amount,head,!b.Alive);if(!b.Alive)RecordKill(a,b,head);}
             if(a.kills>=goal)Finish();
         }
         void ShowShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)

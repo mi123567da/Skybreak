@@ -39,3 +39,9 @@
   每局 5 分钟，先获得 12 次击杀者胜。时间结束先比击杀，同分时阵亡较少者胜。
   出生保护持续约两秒，开火即解除。脱战五秒后逐步恢复生命。
   阵亡约两秒半后重生，保留枪型并补满弹药。结算九秒后自动开下一局。
+
+联机调试与战斗记录
+  房主可在成品目录用 `Skybreak.exe -skyRecord yes` 开启主机侧记录，文件写入 `Records` 文件夹。
+  也可指定 `-skyRecord ./Records/duel.skylog`。已有文件不会覆盖，会自动加序号。
+  记录包含回合、玩家进出、出生、射击、伤害、击杀和状态快照。检查记录可执行
+  `pwsh -File Tools/Replay/Inspect-SkybreakRecord.ps1 -InputPath Records/duel.skylog`。

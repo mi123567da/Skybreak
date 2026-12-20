@@ -113,6 +113,7 @@ namespace Skybreak
         void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
         {
             ShowShot(p,end,normal,flesh,main);
+            if(hosting && main)RecordShot(p,end,flesh);
             if(hosting)Broadcast(Packet(Msg.Shot,w=>{w.Write(p.id);Vec(w,end);Vec(w,normal);w.Write(flesh);w.Write(main);}));
         }
         void EmitHit(Pilot a,Pilot b,int amount,bool head,bool died)
@@ -123,6 +124,7 @@ namespace Skybreak
         void SendSnapshot()
         {
             if(!hosting || wire==null)return;
+            RecordSnapshot();
             foreach(var recipient in roster){
                 if(recipient.peer<0)continue;
                 wire.Send(recipient.peer,Packet(Msg.Snapshot,w=>{
@@ -152,7 +154,8 @@ namespace Skybreak
                 if(client)lastNet=Time.unscaledTime;
                 if(bytes==null){
                     if(client){ Home("连接已断开，房间可能已关闭");return;}
-                    blocked.Remove(peer);Debug.Log("[Skybreak] Leave peer="+peer);Remove(ByPeer(peer));continue;
+                    blocked.Remove(peer);var departing=ByPeer(peer);RecordLeave(departing,peer);
+                    Debug.Log("[Skybreak] Leave peer="+peer);Remove(departing);continue;
                 }
                 if(blocked.Contains(peer))continue;
                 if(bytes.Length==0){
@@ -190,7 +193,7 @@ namespace Skybreak
                     Remove(bot);
                 }
                 if(roster.Exists(x=>x.name==nickname))nickname=nickname.Substring(0,Math.Min(nickname.Length,8))+"-"+(nextId+1);
-                p=AddPilot(++nextId,nickname,false,peer);
+                p=AddPilot(++nextId,nickname,false,peer);RecordJoin(p);
                 Respawn(p);SendSnapshot(); Debug.Log("[Skybreak] Join peer="+peer+" slot="+p.id);return;
             }
             if(p==null || msg!=Msg.Input)throw new InvalidDataException();
