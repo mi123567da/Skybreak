@@ -6,6 +6,7 @@ using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using Object = UnityEngine.Object;
 
@@ -45,11 +46,9 @@ namespace Skybreak.Editor
             EnsureFolder(Data);
 
             Scene previous = SceneManager.GetActiveScene();
-            Scene scratch = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Additive);
+            Scene scratch = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             try
             {
-                if (SceneManager.GetActiveScene() != scratch && !SceneManager.SetActiveScene(scratch))
-                    throw new InvalidOperationException("Could not isolate the stage bake.");
                 for (int id = 0; id < StageCount; ++id)
                     Bake(id);
             }
@@ -103,6 +102,7 @@ namespace Skybreak.Editor
                 Vector3[] starts = Skybreak.Arena.Build(stage.transform, id);
                 if (starts == null || starts.Length != SpawnCount)
                     throw new InvalidOperationException(stage.name + " must return ten world-space starts.");
+                AddDistanceLOD(stage);
                 for (int i = 0; i < SpawnCount; ++i)
                 {
                     string name = "Spawn" + i;
@@ -162,6 +162,110 @@ namespace Skybreak.Editor
                 Object.DestroyImmediate(stage);
                 foreach (Object obj in pending)
                     if (obj && !EditorUtility.IsPersistent(obj)) Object.DestroyImmediate(obj);
+            }
+        }
+
+        // The five baked stages are deliberately authored as a small number of large
+        // meshes. Keep those meshes for play distance and use three material-grouped
+        // box proxies beyond the playable view. This preserves the silhouette while
+        // reducing distant stage work to at most one draw per material.
+        static void AddDistanceLOD(GameObject stage)
+        {
+            var high = stage.GetComponentsInChildren<MeshRenderer>(true);
+            if (high.Length == 0) throw new InvalidOperationException(stage.name + " has no renderers for LOD.");
+
+            var proxyRoot = new GameObject("Distance LOD");
+            proxyRoot.transform.SetParent(stage.transform, false);
+            var builders = new Dictionary<Material, ProxyBuilder>();
+            foreach (var source in high)
+            {
+                foreach (var material in source.sharedMaterials)
+                {
+                    if (!material) continue;
+                    if (!builders.TryGetValue(material, out var builder))
+                        builders.Add(material, builder = new ProxyBuilder(material));
+                    Bounds world = source.bounds;
+                    Vector3 center = stage.transform.InverseTransformPoint(world.center);
+                    Vector3 extents = stage.transform.InverseTransformVector(world.extents);
+                    builder.Add(new Bounds(center, new Vector3(Mathf.Abs(extents.x), Mathf.Abs(extents.y), Mathf.Abs(extents.z)) * 2f));
+                }
+            }
+
+            var low = new List<Renderer>(builders.Count);
+            foreach (var builder in builders.Values)
+            {
+                var mesh = builder.Build();
+                var proxy = new GameObject("Proxy / " + builder.Material.name);
+                proxy.transform.SetParent(proxyRoot.transform, false);
+                proxy.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var renderer = proxy.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = builder.Material;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+                renderer.lightProbeUsage = LightProbeUsage.Off;
+                renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                low.Add(renderer);
+            }
+            if (low.Count == 0)
+                throw new InvalidOperationException(stage.name + " has no materials for distance LOD.");
+
+            var group = stage.AddComponent<LODGroup>();
+            group.fadeMode = LODFadeMode.CrossFade;
+            group.animateCrossFading = true;
+            group.SetLODs(new[] {
+                new LOD(.12f, high),
+                new LOD(.035f, low.ToArray())
+            });
+            group.RecalculateBounds();
+        }
+
+        sealed class ProxyBuilder
+        {
+            readonly List<Vector3> vertices = new List<Vector3>();
+            readonly List<Vector3> normals = new List<Vector3>();
+            readonly List<Vector2> uvs = new List<Vector2>();
+            readonly List<int> indices = new List<int>();
+            public readonly Material Material;
+
+            public ProxyBuilder(Material material) => Material = material;
+
+            public void Add(Bounds bounds)
+            {
+                int first = vertices.Count;
+                Vector3 min = bounds.min, max = bounds.max;
+                Vector3[] corners = {
+                    new Vector3(min.x, min.y, min.z), new Vector3(max.x, min.y, min.z),
+                    new Vector3(max.x, max.y, min.z), new Vector3(min.x, max.y, min.z),
+                    new Vector3(min.x, min.y, max.z), new Vector3(max.x, min.y, max.z),
+                    new Vector3(max.x, max.y, max.z), new Vector3(min.x, max.y, max.z)
+                };
+                AddFace(corners, 0, 4, 5, 1, Vector3.down);
+                AddFace(corners, 3, 2, 6, 7, Vector3.up);
+                AddFace(corners, 0, 3, 7, 4, Vector3.left);
+                AddFace(corners, 1, 5, 6, 2, Vector3.right);
+                AddFace(corners, 0, 1, 2, 3, Vector3.back);
+                AddFace(corners, 4, 7, 6, 5, Vector3.forward);
+            }
+
+            void AddFace(Vector3[] corners, int a, int b, int c, int d, Vector3 normal)
+            {
+                int first = vertices.Count;
+                vertices.Add(corners[a]); vertices.Add(corners[b]); vertices.Add(corners[c]); vertices.Add(corners[d]);
+                normals.Add(normal); normals.Add(normal); normals.Add(normal); normals.Add(normal);
+                uvs.Add(new Vector2(0, 0)); uvs.Add(new Vector2(1, 0)); uvs.Add(new Vector2(1, 1)); uvs.Add(new Vector2(0, 1));
+                indices.Add(first); indices.Add(first + 1); indices.Add(first + 2);
+                indices.Add(first); indices.Add(first + 2); indices.Add(first + 3);
+            }
+
+            public Mesh Build()
+            {
+                var mesh = new Mesh { name = "Distance LOD / " + Material.name };
+                mesh.SetVertices(vertices);
+                mesh.SetNormals(normals);
+                mesh.SetUVs(0, uvs);
+                mesh.SetTriangles(indices, 0, true);
+                mesh.RecalculateBounds();
+                return mesh;
             }
         }
 
