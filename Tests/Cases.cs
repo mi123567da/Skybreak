@@ -92,6 +92,12 @@ namespace Skybreak
         }
         static int Main()
         {
+            Case("low-resolution HUD sizing keeps critical text and reticle visible",()=>{
+                Check(HudSizing.FontSize(15,.4f)==20,"caption floor");
+                Check(HudSizing.FontSize(21,.4f)==25,"label floor");
+                Check(HudSizing.FontSize(15,1f)==15,"native size changed");
+                Check(Math.Abs(HudSizing.MinimumPixels(4,.4f,2)-5)<.001f,"reticle width floor");
+            });
             Case("handshake, self slot, remote rig and local motor",()=>{
                 var h=Host();var c=Attach(h);
                 Check(c.phase==Phase.Match && c.me.rig==null && c.me.motor.enabled && !c.ById(h.me.id).motor.enabled && c.ById(h.me.id).rig!=null,"local/remote mixup");

@@ -54,6 +54,13 @@ namespace Skybreak
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
                 if(Time.time-f.time>5)continue;
+                if(scale<.55f){
+                    Box(W-349,py,315,32,A(Ink,f.local?.94f:.82f));
+                    if(f.local)Box(W-350,py,3,32,Acid);
+                    string summary=f.a+"  "+(f.head?"爆头":"›")+"  "+f.b;
+                    Txt(summary,W-344,py,309,32,15,f.head?Rust:f.local?Acid:Paper,0,1,true);
+                    continue;
+                }
                 Box(W-349,py,315,32,A(Ink,f.local?.9f:.63f));
                 if(f.local)Box(W-350,py,3,32,Acid);
                 Txt(f.a,W-344,py,128,32,15,f.a==me.name?Acid:Paper,2,1);
@@ -109,17 +116,26 @@ namespace Skybreak
             }
             if(ad<.82f){
                 float dist=6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6;
+                float gap=HudSizing.MinimumPixels(dist,scale,4f);
+                float length=HudSizing.MinimumPixels(8f,scale,6f);
+                float outerWidth=HudSizing.MinimumPixels(4f,scale,2f);
+                float innerWidth=HudSizing.MinimumPixels(2f,scale,1f);
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
-                    var a=new Vector2(x,y)+dir*dist;var b=a+dir*8;
-                    Line(a,b,4,A(Ink,.66f));Line(a,b,2,Paper);
+                    var a=new Vector2(x,y)+dir*gap;var b=a+dir*length;
+                    Line(a,b,outerWidth,A(Ink,.66f));Line(a,b,innerWidth,Paper);
                 }
-                Box(x-2.5f,y-2.5f,5,5,A(Ink,.7f));Box(x-1.5f,y-1.5f,3,3,Paper);
+                float dot=HudSizing.MinimumPixels(5f,scale,2f);
+                float innerDot=HudSizing.MinimumPixels(3f,scale,1f);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.7f));
+                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,Paper);
             }
             if(hitFx>0){
+                float hitWidth=HudSizing.MinimumPixels(3f,scale,1.5f);
+                float hitLength=HudSizing.MinimumPixels(8f,scale,3f);
                 for(int i=0;i<4;i++){
                     var dir=new Vector2(i%2==0?1:-1,i<2?1:-1);
-                    Line(new Vector2(x,y)+dir*7,new Vector2(x,y)+dir*15,3,killFx?Rust:headFx?Acid:Paper);
+                    Line(new Vector2(x,y)+dir*7,new Vector2(x,y)+dir*(7+hitLength),hitWidth,killFx?Rust:headFx?Acid:Paper);
                 }
                 Txt((headFx?"爆头  ":"")+lastDamage,x+30,y-40,137,35,19,headFx?Acid:Paper,0,1,true);
             }
