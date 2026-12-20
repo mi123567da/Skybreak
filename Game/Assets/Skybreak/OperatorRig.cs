@@ -517,14 +517,15 @@ namespace Skybreak
             {
                 // SDR albedos. Red oxide shoulders and a smoked copper visor keep
                 // faction and facing readable without a permanent luminous outline.
-                palette = Resources.Load<Texture2D>("SuitFinish");
-                contact = Resources.Load<Texture2D>("SuitHit");
-                protection = Resources.Load<Texture2D>("SuitGuard");
-                var lit = Shader.Find("Universal Render Pipeline/Lit");
+                palette = RuntimeAssetCache.Required<Texture2D>("SuitFinish", "operator rig");
+                contact = RuntimeAssetCache.Required<Texture2D>("SuitHit", "operator rig");
+                protection = RuntimeAssetCache.Required<Texture2D>("SuitGuard", "operator rig");
+                var lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit", "operator rig");
                 paint = Enamel(lit, palette);
                 hit = Enamel(lit, contact);
                 guard = Enamel(lit, protection);
-                lights = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "Relay / Port" };
+                lights = new Material(RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit",
+                    "operator rig")) { name = "Relay / Port" };
                 lights.SetTexture("_BaseMap", palette);
                 suit = Forge.Armour(false);
                 farSuit = Forge.Armour(true);
@@ -532,12 +533,12 @@ namespace Skybreak
                 farFactionMarker = Forge.FactionMarker(true);
                 factionPaint = new[]
                 {
-                    Accent("Ember", new Color(.82f, .07f, .035f, 1f)),
-                    Accent("Ember / Hit", new Color(1f, .56f, .08f, 1f)),
-                    Accent("Ember / Guard", new Color(.22f, .96f, .84f, 1f)),
-                    Accent("Tide", new Color(.035f, .67f, .72f, 1f)),
-                    Accent("Tide / Hit", new Color(1f, .56f, .08f, 1f)),
-                    Accent("Tide / Guard", new Color(.22f, .96f, .84f, 1f))
+                    Accent(lit, "Ember", new Color(.82f, .07f, .035f, 1f)),
+                    Accent(lit, "Ember / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent(lit, "Ember / Guard", new Color(.22f, .96f, .84f, 1f)),
+                    Accent(lit, "Tide", new Color(.035f, .67f, .72f, 1f)),
+                    Accent(lit, "Tide / Hit", new Color(1f, .56f, .08f, 1f)),
+                    Accent(lit, "Tide / Guard", new Color(.22f, .96f, .84f, 1f))
                 };
                 weapons = new[]
                 {
@@ -559,9 +560,9 @@ namespace Skybreak
                 return material;
             }
 
-            static Material Accent(string name, Color colour)
+            static Material Accent(Shader shader, string name, Color colour)
             {
-                var material = new Material(Shader.Find("Universal Render Pipeline/Lit"))
+                var material = new Material(shader)
                 {
                     name = "Relay / Faction / " + name
                 };
