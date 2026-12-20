@@ -7,6 +7,7 @@ Shader "Skybreak/SkyDome"
         [HideInInspector] _MidSky ("Middle sky", Color) = (0.37,0.66,0.81,1)
         [HideInInspector] _Zenith ("Zenith", Color) = (0.2,0.42,0.63,1)
         [HideInInspector] _Escarpment ("Cliffs", Color) = (0.7,0.49,0.38,1)
+        [HideInInspector] _SunTint ("Sun tint", Color) = (0.973,0.939,0.811,1)
         [HideInInspector] _WindDir ("Wind", Vector) = (0.5, 0, -0.866, 0)
         [HideInInspector] _WriteDepth ("Write depth", Float) = 0
         [HideInInspector] _Faces ("Cull", Float) = 0
@@ -28,7 +29,7 @@ Shader "Skybreak/SkyDome"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _SunDir;
-                float4 _Horizon, _MidSky, _Zenith, _Escarpment;
+                float4 _Horizon, _MidSky, _Zenith, _Escarpment, _SunTint;
                 float4 _WindDir;
                 float _WriteDepth;
                 float _Faces;
@@ -50,7 +51,7 @@ Shader "Skybreak/SkyDome"
             {
                 half glow = 0.008/(0.008 + radius2);
                 half haze = saturate(1.0 - radius2*0.86);
-                return lerp(Air(elevation),half3(0.863,0.838,0.751),0.20*haze*haze + 0.54*glow);
+                return lerp(Air(elevation),_SunTint.rgb,0.20*haze*haze + 0.54*glow);
             }
 
             #if defined(RELAY_SCENERY) || defined(RELAY_MOTION)
@@ -183,7 +184,7 @@ Shader "Skybreak/SkyDome"
                 half3 sky = ScatteredSky(ray.y,radius2);
                 float feather = max(0.00015,0.70*fwidth(radius2));
                 half sun = 1-smoothstep(0.00055-feather,0.00055+feather,radius2);
-                return half4(lerp(sky,half3(0.973,0.939,0.811),sun),1);
+                return half4(lerp(sky,_SunTint.rgb,sun),1);
             }
             #endif
             ENDHLSL
