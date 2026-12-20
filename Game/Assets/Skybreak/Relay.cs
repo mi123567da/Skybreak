@@ -171,6 +171,7 @@ namespace Skybreak
         }
         void OnDestroy()
         {
+            StopBattleRecord("destroyed");
             StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState=CursorLockMode.None; Cursor.visible=true;
         }
         void OnApplicationFocus(bool focused)
@@ -214,6 +215,7 @@ namespace Skybreak
         }
         void Home(string reason="")
         {
+            StopBattleRecord(string.IsNullOrEmpty(reason)?"home":reason);
             Disconnect();
             foreach(var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
             roster.Clear(); me=null; feed.Clear();
@@ -247,6 +249,7 @@ namespace Skybreak
             nextId=0; round=0;
             me=AddPilot(++nextId,playerName,false,-1);
             for(int i=0;i<opponents;i++) AddPilot(++nextId,FreeCallsign(),true,-1);
+            if(hosting)StartBattleRecord();
             Restart();
             Debug.Log("[Skybreak] "+(host?"Hosting":"Practice")+" bots="+opponents+" map starts="+starts.Length+" stage="+stage);
         }
@@ -297,6 +300,7 @@ namespace Skybreak
             p.command=new Intent {yaw=p.yaw,gun=p.gun};
             p.brain=new Brain(); nav.Forget(p.id);
             effects.Spawn(pos);
+            if(hosting)RecordSpawn(p);
             if(p==me) FreshLife(p);
         }
         void FreshLife(Pilot p)
@@ -311,6 +315,7 @@ namespace Skybreak
             phase=Phase.Match; remaining=RoundLength; winner=""; round++; feed.Clear();
             effects.ClearAll();
             foreach(var p in roster) p.hp=p.kills=p.deaths=0;
+            RecordRoundStart();
             foreach(var p in roster) Respawn(p);
             // The podium and menu paths can return before the normal end-of-frame Present.
             // Publish spawn poses to both cameras in the same frame as the round change.
@@ -328,6 +333,7 @@ namespace Skybreak
             winner=tie?"平局":first.name;
             phase=Phase.Podium; remaining=Intermission; pause=false;panel=Panel.Main;packetTimer=.45f;
             CursorMode(false); if(!tie)sound.Cue(first==me?"victory":"down");
+            RecordRoundEnd();
             Debug.Log("[Skybreak] Round "+round+" winnerSlot="+first.id+" kills="+first.kills);
             SendSnapshot();
         }

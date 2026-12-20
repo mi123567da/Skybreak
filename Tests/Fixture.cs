@@ -65,7 +65,7 @@ namespace UnityEngine
         public static float unscaledDeltaTime=>deltaTime;
         public static float realtimeSinceStartup=>unscaledTime;
     }
-    public static class Application { public static bool runInBackground; public static int targetFrameRate; public static void Quit()=>throw new Exception("Unexpected Quit"); }
+    public static class Application { public static string version="0.2.2"; public static bool runInBackground; public static int targetFrameRate; public static void Quit()=>throw new Exception("Unexpected Quit"); }
     public static class ScreenCapture { public static void CaptureScreenshot(string path)=>throw new Exception("Unexpected capture"); }
     public static class QualitySettings { public static int vSyncCount; }
     public static class Debug { public static void Log(string x){} public static void LogWarning(string x){} }
