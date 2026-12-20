@@ -16,12 +16,67 @@ namespace Skybreak
         int snapshotCount;
         // Keep the authoritative pose cadence explicit so isolated candidates can
         // compare the latency/bandwidth trade-off without changing input cadence.
-        internal const int MatchSnapshotHz=25;
+        internal const int MatchSnapshotHz=30;
         const float MatchSnapshotPeriod=1f/MatchSnapshotHz;
+        // Decouple steady-state lead headroom from snapshot cadence so higher snapshot
+        // rates do not shrink RTT tolerance and pull sprinting clients backwards.
+        const float MaxPredictionLead=MatchSnapshotPeriod>.04f ? MatchSnapshotPeriod : .04f;
         const double InputPeriod=1.0/60.0;
         double nextInput;
+        float lastSnapshotRemaining=-1;
         Intent lastSample;
         static readonly UTF8Encoding SafeUtf8=new UTF8Encoding(false,true);
+        sealed class PacketBuffer
+        {
+            byte[] data;
+            byte[] payload;
+            int length;
+            public PacketBuffer(int capacity) => data=new byte[capacity];
+            void Grow(int extra)
+            {
+                int need=length+extra;
+                if(need<=data.Length)return;
+                int size=data.Length;
+                while(size<need)size*=2;
+                Array.Resize(ref data,size);
+            }
+            public void Begin(Msg m){ length=0; Write((byte)m); }
+            public void Write(byte v){ Grow(1); data[length++]=v; }
+            public void Write(bool v)=>Write(v?(byte)1:(byte)0);
+            public void Write(int v)
+            {
+                Grow(4);
+                data[length++]=(byte)v;
+                data[length++]=(byte)(v>>8);
+                data[length++]=(byte)(v>>16);
+                data[length++]=(byte)(v>>24);
+            }
+            public void Write(float v)=>Write(BitConverter.SingleToInt32Bits(v));
+            public void Write(Vector3 v){ Write(v.x); Write(v.y); Write(v.z); }
+            public void Write(string v)
+            {
+                if(v==null)throw new ArgumentNullException(nameof(v));
+                int count=SafeUtf8.GetByteCount(v);
+                Grow(5+count);
+                uint n=(uint)count;
+                do{
+                    byte b=(byte)(n&0x7f);
+                    n>>=7;
+                    if(n!=0)b|=0x80;
+                    data[length++]=b;
+                }while(n!=0);
+                if(count>0)length+=SafeUtf8.GetBytes(v,0,v.Length,data,length);
+            }
+            public byte[] Finish()
+            {
+                if(payload==null || payload.Length!=length)payload=new byte[length];
+                if(length>0)Buffer.BlockCopy(data,0,payload,0,length);
+                return payload;
+            }
+        }
+        readonly PacketBuffer snapshotBuffer=new PacketBuffer(1024);
+        readonly PacketBuffer inputBuffer=new PacketBuffer(64);
+        readonly PacketBuffer eventBuffer=new PacketBuffer(64);
         const int MaxWireId=1000000;
         const int MaxWireScore=1000000;
         const float MaxWireCoordinate=1000;
@@ -87,7 +142,7 @@ namespace Skybreak
         }
         void Disconnect()
         {
-            wire?.Dispose();wire=null;blocked.Clear();ResetInputClock();
+            wire?.Dispose();wire=null;blocked.Clear();lastSnapshotRemaining=-1;ResetInputClock();
         }
         bool OpenHost()
         {
@@ -145,39 +200,64 @@ namespace Skybreak
                 nextInput+=InputPeriod;
                 if(nextInput<=now)nextInput=now+InputPeriod;
             }else if(!edge)return;
-            wire.Send(0,Packet(Msg.Input,w=>{
-                w.Write(me.life);w.Write(c.axis.x);w.Write(c.axis.y);w.Write(c.yaw);w.Write(c.pitch);
-                w.Write((byte)c.gun);w.Write(c.sprint);w.Write(c.focus);w.Write(c.jump);w.Write(c.attack);w.Write(c.reload);
-            }));
+            inputBuffer.Begin(Msg.Input);
+            inputBuffer.Write(me.life);inputBuffer.Write(c.axis.x);inputBuffer.Write(c.axis.y);inputBuffer.Write(c.yaw);inputBuffer.Write(c.pitch);
+            inputBuffer.Write((byte)c.gun);inputBuffer.Write(c.sprint);inputBuffer.Write(c.focus);inputBuffer.Write(c.jump);inputBuffer.Write(c.attack);inputBuffer.Write(c.reload);
+            wire.Send(0,inputBuffer.Finish());
         }
         void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
         {
             ShowShot(p,end,normal,flesh,main);
             if(hosting && main)RecordShot(p,end,flesh);
-            if(hosting)Broadcast(Packet(Msg.Shot,w=>{w.Write(p.id);Vec(w,end);Vec(w,normal);w.Write(flesh);w.Write(main);}));
+            if(hosting){
+                eventBuffer.Begin(Msg.Shot);
+                eventBuffer.Write(p.id);eventBuffer.Write(end);eventBuffer.Write(normal);eventBuffer.Write(flesh);eventBuffer.Write(main);
+                Broadcast(eventBuffer.Finish());
+            }
         }
         void EmitHit(Pilot a,Pilot b,int amount,bool head,bool died)
         {
             ShowHit(a,b,amount,head,died);
-            if(hosting)Broadcast(Packet(Msg.Damage,w=>{w.Write(a.id);w.Write(b.id);w.Write(amount);w.Write(head);w.Write(died);}));
+            if(hosting){
+                eventBuffer.Begin(Msg.Damage);
+                eventBuffer.Write(a.id);eventBuffer.Write(b.id);eventBuffer.Write(amount);eventBuffer.Write(head);eventBuffer.Write(died);
+                Broadcast(eventBuffer.Finish());
+            }
+        }
+        static void PatchRecipientId(byte[] packet,int id)
+        {
+            packet[1]=(byte)id;packet[2]=(byte)(id>>8);
+            packet[3]=(byte)(id>>16);packet[4]=(byte)(id>>24);
+        }
+        void WriteSnapshotBody(PacketBuffer w,int recipientId)
+        {
+            w.Write(recipientId);w.Write(round);w.Write((byte)stage);w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
+            w.Write(winner);w.Write((byte)roster.Count);
+            foreach(var p in roster){
+                w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
+                w.Write(p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
+                w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
+                w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
+                for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
+            }
         }
         void SendSnapshot()
         {
             if(!hosting || wire==null)return;
             RecordSnapshot();
+            // The body is identical for every recipient. Only the local slot id
+            // differs, so serialize once into a reusable buffer and patch those
+            // four bytes before each synchronous LanWire.Send copy.
+            byte[] snapshot=null;
             foreach(var recipient in roster){
                 if(recipient.peer<0)continue;
-                wire.Send(recipient.peer,Packet(Msg.Snapshot,w=>{
-                    w.Write(recipient.id);w.Write(round);w.Write((byte)stage);w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
-                    w.Write(winner);w.Write((byte)roster.Count);
-                    foreach(var p in roster){
-                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
-                        Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
-                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
-                        for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
-                    }
-                }));
+                if(snapshot==null){
+                    snapshotBuffer.Begin(Msg.Snapshot);
+                    WriteSnapshotBody(snapshotBuffer,0);
+                    snapshot=snapshotBuffer.Finish();
+                }
+                PatchRecipientId(snapshot,recipient.id);
+                wire.Send(recipient.peer,snapshot);
             }
         }
         void Remove(Pilot p)
@@ -314,6 +394,8 @@ namespace Skybreak
             if(!mineSeen)throw new InvalidDataException();
 
             if(first){SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
+            float snapshotSpan=!newRound && lastSnapshotRemaining>=0 ? lastSnapshotRemaining-nextRemaining : 0;
+            float snapshotDt=snapshotSpan>.0005f ? snapshotSpan : MatchSnapshotPeriod;
             round=epoch;remaining=nextRemaining;goal=nextGoal;winner=nextWinner;
             if(newRound)effects.ClearAll();
             foreach(var p in roster)p.received=false;
@@ -343,13 +425,15 @@ namespace Skybreak
                     Vector3 error=item.position-p.Pos;
                     if(error.sqrMagnitude>4)p.Place(item.position);
                     else {
-                        // At most one snapshot of lead, limited to the host's actual
-                        // advance along our horizontal velocity. A stopped host wins.
+                        // Allow up to MaxPredictionLead along horizontal velocity,
+                        // scaled by the host's actual advance over this snapshot
+                        // interval. A stopped host yields progress == 0 and wins.
                         float speed2=p.move.sqrMagnitude;
                         if(speed2>.01f){
                             float lead=-Vector3.Dot(error,p.move)/speed2;
                             float advance=Vector3.Dot(item.position-p.targetPos,p.move)/speed2;
-                            error+=p.move*Mathf.Clamp(Mathf.Min(lead,advance),0,MatchSnapshotPeriod);
+                            float progress=Mathf.Clamp01(advance/snapshotDt);
+                            error+=p.move*Mathf.Clamp(lead,0,MaxPredictionLead*progress);
                         }
                         p.targetPos=item.position;
                         p.correction=error.sqrMagnitude>.0016f ? error*.66f : Vector3.zero;
@@ -369,6 +453,7 @@ namespace Skybreak
                 }
             }
             phase=ended?Phase.Podium:Phase.Match;
+            lastSnapshotRemaining=nextRemaining;
             snapshotCount++;
         }
     }

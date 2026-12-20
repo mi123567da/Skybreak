@@ -1,9 +1,37 @@
 param(
     [string]$Project = (Split-Path -Parent $PSScriptRoot),
-    [Parameter(Mandatory)][string]$UnityData,
-    [ValidateSet(25,30,60)][int]$SnapshotHz = 25
+    [string]$UnityData = '',
+    [ValidateSet(0,25,30,60)][int]$SnapshotHz = 0
 )
 $ErrorActionPreference='Stop'
+if([string]::IsNullOrWhiteSpace($UnityData)){
+    $candidates=@(
+        $env:UNITY_DATA,
+        'F:\Unity Hub\6000.7.1f1\Editor\Data',
+        'C:\Program Files\Unity\Hub\Editor\6000.7.1f1\Editor\Data'
+    )
+    foreach($candidate in $candidates){
+        if(-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath (Join-Path $candidate 'MonoBleedingEdge\bin\mono.exe'))){
+            $UnityData=$candidate
+            break
+        }
+    }
+    if([string]::IsNullOrWhiteSpace($UnityData)){
+        foreach($hubRoot in @('F:\Unity Hub','C:\Program Files\Unity\Hub\Editor')){
+            if(Test-Path -LiteralPath $hubRoot){
+                $found=Get-ChildItem -LiteralPath $hubRoot -Directory -ErrorAction SilentlyContinue |
+                    Sort-Object Name -Descending |
+                    ForEach-Object { Join-Path $_.FullName 'Editor\Data' } |
+                    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'MonoBleedingEdge\bin\mono.exe') } |
+                    Select-Object -First 1
+                if($found){ $UnityData=$found; break }
+            }
+        }
+    }
+    if([string]::IsNullOrWhiteSpace($UnityData)){
+        throw 'UnityData not found. Pass -UnityData "<Unity Editor Data path>".'
+    }
+}
 $root=(Resolve-Path -LiteralPath $Project).Path
 $source=Join-Path $root 'Game\Assets\Skybreak'
 $dotnet=(Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
@@ -18,14 +46,20 @@ $assets=Join-Path $work 'Game\Assets\Skybreak'
 Push-Location -LiteralPath $work
 try {
     $previousHz=[Environment]::GetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ')
-    [Environment]::SetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ',$SnapshotHz.ToString())
-    foreach($name in 'Relay.cs','Room.cs','Combat.cs','Playcheck.cs'){
+    if($SnapshotHz -gt 0){
+        [Environment]::SetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ',$SnapshotHz.ToString())
+    } else {
+        [Environment]::SetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ',$null)
+    }
+    $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs','HudSizing.cs','BattleRecordFile.cs','BattleRecorder.cs'
+    foreach($name in $core){
         [IO.File]::WriteAllText((Join-Path $assets $name),[IO.File]::ReadAllText((Join-Path $source $name)).Replace("`r`n","`n"))
     }
     Copy-Item -LiteralPath (Join-Path $root 'Tests\Fixture.cs') -Destination $work
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'NetworkMetrics.cs') -Destination $work
     $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref","/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll")
-    & $dotnet $csc @flags /target:exe "/out:$work\NetworkMetrics.exe" "$assets\Relay.cs" "$assets\Room.cs" "$assets\Combat.cs" "$assets\Playcheck.cs" "$work\Fixture.cs" "$work\NetworkMetrics.cs"
+    $corePaths=@($core | ForEach-Object { Join-Path $assets $_ })
+    & $dotnet $csc @flags /target:exe "/out:$work\NetworkMetrics.exe" @corePaths "$work\Fixture.cs" "$work\NetworkMetrics.cs"
     if($LASTEXITCODE){throw 'Network metrics compilation failed.'}
     Copy-Item -LiteralPath "$UnityData\Managed\UnityEngine\Unity.Scripting.dll" -Destination $work
     & $mono "$work\NetworkMetrics.exe"
