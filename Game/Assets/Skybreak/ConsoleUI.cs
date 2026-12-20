@@ -7,13 +7,16 @@ namespace Skybreak
     public sealed partial class Relay
     {
         static readonly Color Paper=new Color32(243,248,239,255), Ink=new Color32(9,23,35,255),
-            Acid=new Color32(208,248,76,255), Ice=new Color32(119,233,225,255), Rust=new Color32(255,101,58,255),
             Muted=new Color32(183,202,210,255);
+        Color Acid=>HudAccent;
+        Color Ice=>HudInfo;
+        Color Rust=>HudDanger;
         static Color A(Color c,float alpha){c.a=alpha;return c;}
         GUIStyle label,field;
         Font display,body,digits;
         Texture2D fade;
         float W,H,scale;
+        bool rebindMode;
         static bool Cjk(string v)
         {
             for(int i=0;i<v.Length;i++)if(v[i]>255)return true;
@@ -116,11 +119,11 @@ namespace Skybreak
             float t=Mathf.InverseLerp(min,max,value);
             Box(x,y+47,w,4,A(Paper,.25f));Box(x,y+47,w*t,4,Acid);Box(x+t*w-4,y+39,8,20,Paper);
         }
-        static readonly string[] Pages={"操作","画面","舒适"};
+        static readonly string[] Pages={"操作","画面","舒适","辅助"};
         void Options(float x,float y,float w)
         {
-            float cell=(w-12)/3;
-            for(int i=0;i<3;i++){
+            float cell=(w-18)/4;
+            for(int i=0;i<4;i++){
                 var area=new Rect(x+(cell+6)*i,y,cell,43);
                 bool over=area.Contains(Event.current.mousePosition);
                 bool chosen=page==i;
@@ -139,6 +142,7 @@ namespace Skybreak
                 Stepper("练习对手",practiceBots+" 人",ref practiceBots,1,7,x,y+218,w);
                 Stepper("对手强度",new[]{"新兵","常规","精锐"}[difficulty],ref difficulty,0,2,x,y+280,w);
                 Txt("对手设置在下一次开战时生效",x,y+342,w,24,15,Muted);
+                if(Button("自定义键位","REBIND",x,y+369,w,45)){panel=Panel.Controls;rebindMode=true;}
             }else if(page==1){
                 int prev=preset, old=limit, hud=monitor;
                 Stepper("渲染质量",Presets[preset],ref preset,0,2,x,y+4,w);
@@ -152,9 +156,11 @@ namespace Skybreak
                 if(prev!=preset)ApplyPreset();
                 if(old!=limit)SetPacing();
                 if(prev!=preset || old!=limit || hud!=monitor){ClearStats();Save();}
-                if(Button(Screen.fullScreen?"切回窗口":"无边框全屏","F11",x,y+270,w,48))SetScreenMode(!Screen.fullScreen);
-                Txt("性能统计显示帧率、帧时间和最近两秒的波动。",x,y+332,w,29,15,Muted);
-            }else{
+                Slider("分辨率缩放",x,y+270,w,ref renderScalePercent,70,100,RenderScaleLabel);
+                ApplyAccessibilityVideo();
+                if(Button(Screen.fullScreen?"切回窗口":"无边框全屏","F11",x,y+344,w,48))SetScreenMode(!Screen.fullScreen);
+                Txt("缩放只影响渲染内部像素，窗口大小保持不变。",x,y+406,w,29,15,Muted);
+            }else if(page==2){
                 Slider("垂直视野",x,y,w,ref baseFov,58,85,Mathf.RoundToInt(baseFov)+"°");
                 Slider("开镜视野缩小",x,y+69,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
                 Slider("枪身晃动",x,y+138,w,ref weaponMotion,0,1,Percent(weaponMotion));
@@ -165,6 +171,16 @@ namespace Skybreak
                 }
                 ApplyComfort();
                 Txt("始终保持地平线稳定，冲刺时视野不变。",x,y+342,w,24,15,Muted);
+            }else{
+                Slider("准星大小",x,y,w,ref crosshairSize,.65f,1.8f,Percent(crosshairSize));
+                Stepper("准星颜色",CrosshairColorLabel,ref crosshairColor,0,CrosshairColors.Length-1,x,y+72,w);
+                Stepper("色觉辅助",VisionModeLabel,ref visionMode,0,VisionModes.Length-1,x,y+134,w);
+                Box(x,y+214,w,76,A(Ink,.75f));
+                Txt("准星会使用高对比颜色，受击、击杀和生命提示也会同步调整。",x+18,y+221,w-36,58,16,Paper);
+                Txt("仅改变 HUD 颜色，不改变场景材质。",x+18,y+275,w-36,24,14,Muted);
+                if(Button("恢复辅助默认","RESET",x,y+318,w,48)){
+                    crosshairSize=1;crosshairColor=0;visionMode=0;Save();
+                }
             }
         }
         static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
@@ -231,14 +247,26 @@ namespace Skybreak
                 }
                 if(panel==Panel.Settings)Options(left,y,w);
                 if(panel==Panel.Controls){
-                    string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
-                    string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC","F11   /   ALT + ENTER","F3"};
-                    for(int i=0;i<names.Length;i++){
-                        Txt(names[i],left,y+45*i,w,45,18,Paper);
-                        Txt(binds[i],left,y+45*i,w,45,18,Acid,2,1);Box(left,y+45*i+43,w,1,A(Paper,.14f));
+                    if(rebindMode){
+                        for(int i=0;i<RebindCount;i++){
+                            float row=y+39*i;
+                            Txt(RebindName(i),left,row,w*.48f,39,17,Paper,0,1);
+                            if(Button(RebindLabel(i),"",left+w*.49f,row,w*.51f,36,IsRebinding&&RebindLabel(i)=="按下新键位..."))BeginRebind(i);
+                        }
+                        if(Button("恢复默认键位","RESET",left,y+39*RebindCount+10,w,45))ResetRebinds();
+                        Txt("键盘和鼠标可重设，手柄保留标准布局。ESC 取消监听。",left,y+39*RebindCount+65,w+100,30,15,Muted);
+                    }else{
+                        string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","查看战绩","暂停菜单","切换全屏","性能统计"};
+                        string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1   2   3   4    /    滚轮","TAB","ESC / 手柄 START","F11   /   ALT + ENTER","F3"};
+                        for(int i=0;i<names.Length;i++){
+                            Txt(names[i],left,y+39*i,w,39,17,Paper);
+                            Txt(binds[i],left,y+39*i,w,39,17,Acid,2,1);Box(left,y+39*i+37,w,1,A(Paper,.14f));
+                        }
+                        if(Button("自定义键位","REBIND",left,y+39*names.Length+8,w,45))rebindMode=true;
                     }
                 }
-                if(Button("返回","BACK",left,y+433,w,56)){Save();panel=Panel.Main;}
+                float backY=panel==Panel.Settings&&page==1?y+470:y+433;
+                if(Button("返回","BACK",left,backY,w,56)){Save();rebindMode=false;panel=Panel.Main;}
             }
             if(!string.IsNullOrEmpty(notice)){
                 Box(left-4,H-110,545,44,A(Ink,.94f));Txt(notice,left+10,H-110,540,44,17,Rust,0,1);

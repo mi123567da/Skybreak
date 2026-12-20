@@ -108,13 +108,14 @@ namespace Skybreak
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
             if(ad<.82f){
-                float dist=6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6;
+                float dist=(6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
-                    var a=new Vector2(x,y)+dir*dist;var b=a+dir*8;
-                    Line(a,b,4,A(Ink,.66f));Line(a,b,2,Paper);
+                    var a=new Vector2(x,y)+dir*dist;var b=a+dir*(8*crosshairSize);
+                    Line(a,b,4*crosshairSize,A(Ink,.78f));Line(a,b,2*crosshairSize,CrosshairTint);
                 }
-                Box(x-2.5f,y-2.5f,5,5,A(Ink,.7f));Box(x-1.5f,y-1.5f,3,3,Paper);
+                Box(x-2.5f*crosshairSize,y-2.5f*crosshairSize,5*crosshairSize,5*crosshairSize,A(Ink,.8f));
+                Box(x-1.5f*crosshairSize,y-1.5f*crosshairSize,3*crosshairSize,3*crosshairSize,CrosshairTint);
             }
             if(hitFx>0){
                 for(int i=0;i<4;i++){

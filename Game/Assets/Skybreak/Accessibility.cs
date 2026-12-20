@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering.Universal;
+
+namespace Skybreak
+{
+    public sealed partial class Relay
+    {
+        static readonly Color BaseAcid=new Color32(208,248,76,255);
+        static readonly Color BaseIce=new Color32(119,233,225,255);
+        static readonly Color BaseRust=new Color32(255,101,58,255);
+        static readonly string[] CrosshairColors={"跟随辅助色","白色","青色","黄色","紫色"};
+        static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
+        float crosshairSize=1;
+        int crosshairColor,visionMode;
+        float renderScalePercent=100;
+        int rebindingRow=-1;
+        InputActionRebindingExtensions.RebindingOperation rebindOperation;
+
+        struct RebindRow
+        {
+            public string label,matchPath;
+            public InputAction action;
+            public int binding;
+            public RebindRow(string label,InputAction action,int binding,string matchPath)
+            {
+                this.label=label;this.action=action;this.binding=binding;this.matchPath=matchPath;
+            }
+        }
+        readonly List<RebindRow> rebindRows=new List<RebindRow>(10);
+
+        Color HudAccent => visionMode==1?new Color32(86,180,233,255):
+            visionMode==2?new Color32(213,94,0,255):
+            visionMode==3?new Color32(255,255,0,255):BaseAcid;
+        Color HudInfo => visionMode==1?new Color32(204,121,167,255):
+            visionMode==2?new Color32(0,114,178,255):
+            visionMode==3?new Color32(0,255,255,255):BaseIce;
+        Color HudDanger => visionMode==1?new Color32(230,159,0,255):
+            visionMode==2?new Color32(204,121,167,255):
+            visionMode==3?new Color32(255,51,51,255):BaseRust;
+        Color CrosshairTint => crosshairColor==1?Color.white:
+            crosshairColor==2?new Color32(0,230,255,255):
+            crosshairColor==3?new Color32(255,230,0,255):
+            crosshairColor==4?new Color32(210,120,255,255):HudAccent;
+        public string CrosshairColorLabel => CrosshairColors[Mathf.Clamp(crosshairColor,0,CrosshairColors.Length-1)];
+        public string VisionModeLabel => VisionModes[Mathf.Clamp(visionMode,0,VisionModes.Length-1)];
+        public string RenderScaleLabel => Mathf.RoundToInt(renderScalePercent)+"%";
+
+        partial void LoadAccessibilitySettings()
+        {
+            crosshairSize=Mathf.Clamp(PlayerPrefs.GetFloat("crosshairSize",1),.65f,1.8f);
+            crosshairColor=Mathf.Clamp(PlayerPrefs.GetInt("crosshairColor",0),0,CrosshairColors.Length-1);
+            visionMode=Mathf.Clamp(PlayerPrefs.GetInt("visionMode",0),0,VisionModes.Length-1);
+            renderScalePercent=PlayerPrefs.HasKey("renderScale")
+                ? Mathf.Clamp(PlayerPrefs.GetInt("renderScale",100),70,100)
+                : (preset==0?85:100);
+            ApplyAccessibilityVideo();
+        }
+
+        partial void SaveAccessibilitySettings()
+        {
+            if(testing)return;
+            PlayerPrefs.SetFloat("crosshairSize",crosshairSize);
+            PlayerPrefs.SetInt("crosshairColor",crosshairColor);
+            PlayerPrefs.SetInt("visionMode",visionMode);
+            PlayerPrefs.SetInt("renderScale",Mathf.RoundToInt(renderScalePercent));
+            if(actions!=null)PlayerPrefs.SetString("inputOverrides",actions.SaveBindingOverridesAsJson());
+        }
+
+        partial void ApplyAccessibilityVideo()
+        {
+            var pipe=UniversalRenderPipeline.asset;
+            if(pipe)pipe.renderScale=Mathf.Clamp(renderScalePercent,70,100)/100f;
+        }
+
+        partial void ConfigureAccessibilityBindings()
+        {
+            walk.AddBinding("<Gamepad>/leftStick",groups:"Gamepad");
+            look.AddBinding("<Gamepad>/rightStick",groups:"Gamepad");
+            jump.AddBinding("<Gamepad>/buttonSouth",groups:"Gamepad");
+            run.AddBinding("<Gamepad>/leftStickPress",groups:"Gamepad");
+            reload.AddBinding("<Gamepad>/buttonWest",groups:"Gamepad");
+            escape.AddBinding("<Gamepad>/start",groups:"Gamepad");
+            scores.AddBinding("<Gamepad>/select",groups:"Gamepad");
+            enter.AddBinding("<Gamepad>/buttonSouth",groups:"Gamepad");
+            primary.AddBinding("<Gamepad>/dpad/left",groups:"Gamepad");
+            second.AddBinding("<Gamepad>/dpad/up",groups:"Gamepad");
+            third.AddBinding("<Gamepad>/dpad/right",groups:"Gamepad");
+            fourth.AddBinding("<Gamepad>/dpad/down",groups:"Gamepad");
+            fire.AddBinding("<Gamepad>/rightTrigger",groups:"Gamepad");
+            scope.AddBinding("<Gamepad>/leftTrigger",groups:"Gamepad");
+            if(!testing){
+                string json=PlayerPrefs.GetString("inputOverrides","");
+                if(!string.IsNullOrEmpty(json))actions.LoadBindingOverridesFromJson(json);
+            }
+            rebindRows.Clear();
+            rebindRows.Add(new RebindRow("前进",walk,1,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("后退",walk,2,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("左移",walk,3,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("右移",walk,4,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("跳跃",jump,0,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("冲刺",run,0,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("开火",fire,0,"<Mouse>"));
+            rebindRows.Add(new RebindRow("瞄准",scope,0,"<Mouse>"));
+            rebindRows.Add(new RebindRow("换弹",reload,0,"<Keyboard>"));
+        }
+
+        public int RebindCount => rebindRows.Count;
+        public bool IsRebinding => rebindOperation!=null;
+        public string RebindLabel(int row)
+        {
+            if(row<0 || row>=rebindRows.Count)return "";
+            if(row==rebindingRow)return "按下新键位...";
+            var entry=rebindRows[row];
+            string path=entry.action.bindings[entry.binding].effectivePath;
+            if(string.IsNullOrEmpty(path))return "未设置";
+            return InputControlPath.ToHumanReadableString(path,InputControlPath.HumanReadableStringOptions.OmitDevice);
+        }
+        public string RebindName(int row) => row>=0 && row<rebindRows.Count?rebindRows[row].label:"";
+        public void BeginRebind(int row)
+        {
+            if(row<0 || row>=rebindRows.Count)return;
+            CancelRebind();
+            var entry=rebindRows[row];
+            rebindingRow=row;
+            rebindOperation=entry.action.PerformInteractiveRebinding(entry.binding)
+                .WithControlsHavingToMatchPath(entry.matchPath)
+                .WithControlsExcluding("<Mouse>/position")
+                .WithControlsExcluding("<Mouse>/delta")
+                .WithControlsExcluding("<Mouse>/scroll")
+                .WithCancelingThrough("<Keyboard>/escape")
+                .OnCancel(op=>FinishRebind(op,false))
+                .OnComplete(op=>FinishRebind(op,true));
+            rebindOperation.Start();
+        }
+        void FinishRebind(InputActionRebindingExtensions.RebindingOperation operation,bool apply)
+        {
+            if(apply && operation.selectedControl!=null){
+                var entry=rebindRows[rebindingRow];
+                entry.action.ApplyBindingOverride(entry.binding,operation.selectedControl.path);
+                SaveAccessibilityBindings();
+            }
+            operation.Dispose();rebindOperation=null;rebindingRow=-1;
+        }
+        public void CancelRebind()
+        {
+            if(rebindOperation!=null)rebindOperation.Cancel();
+        }
+        public void ResetRebinds()
+        {
+            CancelRebind();
+            if(actions!=null)actions.RemoveAllBindingOverrides();
+            SaveAccessibilityBindings();
+        }
+        void SaveAccessibilityBindings()
+        {
+            if(testing || actions==null)return;
+            PlayerPrefs.SetString("inputOverrides",actions.SaveBindingOverridesAsJson());
+            PlayerPrefs.Save();
+        }
+    }
+}

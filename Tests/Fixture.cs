@@ -205,11 +205,15 @@ namespace UnityEngine.InputSystem
     public class InputAction
     {
         public bool pressed;
+        public InputControl activeControl;
         public InputAction AddCompositeBinding(string binding)=>this;
         public InputAction With(string part,string path)=>this;
         public bool WasPressedThisFrame()=>pressed; public bool IsPressed()=>pressed;
         public T ReadValue<T>()=>default;
     }
+    public class InputDevice {}
+    public class InputControl { public InputDevice device; }
+    public class Gamepad:InputDevice { public static Gamepad current; }
     public class Keyboard
     {
         public static Keyboard current=new Keyboard();

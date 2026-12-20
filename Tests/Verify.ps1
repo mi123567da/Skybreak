@@ -27,12 +27,16 @@ try {
     }
     $core='Relay.cs','Room.cs','Combat.cs','Playcheck.cs'
     foreach($file in Get-ChildItem -LiteralPath $source -Filter '*.cs' -File) {
-        if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs')){
+        if($file.Name -in $core -or $file.Name -in @('LanWire.cs','ConsoleUI.cs','Visor.cs','Video.cs','Accessibility.cs')){
             Write-Host ($file.Name+' '+(Get-FileHash -LiteralPath $file.FullName).Hash.Substring(0,12))
         }
         [IO.File]::WriteAllText((Join-Path $assets $file.Name),[IO.File]::ReadAllText($file.FullName).Replace("`r`n","`n"))
     }
-    $flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+',"/reference:$ref","/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll")
+$mscorlib=Join-Path (Split-Path -Parent $ref) 'mscorlib.dll'
+$runtimeRefs=@("/reference:$ref")
+if(Test-Path -LiteralPath $mscorlib){$runtimeRefs+="/reference:$mscorlib"}
+$flags=@('/nologo','/noconfig','/nostdlib+','/langversion:9.0','/optimize+')+$runtimeRefs
+$flags+="/reference:$UnityData\Managed\UnityEngine\Unity.Scripting.dll"
     if(!$LogicOnly){
         $managed=Join-Path $UnityData 'Managed\UnityEngine'
         $scripts=Join-Path (Split-Path -Parent (Split-Path -Parent $source)) 'Library\ScriptAssemblies'

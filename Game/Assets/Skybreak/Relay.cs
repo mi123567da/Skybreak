@@ -102,6 +102,7 @@ namespace Skybreak
         {
             Application.runInBackground=true;
             ConfigureVideo();
+            LoadAccessibilitySettings();
             Physics.IgnoreLayerCollision(9,9);
             difficulty=Mathf.Clamp(PlayerPrefs.GetInt("skill",1),0,2);
             practiceBots=Mathf.Clamp(PlayerPrefs.GetInt("opponents",3),1,7);
@@ -149,6 +150,10 @@ namespace Skybreak
         partial void SaveVideo();
         partial void UpdateVideo();
         partial void FocusVideo(bool focused);
+        partial void LoadAccessibilitySettings();
+        partial void SaveAccessibilitySettings();
+        partial void ConfigureAccessibilityBindings();
+        partial void ApplyAccessibilityVideo();
         partial void StartTrack();
         partial void StopTrack();
         partial void ReleaseHud();
@@ -166,6 +171,7 @@ namespace Skybreak
             fire=actions.AddAction("Fire",InputActionType.Button,"<Mouse>/leftButton");
             scope=actions.AddAction("Aim",InputActionType.Button,"<Mouse>/rightButton");
             wheel=actions.AddAction("Cycle",InputActionType.PassThrough,"<Mouse>/scroll/y");
+            ConfigureAccessibilityBindings();
             actions.Enable();
         }
         void OnDestroy()
@@ -201,6 +207,7 @@ namespace Skybreak
             PlayerPrefs.SetFloat("gain",volume);
             PlayerPrefs.SetFloat("fov",baseFov);
             SaveVideo();
+            SaveAccessibilitySettings();
             PlayerPrefs.Save();
         }
         void Home(string reason="")
@@ -334,7 +341,8 @@ namespace Skybreak
             if(fourth.WasPressedThisFrame())selected=3;
             float scroll=wheel.ReadValue<float>();
             if(Mathf.Abs(scroll)>.01f && swapDelay<=0) {selected=(selected+Weapons+(scroll>0?-1:1))%Weapons;swapDelay=.12f;}
-            mouseTurn=look.ReadValue<Vector2>()*sensitivity*Mathf.Lerp(1,adsMultiplier,ad);
+            float lookScale=look.activeControl?.device is Gamepad ? 210f*Dt : sensitivity;
+            mouseTurn=look.ReadValue<Vector2>()*lookScale*Mathf.Lerp(1,adsMultiplier,ad);
             c.yaw=Mathf.Repeat(p.yaw+mouseTurn.x,360);
             c.pitch=Mathf.Clamp(p.pitch-mouseTurn.y,-85,85);
             c.axis=Vector2.ClampMagnitude(walk.ReadValue<Vector2>(),1);
