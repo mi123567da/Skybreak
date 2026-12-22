@@ -58,5 +58,7 @@
 /Game/Assets/Resources/Stages/
 /Game/Assets/Resources/Stages.meta
 
-# Isolated independent night-batch worktrees
+# Isolated independent night-batch worktrees and audit artifacts
 /NightBatch/
+/NightBatchArtifacts/
+/IntegrationAudit/

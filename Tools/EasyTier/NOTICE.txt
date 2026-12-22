@@ -1,0 +1,4 @@
+EasyTier (easytier-core.exe) is an independent external utility licensed under LGPL-3.0.
+Project URL: https://github.com/EasyTier/EasyTier
+Skybreak invokes easytier-core.exe solely as a separate child process in --no-tun userspace mode when a player chooses room-code cross-network multiplayer.
+Users may replace easytier-core.exe with any compatible LGPL-3.0 build of EasyTier and customize peers.txt freely.

@@ -51,7 +51,7 @@ try {
     } else {
         [Environment]::SetEnvironmentVariable('SKYBREAK_SNAPSHOT_HZ',$null)
     }
-    $core='Relay.cs','Room.cs','Combat.cs','CombatFeedback.cs','Playcheck.cs','HudSizing.cs','FeelSpring.cs','BattleRecordFile.cs','BattleRecorder.cs','BotTactics.cs'
+    $core='Relay.cs','Room.cs','EasyTierBridge.cs','Combat.cs','CombatFeedback.cs','Playcheck.cs','HudSizing.cs','FeelSpring.cs','BattleRecordFile.cs','BattleRecorder.cs','BotTactics.cs'
     foreach($name in $core){
         [IO.File]::WriteAllText((Join-Path $assets $name),[IO.File]::ReadAllText((Join-Path $source $name)).Replace("`r`n","`n"))
     }

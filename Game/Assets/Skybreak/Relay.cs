@@ -218,6 +218,7 @@ namespace Skybreak
         }
         void OnApplicationQuit()
         {
+            EasyTierBridge.Stop();
             if(actions!=null && !testing)Save();
         }
         void OnApplicationFocus(bool focused)

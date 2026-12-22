@@ -112,7 +112,27 @@ namespace Skybreak
             }
             return true;
         }
-        static string SafeAddress(string text)=>ValidAddress(text,out var address)?address.ToString():"127.0.0.1";
+        static bool TryParseEndpoint(string text,out string ip,out int port)
+        {
+            ip=null;port=LanWire.Port;
+            text=(text??"").Trim();
+            if(text.Length==0)return false;
+            int colon=text.IndexOf(':');
+            string host=colon>=0?text.Substring(0,colon):text;
+            if(!ValidAddress(host,out var addr))return false;
+            if(colon>=0){
+                if(text.IndexOf(':',colon+1)>=0)return false;
+                string portText=text.Substring(colon+1);
+                if(portText.Length==0||!int.TryParse(portText,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out port)||port<1||port>65535||port.ToString(System.Globalization.CultureInfo.InvariantCulture)!=portText)
+                    return false;
+            }
+            ip=addr.ToString();
+            return true;
+        }
+        static string SafeAddress(string text)=>EasyTierBridge.TryNormalizeRoomCode(text,out var code)?code:(TryParseEndpoint(text,out var ip,out var port)?(port==LanWire.Port?ip:$"{ip}:{port}"):"127.0.0.1");
+        string easyTierRoomCode,easyTierPendingCode;
+        int easyTierPendingPort;
+        float easyTierDeadline,easyTierNextDial;
         static string CleanWinner(string text)=>text=="平局"?text:CleanName(text);
         static string Addresses()
         {
@@ -143,20 +163,45 @@ namespace Skybreak
         void Disconnect()
         {
             wire?.Dispose();wire=null;blocked.Clear();lastSnapshotRemaining=-1;ResetInputClock();
+            EasyTierBridge.Stop();easyTierPendingPort=0;easyTierPendingCode=null;
         }
         bool OpenHost()
         {
             try{wire=new LanWire();wire.Host();return true;}
             catch(Exception ex) {Debug.LogWarning(ex.Message); Home("建房失败：端口 27941 可能被占用，请关闭其他实例后重试");panel=Panel.Room;return false;}
         }
+        void BeginEasyTierHost()
+        {
+            if(string.IsNullOrEmpty(easyTierRoomCode))easyTierRoomCode=EasyTierBridge.GenerateRoomCode();
+            Begin(true);
+            if(!hosting)return;
+            if(!EasyTierBridge.StartHost(easyTierRoomCode,out string err)){
+                notice="跨网通道未启动："+err+"（仍可用局域网 IPv4 直连）";
+            }else{
+                notice="跨网房间已就绪，房间码："+easyTierRoomCode;
+            }
+        }
         void Join()
         {
             address=(address??"").Trim();
-            if(!ValidAddress(address,out var ip)){
-                notice="地址格式不对：请输入 IPv4，例如 192.168.1.20";return;
+            if(EasyTierBridge.TryNormalizeRoomCode(address,out var code)){
+                address=code;
+                Home();Save();
+                if(!EasyTierBridge.StartClient(code,out int localPort,out string err)){
+                    Home("内置 EasyTier 启动失败："+err);panel=Panel.Join;return;
+                }
+                client=true;phase=Phase.Connect;lastNet=Time.unscaledTime;
+                easyTierPendingPort=localPort;easyTierPendingCode=code;
+                easyTierDeadline=Time.unscaledTime+15f;easyTierNextDial=Time.unscaledTime+1.8f;
+                notice="正在通过内置 EasyTier 连接房间码 "+code+"...";
+                return;
             }
+            if(!TryParseEndpoint(address,out var ip,out var port)){
+                notice="格式不对：请输入 IPv4、IPv4:端口 或 6 位跨网房间码";return;
+            }
+            address=port==LanWire.Port?ip:$"{ip}:{port}";
             Home();Save();client=true;phase=Phase.Connect;lastNet=Time.unscaledTime;
-            try{wire=new LanWire();wire.Join(address);}
+            try{wire=new LanWire();wire.Join(ip,port);}
             catch(Exception){Home("连接失败：确认房主已开局，并使用同一版本");panel=Panel.Join;}
         }
         static byte[] Packet(Msg m,Action<BinaryWriter> body)
@@ -270,9 +315,18 @@ namespace Skybreak
         }
         void NetworkTick()
         {
+            if(client && phase==Phase.Connect && easyTierPendingPort>0){
+                if(wire==null && Time.unscaledTime>=easyTierNextDial){
+                    try{wire=new LanWire();wire.Join("127.0.0.1",easyTierPendingPort);lastNet=Time.unscaledTime;easyTierNextDial=Time.unscaledTime+2.0f;}
+                    catch(Exception){wire?.Dispose();wire=null;easyTierNextDial=Time.unscaledTime+1.5f;}
+                }
+            }
             for(int n=0;wire!=null && n<200 && wire.Poll(out int peer,out byte[] bytes);n++){
                 if(client)lastNet=Time.unscaledTime;
                 if(bytes==null){
+                    if(client && phase==Phase.Connect && easyTierPendingPort>0 && Time.unscaledTime<easyTierDeadline){
+                        wire?.Dispose();wire=null;easyTierNextDial=Time.unscaledTime+1.5f;return;
+                    }
                     if(client){ Home("连接已断开：请确认房主仍在运行");return;}
                     blocked.Remove(peer);var departing=ByPeer(peer);RecordLeave(departing,peer);
                     Debug.Log("[Skybreak] Leave peer="+peer);Remove(departing);continue;
@@ -301,7 +355,9 @@ namespace Skybreak
                     bots++;
                 }
             }
-            if(client && Time.unscaledTime-lastNet>10)Home("连接超时：检查房主 IPv4 和局域网后重试");
+            if(client && phase==Phase.Connect && easyTierPendingPort>0){
+                if(Time.unscaledTime>easyTierDeadline)Home("跨网房间码连接超时：请确认房主已点击「跨网房间码开启」且房间码一致");
+            }else if(client && Time.unscaledTime-lastNet>10)Home("连接超时：检查房主 IPv4 和局域网后重试");
         }
         void ReadClient(int peer,Msg msg,BinaryReader r)
         {
@@ -393,7 +449,7 @@ namespace Skybreak
             }
             if(!mineSeen)throw new InvalidDataException();
 
-            if(first){SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
+            if(first){easyTierPendingPort=0;easyTierPendingCode=null;notice="";SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
             float snapshotSpan=!newRound && lastSnapshotRemaining>=0 ? lastSnapshotRemaining-nextRemaining : 0;
             float snapshotDt=snapshotSpan>.0005f ? snapshotSpan : MatchSnapshotPeriod;
             round=epoch;remaining=nextRemaining;goal=nextGoal;winner=nextWinner;

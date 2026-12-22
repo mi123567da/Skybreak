@@ -324,6 +324,7 @@ namespace Skybreak
                     contentEnd=MenuLayout.MapsContentEnd(y,StageCount,compact);
                 }
                 if(panel==Panel.Room){
+                    if(string.IsNullOrEmpty(easyTierRoomCode))easyTierRoomCode=EasyTierBridge.GenerateRoomCode();
                     float rowH=MenuLayout.RowHeight(compact);
                     playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,y,w);
                     float botsY=y+MenuLayout.EntryHeight+8f;
@@ -335,22 +336,24 @@ namespace Skybreak
                     Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,stageY,w,rowH);
                     if(previous!=choice)Save();
                     float ipY=stageY+rowH+6f;
-                    Txt("房主 IPv4    "+localAddress,left,ipY,w+300,28,17,Ice,0,1);
+                    Txt("局域网 "+localAddress+"   |   跨网码 "+easyTierRoomCode,left,ipY,w+320,28,17,Ice,0,1);
                     float startY=ipY+34f;
                     float startH=compact?56f:64f;
-                    if(Button("开启对局","TCP 27941  ·  告诉队友上方地址",left,startY,w,startH,true)) {Begin(true);return;}
+                    float halfW=w*0.485f;
+                    if(Button("局域网开启","TCP 27941",left,startY,halfW,startH,false)) {Begin(true);return;}
+                    if(Button("跨网房间码开启","内置 EasyTier · "+easyTierRoomCode,left+w-halfW,startY,halfW,startH,true)) {BeginEasyTierHost();return;}
                     contentEnd=MenuLayout.RoomContentEnd(y,compact);
                 }
                 if(panel==Panel.Join){
                     playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,y,w);
                     float addrY=y+MenuLayout.EntryHeight+(compact?12f:18f);
-                    address=Entry("房主的 IPv4 地址",address,15,left,addrY,w);
+                    address=Entry("房主 IPv4 / 端口 / 6位跨网房间码",address,21,left,addrY,w);
                     float note1Y=addrY+MenuLayout.EntryHeight+10f;
-                    Txt("请和房主使用同一版本，并连接同一局域网。",left,note1Y,w+120,26,17,Muted);
-                    Txt("输入房主显示的 IPv4 地址，例如 192.168.1.20。",left,note1Y+28f,w+180,26,17,Muted);
+                    Txt("支持局域网 IPv4、IPv4:端口，或 6 位跨网房间码（内置 EasyTier）。",left,note1Y,w+220,26,17,Muted);
+                    Txt("例如 192.168.1.20、1.2.3.4:37941 或 K7M9P2。",left,note1Y+28f,w+200,26,17,Muted);
                     float joinY=note1Y+64f;
                     float joinH=compact?56f:64f;
-                    if(Button("连接房间","TCP 27941  ·  连接房主",left,joinY,w,joinH,true)){Join();return;}
+                    if(Button("连接房间","局域网直连  ·  房间码自动内置穿透",left,joinY,w,joinH,true)){Join();return;}
                     contentEnd=MenuLayout.JoinContentEnd(y,compact);
                 }
                 if(panel==Panel.Settings)contentEnd=Options(left,y,w,compact);

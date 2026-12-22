@@ -1,0 +1,74 @@
+{
+  "id": "02-saltline-ceramic",
+  "title": "盐线陶白 / Saltline Ceramic",
+  "summary": "冷白陶瓷、深蓝骨架、朱红服务标。高亮主体和暗色边缘分层。",
+  "source": "Game/Assets/Skybreak/Resources/GunFinish.png",
+  "target": "Game/Assets/Skybreak/Resources/GunFinish.png",
+  "uv_contract": {
+    "atlas_size": [
+      2048,
+      2048
+    ],
+    "cell_size": 256,
+    "safe_guard_px": 34,
+    "uv_remap": "unchanged, GunFinish.Remap",
+    "solid_palette_chips": "unchanged 32 x 64px chips at x=1536, y=1792"
+  },
+  "material_contract": {
+    "shader_refs": [
+      "Universal Render Pipeline/Lit",
+      "Universal Render Pipeline/Unlit"
+    ],
+    "metal_material": "Relay / satin alloy, Metallic 0.07, Smoothness 0.24",
+    "fabric_material": "Relay / ripstop, Metallic 0.07, Smoothness 0.10",
+    "logic_changed": false
+  },
+  "decals": [
+    {
+      "cell": 6,
+      "ink": "Cream",
+      "pattern": "service stripe with light inset",
+      "safe_margin_px": 72
+    }
+  ],
+  "palette": {
+    "Void": "#11151c",
+    "Gasket": "#69727a",
+    "Navy": "#213848",
+    "Blue": "#536873",
+    "Steel": "#b5c1c2",
+    "Nickel": "#e0e2de",
+    "Cream": "#f0ead8",
+    "White": "#fff8e8",
+    "Rust": "#74332d",
+    "Orange": "#cf3b2d",
+    "Sun": "#f07a3d",
+    "Gold": "#d3994a",
+    "Weave": "#44505a",
+    "Glove": "#202832",
+    "Pad": "#59646b",
+    "Seam": "#a2a8a4",
+    "Cyan": "#1e9f9f",
+    "Red": "#d92e4b",
+    "Hot": "#ff4e43",
+    "Lemon": "#f0d95d",
+    "Fire": "#e47d33",
+    "Lens": "#3f6877",
+    "Glint": "#abd4cf",
+    "Tide": "#1e5965",
+    "Jade": "#2d9e96",
+    "Mint": "#94d2bf",
+    "Sand": "#d8b77c",
+    "Brass": "#be884b",
+    "Walnut": "#6c4535",
+    "Flax": "#e4c58c",
+    "Basalt": "#272d33",
+    "Olive": "#6e705f"
+  },
+  "files": {
+    "texture": "candidates/02-saltline-ceramic/Game/Assets/Skybreak/Resources/GunFinish.png",
+    "meta": "candidates/02-saltline-ceramic/Game/Assets/Skybreak/Resources/GunFinish.png.meta",
+    "texture_sha256": "096c378db5700afaac7f2855dbc93ac28f358178148583356156c81b7b2a5e90",
+    "texture_bytes": 2176643
+  }
+}

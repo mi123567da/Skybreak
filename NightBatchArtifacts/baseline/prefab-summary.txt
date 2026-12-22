@@ -1,8 +1,0 @@
-
-Stage   Bytes GameObjects MeshFilters MeshRenderers BoxColliders MeshColliders Meshes Materials Textures
------   ----- ----------- ----------- ------------- ------------ ------------- ------ --------- --------
-Stage0 104148          43          19            19           49             0      0         0        0
-Stage1 156892          67          16            16          108             0      0         0        0
-Stage2 113861          44          15            15           78             0      0         0        0
-Stage3 165756          78          13            13          115             0      0         0        0
-Stage4 203592          96          15            15          146             0      0         0        0

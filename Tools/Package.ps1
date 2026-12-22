@@ -84,6 +84,12 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $utility) -Destination $destination
     }
 
+    # Optional portable EasyTier sidecar (--no-tun, zero-UAC cross-network room-code multiplayer)
+    $easyTierSrc = Join-Path $PSScriptRoot 'EasyTier'
+    if (Test-Path -LiteralPath (Join-Path $easyTierSrc 'easytier-core.exe') -PathType Leaf) {
+        Copy-Item -LiteralPath $easyTierSrc -Destination (Join-Path $destination 'EasyTier') -Recurse
+    }
+
     $packagedPlay = Get-Content -LiteralPath (Join-Path $destination 'Play.txt') -Raw
     if ($packagedPlay -notmatch "(?m)^断空\s+/\s+SKYBREAK\s+$([regex]::Escape($version))\s+Windows x64\s*$") {
         throw "Packaged Play.txt does not match version $version"
