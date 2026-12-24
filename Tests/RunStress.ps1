@@ -38,7 +38,7 @@ try {
         $previous[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $settings[$key])
     }
-    $core = 'Relay.cs', 'Room.cs', 'EasyTierBridge.cs', 'Combat.cs', 'CombatFeedback.cs', 'Playcheck.cs', 'HudSizing.cs', 'FeelSpring.cs', 'BattleRecordFile.cs', 'BattleRecorder.cs', 'BotTactics.cs'
+    $core = 'Relay.cs', 'Room.cs', 'EasyTierBridge.cs', 'Campaign.cs', 'Combat.cs', 'CombatFeedback.cs', 'Playcheck.cs', 'HudSizing.cs', 'FeelSpring.cs', 'BattleRecordFile.cs', 'BattleRecorder.cs', 'BotTactics.cs'
     foreach ($name in $core) {
         $filePath = Join-Path $source $name
         Write-Host ($name + ' ' + (Get-FileHash -LiteralPath $filePath).Hash.Substring(0, 12))

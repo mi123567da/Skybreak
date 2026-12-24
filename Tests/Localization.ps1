@@ -35,7 +35,8 @@ $play = Read-ProjectText 'Tools\Play.txt'
 
 $required = @(
     @($ui, '第一次起飞'), @($ui, '开始练习'), @($ui, '完整操作指南'),
-    @($ui, '默认 3 个机器人'), @($ui, '正在连接'), @($relay, 'introSeen'),
+    @($ui, '默认 3 个机器人'), @($ui, '正在连接'), @($ui, '武器库'), @($ui, '狙击开火模式'),
+    @($relay, 'introSeen'), @($relay, '团队竞技'),
     @($room, '地址格式不对'), @($room, '版本不一致'), @($room, '连接超时'),
     @($visor, '本局无胜者'), @($cockpit, '本无第'),
     @($play, '首次进入会看到“第一次起飞”提示')

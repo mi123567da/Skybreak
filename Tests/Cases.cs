@@ -205,7 +205,7 @@ namespace Skybreak
                 }
                 {
                     var h=Host(7);var last=h.roster.Last();
-                    var badHello=Packet(Msg.Hello,w=>w.Write("INTRUDER")).Concat(new byte[]{0x01}).ToArray();
+                    var badHello=Packet(Msg.Hello,w=>{w.Write("INTRUDER");w.Write((byte)0);}).Concat(new byte[]{0x01}).ToArray();
                     h.wire.incoming.Enqueue((9,badHello));h.NetworkTick();
                     Check(h.wire.dropped.Contains(9)&&h.ByPeer(9)==null&&h.roster.Contains(last)&&h.wire.sent.Count==0,
                         "hello with trailing payload mutated room or sent snapshot");
@@ -422,12 +422,24 @@ namespace Skybreak
                 Check(c.phase==Phase.Home || (c.me==prior && c.me.rig==null),"in-session slot changed from "+prior.id+" to "+other.me.id);
             });
             Case("difficulty changes take effect only in next game",()=>{
-                var h=Host(1);var bot=h.roster.First(p=>p.bot);
-                h.me.Place(Vector3.forward*5);h.me.shield=0;
-                bot.Place(Vector3.zero);bot.gun=0;bot.yaw=bot.pitch=0;
-                h.Shoot(bot);int original=100-h.me.hp;
-                h.me.hp=100;h.difficulty=2;h.Shoot(bot);
-                Check(original>0 && 100-h.me.hp==original,"bot head damage changed "+original+" to "+(100-h.me.hp));
+                var h=Host(1);int locked=h.matchDifficulty;
+                h.difficulty=(locked+1)%(Relay.MaxDifficulty+1);
+                Check(h.matchDifficulty==locked,"matchDifficulty mutated mid-match");
+            });
+            Case("four bot difficulty tiers keep weapon damage fair and scale behavior monotonically",()=>{
+                int baselineDmg=0;
+                float prevReact=999f, prevScatter=999f, prevYaw=0f;
+                for(int d=0;d<=Relay.MaxDifficulty;d++){
+                    var h=Host(1);h.matchDifficulty=d;var bot=h.roster.First(p=>p.bot);
+                    h.me.Place(Vector3.forward*5);h.me.shield=0;h.me.hp=100;
+                    bot.Place(Vector3.zero);bot.gun=0;bot.yaw=bot.pitch=0;
+                    h.Shoot(bot);int dmg=100-h.me.hp;
+                    if(d==0)baselineDmg=dmg;
+                    Check(dmg==baselineDmg && dmg>0,"tier "+d+" weapon damage "+dmg+" differed from canonical "+baselineDmg);
+                    var s=Relay.SkillFor(d);
+                    Check(s.reactMax<prevReact && s.scatter<prevScatter && s.yawSpeed>prevYaw,"tier "+d+" behavioral curve not monotonic");
+                    prevReact=s.reactMax;prevScatter=s.scatter;prevYaw=s.yawSpeed;
+                }
             });
             Case("remote diagonal movement bounded, jump pulse consumed",()=>{
                 var h=Host();var c=Attach(h);var p=h.ByPeer(1);
@@ -495,19 +507,20 @@ namespace Skybreak
             });
             Case("all weapon slots round-trip without aliasing",()=>{
                 var h=Host();var c=Attach(h);var p=h.ByPeer(1);
-                for(int w=0;w<Weapons;w++){p.clip[w]=w+1;p.stock[w]=2*w+5;}
+                for(int w=0;w<Weapons;w++){p.clip[w]=IsMelee(w)?0:w+1;p.stock[w]=IsMelee(w)?0:2*w+5;}
                 p.gun=3;h.me.gun=2;h.SendSnapshot();ToClient(h,c);
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
-            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1)};
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1),(115,1),(0,0)};
             for(int weapon=0;weapon<Weapons;++weapon){
+                if(IsMelee(weapon))continue;
                 int w=weapon;
                 Case(Models[w]+" single shot body damage and impact count",()=>{
                     var h=Grounded();Attach(h);var target=h.ByPeer(1);
                     target.shield=0;target.Place(Vector3.forward*5);
                     UnityEngine.Random.testSpread=Vector2.zero;
-                    h.me.gun=w;h.me.pitch=5; // Aim from eye level at the chest, 5 m away.
+                    h.me.gun=w;h.me.pitch=3.2f; // Aim from eye level (1.59m) at the chest (~1.31m), 5 m away.
                     h.Simulate(h.me,new Intent{gun=w,attack=true,pitch=h.me.pitch},1f/60);
                     // Each hit emits one Shot to this peer. Only the first increments ownShots.
                     int effects=h.wire.sent.Count(f=>f.peer==1 && f.data[0]==(byte)Msg.Shot);
@@ -521,11 +534,23 @@ namespace Skybreak
                     var h=Grounded();var p=h.me;p.gun=w;p.clip[w]=Mag[w]-4;p.stock[w]=3;
                     h.Simulate(p,new Intent{gun=w,reload=true},.01f);
                     Check(p.reload>0 && p.stock[w]==3,"instant transfer");
-                    for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=w},.01f);
+                    for(int n=0;n<260;n++)h.Simulate(p,new Intent{gun=w},.01f);
                     Check(p.clip[w]==Mag[w]-1 && p.stock[w]==0 && p.reload==0,"reload cap");
                     h.Respawn(p);Check(p.gun==w && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
                 });
             }
+            Case("BF-1 butterfly knife slash, heavy thrust and backstab one-shot",()=>{
+                var h=Grounded();Attach(h);var target=h.ByPeer(1);
+                target.shield=0;target.hp=100;target.Place(new Vector3(0,0,1.4f));target.yaw=180;
+                h.me.Place(Vector3.zero);h.me.yaw=0;h.me.pitch=10;h.me.gun=WeaponKnife;h.me.cool=0;
+                h.MeleeAttack(h.me,false);
+                Check(target.hp==50,"light slash must deal 50, got hp="+target.hp);
+                target.hp=100;h.MeleeAttack(h.me,true);
+                Check(target.hp==25,"front heavy thrust must deal 75, got hp="+target.hp);
+                target.hp=100;target.yaw=0; // Same facing as attacker = backstab
+                h.MeleeAttack(h.me,true);
+                Check(!target.Alive,"backstab must kill in one hit, got hp="+target.hp);
+            });
             Case("VX-45 keeps close damage and starts falloff before rifle range",()=>{
                 var close=Grounded();Attach(close);var closeTarget=close.ByPeer(1);
                 closeTarget.shield=0;closeTarget.Place(Vector3.forward*5);
@@ -619,10 +644,11 @@ namespace Skybreak
             });
             Case("reused snapshot, input and event buffers match BinaryWriter byte-for-byte",()=>{
                 byte[] LegacySnapshot(Relay host,int recipientId) => Packet(Msg.Snapshot,w=>{
-                    w.Write(recipientId);w.Write(host.round);w.Write((byte)host.stage);w.Write(host.remaining);
-                    w.Write(host.goal);w.Write(host.phase==Phase.Podium);w.Write(host.winner);w.Write((byte)host.roster.Count);
+                    w.Write(recipientId);w.Write(host.round);w.Write((byte)host.stage);w.Write((byte)host.matchMode);
+                    w.Write(host.teamScore[0]);w.Write(host.teamScore[1]);
+                    w.Write(host.remaining);w.Write(host.goal);w.Write(host.phase==Phase.Podium);w.Write(host.winner);w.Write((byte)host.roster.Count);
                     foreach(var p in host.roster){
-                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
+                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);w.Write((byte)p.faction);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
                         w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
                         w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
@@ -638,8 +664,8 @@ namespace Skybreak
                     p.Place(new Vector3(-3.125f*peer,.25f,4.5f*peer));
                     p.yaw=123.5f-peer*17;p.pitch=-12.25f+peer*3;p.pace=.75f;p.hp=88-peer*5;
                     p.kills=peer;p.deaths=peer-1;p.gun=peer%Weapons;p.shield=.5f;p.respawn=.25f;
-                    p.sprint=peer%2==0;p.focus=peer%2==1;p.reload=.35f;p.cool=.08f;
-                    for(int n=0;n<Weapons;n++){p.clip[n]=Math.Min(Mag[n],n+peer);p.stock[n]=Mag[n]+n;}
+                    p.sprint=peer%2==0;p.focus=peer%2==1;p.reload=IsMelee(p.gun)?0f:.35f;p.cool=.08f;
+                    for(int n=0;n<Weapons;n++){p.clip[n]=IsMelee(n)?0:Math.Min(Mag[n],n+peer);p.stock[n]=IsMelee(n)?0:Mag[n]+n;}
                     clients.Add(c);
                 }
                 // Match phase (ASCII names, empty winner)
@@ -671,8 +697,8 @@ namespace Skybreak
                 var expectedShot=Packet(Msg.Shot,w=>{w.Write(h.me.id);Vec(w,end);Vec(w,normal);w.Write(true);w.Write(true);});
                 Check(h.wire.sent.First().data.SequenceEqual(expectedShot),"reused shot buffer differs from BinaryWriter");
                 h.wire.sent.Clear();
-                h.EmitHit(h.me,h.ByPeer(1),48,true,false);
-                var expectedHit=Packet(Msg.Damage,w=>{w.Write(h.me.id);w.Write(h.ByPeer(1).id);w.Write(48);w.Write(true);w.Write(false);});
+                h.EmitHit(h.me,h.ByPeer(1),48,0,HitZone.Head,false);
+                var expectedHit=Packet(Msg.Damage,w=>{w.Write(h.me.id);w.Write(h.ByPeer(1).id);w.Write(48);w.Write((byte)0);w.Write((byte)HitZone.Head);w.Write(false);});
                 Check(h.wire.sent.First().data.SequenceEqual(expectedHit),"reused damage buffer differs from BinaryWriter");
             });
             Case("steady snapshot and input serialization allocate zero bytes in Room buffers",()=>{
@@ -691,6 +717,64 @@ namespace Skybreak
                 for(int n=0;n<200;n++){c.wire.sent.Clear();Time.unscaledTime+=.02f;c.Submit(default);}
                 long inputAlloc=GC.GetAllocatedBytesForCurrentThread()-inputBefore;
                 Check(inputAlloc==0,$"steady 60 Hz Submit allocated {inputAlloc} bytes over 200 calls");
+            });
+            Case("bots cannot detect enemies behind their FOV cone until hit across all difficulties",()=>{
+                for(int d=0;d<=MaxDifficulty;d++){
+                    var r=Host(1);r.matchDifficulty=d;
+                    var bot=r.roster.First(p=>p.bot);
+                    var target=r.me;
+                    bot.Place(Vector3.zero);bot.yaw=0;bot.pitch=0;bot.brain=new Brain();
+                    target.Place(new Vector3(0,0,-8f));target.shield=0;
+                    Time.unscaledTime+=1;
+                    bot.brain.nextThink=0;
+                    r.Think(bot,1f/60f);
+                    Check(bot.brain.target==null,$"difficulty {d} spotted enemy behind its back without being hit");
+                    r.AlertBot(bot,target,false);
+                    Check(bot.brain.target==target,$"difficulty {d} failed to turn and lock attacker after hit");
+                }
+            });
+            Case("campaign star rating evaluates clear, deaths, and time thresholds",()=>{
+                Check(Campaign.EvaluateStars(false,0,10,300)==0,"uncleared must be 0 stars");
+                Check(Campaign.EvaluateStars(true,5,200,300)==1,"cleared with >2 deaths must be 1 star");
+                Check(Campaign.EvaluateStars(true,2,200,300)==2,"cleared with <=2 deaths must be 2 stars");
+                Check(Campaign.EvaluateStars(true,1,150,300)==3,"cleared with <=1 death and <=50% time must be 3 stars");
+                Check(Campaign.EvaluateStars(true,1,180,300)==2,"cleared with 1 death and >50% time must be 2 stars");
+            });
+            Case("campaign stage 4 fails immediately when player exceeds maxDeaths",()=>{
+                var r=Create("CAMP");r.BeginCampaign(3);
+                Check(r.campaignStage==3 && r.goal==12 && Campaign.Stages[3].maxDeaths==4,"stage 4 config mismatch");
+                var enemy=r.roster.First(p=>p.bot);
+                r.me.deaths=4;r.me.hp=10;r.me.shield=0;
+                r.Damage(enemy,r.me,100,HitZone.Chest,0);
+                Check(r.phase==Phase.Podium && r.winner.Contains("失败"),"expected campaign failure when deaths>4, got "+r.winner);
+            });
+            Case("v0.4.0 5-zone analytical hitbox resolves Head/Chest/Abdomen/Thigh/Limbs with anti-arm priority",()=>{
+                var r=Practice(1);
+                var target=r.roster.First(p=>p.bot);
+                target.Place(new Vector3(0,0,10));target.yaw=180;target.shield=0;
+                bool hitHead=TestHitZones(new Vector3(0,1.62f,0),Vector3.forward,target.Pos,target.yaw,20,out _,out var zHead);
+                bool hitChest=TestHitZones(new Vector3(0,1.32f,0),Vector3.forward,target.Pos,target.yaw,20,out _,out var zChest);
+                bool hitAbd=TestHitZones(new Vector3(0,1.06f,0),Vector3.forward,target.Pos,target.yaw,20,out _,out var zAbd);
+                bool hitThigh=TestHitZones(new Vector3(0.11f,0.72f,0),Vector3.forward,target.Pos,target.yaw,20,out _,out var zThigh);
+                bool hitLimb=TestHitZones(new Vector3(0.11f,0.28f,0),Vector3.forward,target.Pos,target.yaw,20,out _,out var zLimb);
+                Check(hitHead && zHead==HitZone.Head,"expected Head, got "+zHead);
+                Check(hitChest && zChest==HitZone.Chest,"expected Chest (anti-arm priority), got "+zChest);
+                Check(hitAbd && zAbd==HitZone.Abdomen,"expected Abdomen, got "+zAbd);
+                Check(hitThigh && zThigh==HitZone.Thigh,"expected Thigh, got "+zThigh);
+                Check(hitLimb && zLimb==HitZone.Limbs,"expected Limbs, got "+zLimb);
+            });
+            Case("v0.4.0 SR-9 sniper zone damage and TDM friendly fire protection",()=>{
+                Check(ZoneDamage(WeaponSniper,HitZone.Head)==180,"SR-9 head must be 180");
+                Check(ZoneDamage(WeaponSniper,HitZone.Chest)==115,"SR-9 chest must be 115");
+                Check(ZoneDamage(WeaponSniper,HitZone.Abdomen)==105,"SR-9 abdomen must be 105");
+                Check(ZoneDamage(WeaponSniper,HitZone.Thigh)==82,"SR-9 thigh must be 82");
+                Check(ZoneDamage(WeaponSniper,HitZone.Limbs)==68,"SR-9 limbs must be 68");
+                var r=Create("TDM");r.preferredMode=1;r.practiceBots=3;r.Begin(false);
+                var mate=r.roster.FirstOrDefault(p=>p!=r.me && p.faction==r.me.faction);
+                Check(mate!=null,"TDM mode must assign at least one teammate");
+                mate.shield=0;int beforeHp=mate.hp;
+                r.Damage(r.me,mate,115,HitZone.Chest,WeaponSniper);
+                Check(mate.hp==beforeHp,"TDM friendly fire must deal 0 damage");
             });
             RunTimingChecks();
             RunFeelChecks();

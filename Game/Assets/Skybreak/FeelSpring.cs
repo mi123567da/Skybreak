@@ -146,7 +146,9 @@ namespace Skybreak
             new WeaponKickProfile(-62f, 24f, 16f, 26f),  // 0: AX-30 自动步枪（轻脆上跳）
             new WeaponKickProfile(-138f, 15f, 34f, 17f), // 1: SG-7  霰弹枪（沉重爆发）
             new WeaponKickProfile(-48f, 32f, 22f, 34f),  // 2: VX-45 冲锋枪（高频轻震）
-            new WeaponKickProfile(-117f, 20f, 12f, 24f)  // 3: MR-12 精确步枪（利落上抬）
+            new WeaponKickProfile(-117f, 20f, 12f, 24f), // 3: MR-12 精确步枪（利落上抬）
+            new WeaponKickProfile(-168f, 14f, 18f, 18f), // 4: SR-9  栓动狙击枪（沉稳重后坐）
+            new WeaponKickProfile(-24f, 28f, 18f, 26f)   // 5: BF-1  蝴蝶刀（轻快挥斩反馈）
         };
 
         // 确定性水平微侧偏方向序列，避免偏置单侧，且不消耗全局随机数。
@@ -174,16 +176,26 @@ namespace Skybreak
             shotSequence = 0;
         }
 
-        // 四把枪开镜缩放系数（与 Relay 呈现视野保持单一事实来源）。
-        public static float WeaponZoomFactor(int gun) => gun == 3 ? 1.36f : gun == 2 ? 0.78f : 1f;
+        public static readonly string[] OpticNames = { "默认倍镜", "1× 全息红点", "2× 战术镜", "4× 精确镜", "8× 狙击镜" };
+
+        // 六件武器开镜缩放系数（支持单枪自定义倍镜；默认 optic=0 保持原厂默认倍率，BF-1 近战无缩放）。
+        public static float WeaponZoomFactor(int gun, int optic = 0)
+        {
+            if (gun == 5) return 0f;
+            if (optic == 1) return 0.85f;
+            if (optic == 2) return 1.25f;
+            if (optic == 3) return 1.65f;
+            if (optic == 4) return 2.15f;
+            return gun == 4 ? 2.15f : gun == 3 ? 1.36f : gun == 2 ? 0.78f : 1f;
+        }
 
         // 计算当前开镜进度下的实时垂直 FOV。
-        public static float AdsFov(float baseFov, float zoomAmount, float ad, int gun)
+        public static float AdsFov(float baseFov, float zoomAmount, float ad, int gun, int optic = 0)
         {
             float safeBase = Clamp(SafeFinite(baseFov, 68f), 20f, 120f);
             float safeZoom = Math.Max(0f, SafeFinite(zoomAmount, 0f));
-            float fov = safeBase - safeZoom * Clamp01(ad) * WeaponZoomFactor(gun);
-            return Clamp(fov, 20f, 120f);
+            float fov = safeBase - safeZoom * Clamp01(ad) * WeaponZoomFactor(gun, optic);
+            return Clamp(fov, 18f, 120f);
         }
 
         // 基于标准焦距正切比 tan(currentFov/2) / tan(baseFov/2) 与 adsMultiplier 平滑结合的开镜灵敏度缩放。

@@ -226,27 +226,27 @@ namespace Skybreak
             Case("Relay ShowHit drives streak, kill confirm, and resets on death/restart/home", () => {
                 var h = Practice(2);
                 var bots = h.roster.Where(p => p.bot).ToList();
-                h.ShowHit(h.me, bots[0], 48, true, true);
-                h.ShowHit(h.me, bots[1], 108, true, true);
+                h.ShowHit(h.me, bots[0], 48, 0, HitZone.Head, true);
+                h.ShowHit(h.me, bots[1], 108, 0, HitZone.Head, true);
                 Check(h.combatFeedback.Streak == 2 && h.combatFeedback.MultiKillCount == 2, "relay streak not updated");
                 Check(h.combatFeedback.Callout == "双杀" && h.combatFeedback.ActiveHitKind == HitKind.Kill, "relay kill callout missing");
 
                 h.me.Place(Vector3.zero);
                 h.me.yaw = 0;
                 bots[0].Place(new Vector3(5f, 0f, 0f));
-                h.ShowHit(bots[0], h.me, 100, false, true);
+                h.ShowHit(bots[0], h.me, 100, 0, HitZone.Chest, true);
                 Check(h.combatFeedback.Streak == 0 && h.combatFeedback.MultiKillCount == 0, "death did not reset streak");
                 Check(h.combatFeedback.ActiveDamageCount == 1 && Math.Abs(h.combatFeedback.GetDamageSlot(0).Angle - 90f) < 0.1f, "death bearing missing");
 
                 h.FreshLife(h.me);
                 Check(h.combatFeedback.ActiveDamageCount == 0 && h.combatFeedback.ActiveHitKind == HitKind.None, "respawn did not reset feedback");
 
-                h.ShowHit(h.me, bots[0], 48, true, true);
+                h.ShowHit(h.me, bots[0], 48, 0, HitZone.Head, true);
                 h.Restart();
                 Check(h.combatFeedback.Streak == 0 && h.combatFeedback.MultiKillCount == 0 && h.combatFeedback.ActiveHitKind == HitKind.None, "restart did not reset feedback");
 
-                h.ShowHit(h.me, bots[0], 48, true, true);
-                h.ShowHit(bots[0], h.me, 24, false, false);
+                h.ShowHit(h.me, bots[0], 48, 0, HitZone.Head, true);
+                h.ShowHit(bots[0], h.me, 24, 0, HitZone.Chest, false);
                 h.Home();
                 Check(h.combatFeedback.Streak == 0 && h.combatFeedback.ActiveDamageCount == 0 && h.combatFeedback.ActiveHitKind == HitKind.None, "home did not reset feedback");
             });
@@ -303,6 +303,14 @@ namespace Skybreak
                     Check(v.Duration > 0f && v.Spread > 0f && v.Length > 0f && v.Thickness > 0f, "invalid visual for " + kind);
                     Check(v.Tag != null, "null tag for " + kind);
                 }
+            });
+
+            Case("v0.4.0 per-weapon optics and Armory layout bounds stay valid", () => {
+                Check(Math.Abs(FeelSpring.WeaponZoomFactor(5, 4)) < 0.0001f, "BF-1 melee must never zoom");
+                Check(FeelSpring.WeaponZoomFactor(0, 4) > FeelSpring.WeaponZoomFactor(0, 2), "8x optic must zoom more than 2x");
+                Check(FeelSpring.WeaponZoomFactor(4, 0) >= 2.0f, "SR-9 default optic must be high magnification");
+                Check(FeelSpring.AdsFov(72f, 15f, 1f, 0, 4) < FeelSpring.AdsFov(72f, 15f, 1f, 0, 1), "8x ADS FOV must be narrower than 1x");
+                Check(MenuLayout.SettingsContentEnd(140f, 4, false) > 400f, "Armory tab content height invalid");
             });
         }
     }

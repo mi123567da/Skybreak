@@ -13,7 +13,7 @@ namespace Skybreak
         public const int Port = 27941;
 
         // Bump for any incompatible change to the game's messages as well as the wire format.
-        private const byte Version = 1;
+        private const byte Version = 2;
         private static readonly byte[] ClientHello = { 83, 75, 89, 66, Version, 67 }; // SKYB v C
         private static readonly byte[] HostHello   = { 83, 75, 89, 66, Version, 72 }; // SKYB v H
         private static readonly byte[] Heartbeat   = { 255, 255 };

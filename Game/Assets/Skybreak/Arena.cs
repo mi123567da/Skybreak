@@ -1039,7 +1039,7 @@ namespace Skybreak
                     {
                         float x = j * 4 + 2;
                         if (!side && (x == -10 || x == 6 || x == 10)) continue;
-                        if (side && Mathf.Abs(x) < 14) continue;
+                        if (side && Mathf.Abs(x) < (variant == 0 ? 16 : 14)) continue;
                         Box(j % 4 == 0 ? Orange : Pale, x, .87f, edge - .49f, 3.62f, .99f, .1f, .04f);
                         if ((j & 1) == 0)
                         {
@@ -1123,19 +1123,20 @@ namespace Skybreak
             }
 
             // The two rail sections meet the gallery at a shared vertical cut.
-            void Rail(int c, int k, float width, float lowA, float lowB, float highA, float highB)
+            void Rail(int c, int k, float width, float lowA, float lowB, float highA, float highB,
+                      bool openTop = false, bool openBottom = false, float centerX = 3.94f, float nearInset = 0f)
             {
-                float l = 3.94f - k * width * .5f, r = 3.94f + k * width * .5f;
-                float near = k * 6, far = k * 14.24f;
+                float l = centerX - k * width * .5f, r = centerX + k * width * .5f;
+                float near = k * (6f - nearInset), far = k * 14.24f;
                 Vector3 a = V(l, highA, near), b = V(l, highB, far);
                 Vector3 d = V(r, highA, near), e = V(r, highB, far);
                 Vector3 f = V(l, lowA, near), g = V(l, lowB, far);
                 Vector3 h = V(r, lowA, near), i = V(r, lowB, far);
-                Quad(c, a, b, e, d);
+                if (!openTop) Quad(c, a, b, e, d);
                 Quad(c, f, g, b, a);
                 Quad(c, h, d, e, i);
                 Quad(c, g, i, e, b);
-                Quad(c, f, h, i, g);
+                if (!openBottom) Quad(c, f, h, i, g);
             }
 
             void Flank(int side)
@@ -1143,7 +1144,7 @@ namespace Skybreak
                 Set(V(19.5f * side, 0, 0), side == 1 ? 0 : 180);
                 int accent = side == 1 ? Orange : Teal;
                 Solid(0, 1.125f, 0, 8.1f, 2.25f, 12);
-                Box(Hull, 0, 1.03f, 0, 8.1f, 2.06f, 12, .16f, lip: .055f);
+                Box(Hull, 0, 1.04f, 0, 8.06f, 2.08f, 11.96f, .16f, lip: .055f);
                 Box(Pale, 0, 2.155f, 0, 8.12f, .19f, 12, openTop: true);
                 // Face bands shade into the parapet. Central insert frames the cover.
                 void Slab(int c, float l, float r, float n, float f)
@@ -1158,7 +1159,7 @@ namespace Skybreak
                 Slab(Steel, -1, 1.5f, -1.53f, 1.53f);
                 Slab(Deck, -1, 1.5f, 1.53f, 6);
                 Slab(Deck, 1.5f, 3.35f, -6, 6);
-                Slab(Edge, 3.35f, 4.06f, -6, 6);
+                Slab(Edge, 3.35f, 3.68f, -6, 6);
                 for (int i = -2; i <= 2; ++i)
                 {
                     Box(accent, -4.054f, 1.24f, i * 2.4f, .09f, 1.45f, 2.28f);
@@ -1167,8 +1168,8 @@ namespace Skybreak
                 }
                 // The higher outer parapet follows both ramps down to the apron.
                 Solid(3.94f, 1.98f, 0, .52f, 3.96f, 12);
-                Box(Steel, 3.94f, 2.65f, 0, .52f, 2.26f, 12);
-                Box(White, 3.94f, 3.87f, 0, .56f, .18f, 12);
+                Box(Steel, 3.94f, 3.005f, 0, .52f, 1.55f, 12, openTop: true);
+                Box(White, 3.94f, 3.8625f, 0, .56f, .195f, 12);
                 for (int k = -1; k <= 1; k += 2)
                 {
                     float length = Mathf.Sqrt(8 * 8 + 2.25f * 2.25f);
@@ -1179,18 +1180,18 @@ namespace Skybreak
                     Ramp(k, accent);
                     Vector3 curb = mid + slope * Up * .855f + V(3.94f, 0, 0);
                     HullBox(origin + frame * curb, V(.52f, 1.71f, length + .55f), frame * slope);
-                    Rail(Steel, k, .52f, 2.25f, 0, 3.78f, 1.53f);
-                    Rail(White, k, .56f, 3.78f, 1.53f, 3.96f, 1.71f);
+                    Rail(Steel, k, .48f, 2.23f, .02f, 3.765f, 1.66f, openTop: true, openBottom: true, centerX: 3.94f, nearInset: .02f);
+                    Rail(White, k, .52f, 3.765f, 1.66f, 3.94f, 1.84f, openTop: false, openBottom: true, centerX: 3.94f, nearInset: .02f);
                     // Low firing lip with an open drop in the middle.
                     Solid(-3.55f, 2.7f, k * 3.65f, .82f, .9f, 3.45f);
-                    Box(Hull, -3.55f, 2.62f, k * 3.65f, .82f, .74f, 3.45f, .11f);
-                    Box(White, -3.55f, 3.07f, k * 3.65f, .84f, .16f, 3.47f, .11f, lip: .052f);
+                    Box(Hull, -3.55f, 2.61f, k * 3.65f, .82f, .76f, 3.45f, .11f);
+                    Box(White, -3.55f, 3.065f, k * 3.65f, .86f, .17f, 3.49f, .11f, lip: .052f);
                 }
                 // Raised windscreen behind the centre of the gallery blocks a vault off the crate.
                 Solid(3.94f, 4.91f, 0, .33f, 1.9f, 10.6f);
-                Box(Glass, 3.94f, 4.845f, 0, .26f, 1.77f, 10.6f);
+                Box(Glass, 3.94f, 4.845f, 0, .26f, 1.81f, 10.6f);
                 Box(White, 3.94f, 5.8f, 0, .37f, .14f, 10.7f, .09f, lip: .04f);
-                Box(Trim, 3.79f, 4.24f, 0, .085f, .11f, 10.6f);
+                Box(Trim, 3.785f, 4.24f, 0, .085f, .11f, 10.52f);
                 for (int j = -2; j <= 2; ++j)
                     Box(accent, 3.94f, 4.91f, j * 2.61f, .42f, 1.94f, .14f);
                 Cover(V(side * 19.75f, 2.25f, 0), 90, 2.4f, 1.96f, 1.75f);

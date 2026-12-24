@@ -9,11 +9,12 @@ namespace Skybreak
     public sealed partial class Relay
     {
         const int GlyphSize=50;
-        const string GlyphSet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /-_.:,!?%+()[]›·×"
+        const string GlyphSet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 /-_.:,!?%+()[]（）›·×★☆∞"
             +"房主联机单人练习战绩菜单目标击杀爆头被倒重新部署生命值生保护自动步枪霰弹冲锋精确半换中开火即解除自由混切狙手发装填"
             +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者本无第秒后开始下一局排名玩家阵亡你返回大厅松继续"
             +"默认涂炉警戒盐线陶瓷夜幕守卫武器辅助准星色觉"
-            +"双三四宰场连免疫";
+            +"双三四宰场连免疫"
+            +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
         readonly List<Color32> panelTints=new List<Color32>(2048);
@@ -86,8 +87,9 @@ namespace Skybreak
             bool end=phase==Phase.Podium;
             if(end || scores.IsPressed()){
                 int key=System.HashCode.Combine(Screen.width,Screen.height,stage,round,me.id,
-                    end, end ? Mathf.CeilToInt(remaining) : 0, end && ExitHovered());
-                foreach(var p in roster)key=System.HashCode.Combine(key,p.id,p.kills,p.deaths,p.bot);
+                    end, end ? Mathf.CeilToInt(remaining) : 0, end ? PodiumHoverBits() : 0);
+                key=System.HashCode.Combine(key,matchMode,teamScore[0],teamScore[1],campaignIndex);
+                foreach(var p in roster)key=System.HashCode.Combine(key,p.id,p.kills,p.deaths,p.bot,p.faction);
                 if(boardCached && boardStamp==key)return;
                 boardCached=true;boardStamp=key;
             }else boardCached=false;

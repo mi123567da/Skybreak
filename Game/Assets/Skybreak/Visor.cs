@@ -30,19 +30,44 @@ namespace Skybreak
             DrawDamageIndicators(x,y);
             Color dark=A(Ink,.85f);
             float top=23;
-            int best=0;foreach(var p in roster)if(p!=me)best=Mathf.Max(best,p.kills);
-            Box(x-153,top,306,55,dark);Box(x-153,top,76,4,Acid);Box(x+77,top,76,4,Rust);
-            Txt(TwoDigits(me.kills),x-153,top+1,76,55,29,Acid,1,2);
-            Txt(TwoDigits(best),x+77,top+1,76,55,29,Paper,1,2);
-            Box(x-78,top+11,1,33,A(Paper,.2f));Box(x+77,top+11,1,33,A(Paper,.2f));
+            bool tdm=matchMode==1;
+            if(tdm){
+                Color blueC=TeamColor(0), orangeC=TeamColor(1);
+                Box(x-168,top,336,55,dark);
+                Box(x-168,top,90,4,blueC);Box(x+78,top,90,4,orangeC);
+                Txt(TwoDigits(teamScore[0]),x-168,top+1,90,55,29,blueC,1,2);
+                Txt(TwoDigits(teamScore[1]),x+78,top+1,90,55,29,orangeC,1,2);
+                Box(x-78,top+11,1,33,A(Paper,.2f));Box(x+78,top+11,1,33,A(Paper,.2f));
+            }else{
+                int best=0;foreach(var p in roster)if(p!=me)best=Mathf.Max(best,p.kills);
+                Box(x-153,top,306,55,dark);Box(x-153,top,76,4,Acid);Box(x+77,top,76,4,Rust);
+                Txt(TwoDigits(me.kills),x-153,top+1,76,55,29,Acid,1,2);
+                Txt(TwoDigits(best),x+77,top+1,76,55,29,Paper,1,2);
+                Box(x-78,top+11,1,33,A(Paper,.2f));Box(x+77,top+11,1,33,A(Paper,.2f));
+            }
             int sec=Mathf.CeilToInt(remaining);
             if(sec!=lastSec){clockLabel=TwoDigits(sec/60)+":"+TwoDigits(sec%60);lastSec=sec;}
             Txt(clockLabel,x-78,top,156,55,31,sec<=30?Rust:Paper,1,1);
-            Box(x-74,top+55,148,27,A(Ink,.72f));
-            if(lastGoal!=goal){goalLabel="目标   "+goal+"   击杀";lastGoal=goal;}
-            Txt(goalLabel,x-86,top+55,172,27,14,Paper,1,1);
-            if(readyNotice>0 || hosting || client)
-                Txt(hosting?"房主   /   "+localAddress:client?"联机   /   "+address:"单人练习     ·     TAB   战绩     ·     ESC   菜单",36,28,650,32,16,Paper,0,1,true);
+            Box(x-92,top+55,184,27,A(Ink,.72f));
+            if(lastGoal!=goal || string.IsNullOrEmpty(goalLabel)){
+                goalLabel=(tdm?"团队目标  ":"目标  ")+goal+"  击杀";
+                lastGoal=goal;
+            }
+            Txt(goalLabel,x-96,top+55,192,27,14,Paper,1,1);
+            if(campaignIndex>=0 && campaignIndex<Campaign.Stages.Length){
+                var st=Campaign.Stages[campaignIndex];
+                if(st.maxDeaths>0){
+                    int leftD=Mathf.Max(0,st.maxDeaths-me.deaths);
+                    Box(x-92,top+84,184,24,A(Ink,.76f));
+                    Txt("剩余阵亡额度  "+leftD,x-92,top+84,184,24,13,leftD<=1?Rust:Ice,1,1);
+                }
+            }
+            if(readyNotice>0 || hosting || client || tdm){
+                string info=hosting?"房主   /   "+localAddress:client?"联机   /   "+address:
+                    tdm?(me.faction==0?"蓝队   ·   团队竞技":"橙队   ·   团队竞技")+"   ·   TAB 战绩   ·   ESC 菜单":
+                    "单人练习     ·     TAB   战绩     ·     ESC   菜单";
+                Txt(info,36,28,650,32,16,tdm?TeamColor(me.faction):Paper,0,1,true);
+            }
             DrawVideoStats();
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
@@ -61,9 +86,12 @@ namespace Skybreak
                 Txt(f.b,W-161,py,121,32,15,f.b==me.name?Rust:Paper,0,1);
             }
             if(!me.Alive){
-                float shade=Mathf.Clamp01((2.5f-me.respawn)*5)*.38f+Mathf.Clamp01(1-me.respawn/.22f)*.38f;
+                float shade=Mathf.Clamp01((2.5f-me.respawn)*5)*.34f+Mathf.Clamp01(1-me.respawn/.22f)*.34f;
                 Box(0,0,W,H,A(Ink,shade));
-                Txt("被  "+killer+"  击倒",0,y+30,W,70,30,Paper,1,1,true);
+                string wName=Models[Mathf.Clamp(killerWeapon,0,Weapons-1)];
+                string zName=HitZoneName(killerZone);
+                string deathLine="被 "+killer+" 使用 "+wName+"（"+zName+" · 距离 "+Mathf.RoundToInt(killerDist)+"m）击倒";
+                Txt(deathLine,0,y+30,W,70,26,Paper,1,1,true);
                 int tenths=Mathf.CeilToInt(Mathf.Max(0,me.respawn)*10);
                 if(lastTenths!=tenths){spawnLabel="重新部署    "+(tenths*.1f).ToString("0.0")+" s";lastTenths=tenths;}
                 Txt(spawnLabel,0,y+100,W,48,21,Acid,1,1,true);
@@ -72,44 +100,82 @@ namespace Skybreak
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
             Box(36,by,264,81,dark);
+            if(tdm)Box(36,by,5,81,TeamColor(me.faction));
             Box(52,by+26,24,7,me.hp>30?Acid:Rust);Box(60.5f,by+17.5f,7,24,me.hp>30?Acid:Rust);
             Txt(Number(me.hp),89,by+3,120,54,36,Paper,0,2);
-            Txt(me.shield>0?"重生保护":"生命值",153,by+8,126,47,15,me.shield>0?Ice:Muted,2,1);
+            Txt(me.shield>0?"重生保护":tdm?(me.faction==0?"蓝队 · 生命值":"橙队 · 生命值"):"生命值",145,by+8,136,47,15,me.shield>0?Ice:tdm?TeamColor(me.faction):Muted,2,1);
             for(int i=0;i<10;i++){
                 Box(53+i*23,by+59,20,8,A(Paper,.21f));
                 Box(53+i*23,by+59,20*Mathf.Clamp01((me.hp-i*10)/10f),8,me.hp>30?Acid:Rust);
             }
-            int gunIndex=me.gun;bool empty=me.clip[gunIndex]<=Mag[gunIndex]*.24f;
-            float bx=W-345;
-            Box(bx,by,309,81,dark);
-            Txt(Models[gunIndex],bx+17,by+7,124,35,24,Paper,0,2);
-            Txt(Classes[gunIndex],bx+19,by+40,129,29,15,Muted,0,1);
-            Txt(TwoDigits(me.clip[gunIndex]),bx+114,by+4,100,70,45,empty?Rust:Acid,2,2);
-            int stock=me.stock[gunIndex];
-            Txt(stock>=0 && stock<Reserve.Length?Reserve[stock]:"/  "+stock,bx+225,by+21,80,43,20,Paper,0,1);
-            Box(bx+139,by+69,149*me.clip[gunIndex]/Mag[gunIndex],3,empty?Rust:Acid);
-            for(int i=0;i<Weapons;i++){
-                float px=bx+i*79;
-                Box(px,by-27,72,23,A(Ink,gunIndex==i?.89f:.66f));
-                slots[i]??=(i+1)+"  "+Models[i];
-                Txt(slots[i],px,by-27,72,23,12,gunIndex==i?Acid:Muted,1,1);
+            int gunIndex=me.gun;
+            bool melee=IsMelee(gunIndex);
+            bool empty=!melee && Mag[gunIndex]>0 && me.clip[gunIndex]<=Mag[gunIndex]*.24f;
+            float boxW=348f;
+            float bx=W-boxW-36f;
+            Box(bx,by,boxW,81,dark);
+            Txt(Models[gunIndex],bx+17,by+7,130,35,24,Paper,0,2);
+            Txt(Classes[gunIndex],bx+19,by+40,136,29,15,Muted,0,1);
+            if(melee){
+                Txt("近战",bx+152,by+6,178,42,30,Acid,2,1);
+                Txt("F 检视 · 右键重击",bx+142,by+48,188,24,13,Muted,2,1);
+            }else{
+                Txt(TwoDigits(me.clip[gunIndex]),bx+148,by+4,100,70,45,empty?Rust:Acid,2,2);
+                int stock=me.stock[gunIndex];
+                Txt(stock>=0 && stock<Reserve.Length?Reserve[stock]:"/  "+stock,bx+259,by+21,80,43,20,Paper,0,1);
+                Box(bx+168,by+69,158f*me.clip[gunIndex]/Mathf.Max(1,Mag[gunIndex]),3,empty?Rust:Acid);
             }
-            if(me.reload>0 || empty){
+            float slotW=54f, slotStep=58.8f;
+            for(int i=0;i<Weapons;i++){
+                float px=bx+i*slotStep;
+                Box(px,by-27,slotW,23,A(Ink,gunIndex==i?.91f:.66f));
+                if(gunIndex==i)Box(px,by-27,slotW,2,Acid);
+                slots[i]??=(i+1)+" "+Models[i];
+                Txt(slots[i],px,by-27,slotW,23,11,gunIndex==i?Acid:Muted,1,1);
+            }
+            if(!melee && (me.reload>0 || empty)){
                 Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
                 if(me.reload>0){
-                    Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/ReloadTime[me.gun]),4,Acid);
+                    Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
                 }
             }
             if(readyNotice>0 && me.shield>0)
-                Txt("自由混战    /    开火即解除保护",0,H-108,W,46,17,Paper,1,1,true);
+                Txt((tdm?"团队竞技":"自由混战")+"    /    开火即解除保护",0,H-108,W,46,17,Paper,1,1,true);
             if(fragFx>0){
                 float a=Mathf.Clamp01(fragFx*3);
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
             DrawKillStreakBanner(x,y);
-            if(HudSizing.UseHipReticle(ad)){
-                float dist=(6+(gunIndex==1?17:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
+            Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
+            if(aimingTeammate)Txt("友军",x-40,y+24,80,24,14,aimColor,1,1,true);
+            int optic=WeaponOpticOf(gunIndex);
+            bool useSniperReticle=(gunIndex==4 && optic==0) || optic==4;
+            if(melee){
+                float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.85f));
+                Box(x-dot*.3f,y-dot*.3f,dot*.6f,dot*.6f,aimColor);
+            }else if(useSniperReticle && !HudSizing.UseHipReticle(ad)){
+                // Precision sniper scope reticle with stadia ticks.
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float lineW=HudSizing.MinimumPixels(1.5f,scale,1f);
+                Color scopeInk=A(Ink,.72f*focus);
+                Color scopeTint=A(aimColor,.92f*focus);
+                float gap=10f, span=220f;
+                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
+                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
+                Line(new Vector2(x,y-span),new Vector2(x,y-gap),lineW,scopeInk);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
+                for(int k=1;k<=4;k++){
+                    float off=gap+k*26f;
+                    Line(new Vector2(x-4,y+off),new Vector2(x+4,y+off),lineW,scopeInk);
+                    Line(new Vector2(x-off,y-3),new Vector2(x-off,y+3),lineW,scopeInk);
+                    Line(new Vector2(x+off,y-3),new Vector2(x+off,y+3),lineW,scopeInk);
+                }
+                float dot=HudSizing.MinimumPixels(3.5f*crosshairSize,scale,2f);
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
+            }else if(HudSizing.UseHipReticle(ad)){
+                float dist=(6+(gunIndex==1?17:gunIndex==4?20:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 float gap=HudSizing.MinimumPixels(dist,scale,4f);
                 float length=HudSizing.MinimumPixels(8f*crosshairSize,scale,6f);
                 float outerWidth=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
@@ -117,42 +183,46 @@ namespace Skybreak
                 for(int k=0;k<4;k++){
                     Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
                     var a=new Vector2(x,y)+dir*gap;var b=a+dir*length;
-                    Line(a,b,outerWidth,A(Ink,.78f));Line(a,b,innerWidth,CrosshairTint);
+                    Line(a,b,outerWidth,A(Ink,.78f));Line(a,b,innerWidth,aimColor);
                 }
                 float dot=HudSizing.MinimumPixels(5f*crosshairSize,scale,2f);
                 float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.8f));
-                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,CrosshairTint);
+                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,aimColor);
             }else{
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
                 float gap=HudSizing.MinimumPixels(Mathf.Lerp(5.5f,3.5f,focus)*crosshairSize,scale,3f);
                 float length=HudSizing.MinimumPixels(Mathf.Lerp(7f,5f,focus)*crosshairSize,scale,4f);
                 float lineWidth=HudSizing.MinimumPixels(2.2f*crosshairSize,scale,1.5f);
                 float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-                Color reticle=A(CrosshairTint,.78f+.18f*focus);
+                Color reticle=A(aimColor,.78f+.18f*focus);
                 Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),lineWidth,reticle);
                 Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),lineWidth,reticle);
                 Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),lineWidth,reticle);
                 Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),lineWidth,reticle);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(CrosshairTint,.9f));
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(aimColor,.9f));
             }
             DrawHitConfirmation(x,y);
         }
-        // Match the canvas coordinates at any aspect ratio, including a window resize.
-        bool ExitHovered()
+        Vector2 PointerOffset()
         {
             var mouse=track?.pointer ?? Mouse.current;
-            if(mouse==null)return false;
+            if(mouse==null)return new Vector2(-9999,-9999);
             float unit=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
             var pixel=mouse.position.ReadValue();
-            var offset=new Vector2(pixel.x-Screen.width*.5f,Screen.height*.5f-pixel.y)/unit;
-            return new Rect(-353,238,249,47).Contains(offset);
+            return new Vector2(pixel.x-Screen.width*.5f,Screen.height*.5f-pixel.y)/unit;
         }
+        bool ExitHovered()=>new Rect(-353,238,220,47).Contains(PointerOffset());
+        bool ReplayHovered()=>campaignIndex>=0 && new Rect(-118,238,200,47).Contains(PointerOffset());
+        bool NextStageHovered()=>campaignIndex>=0 && campaignIndex+1<Campaign.Stages.Length && campaignLastStars>0 && new Rect(98,238,220,47).Contains(PointerOffset());
+        int PodiumHoverBits()=>(ExitHovered()?1:0)|(ReplayHovered()?2:0)|(NextStageHovered()?4:0);
         partial void CheckBoardExit()
         {
             var mouse=track?.pointer ?? Mouse.current;
-            if((!testing || track?.boardTest==true) && mouse!=null && mouse.leftButton.wasPressedThisFrame && ExitHovered()){
-                sound.Cue("click");Home();
+            if((!testing || track?.boardTest==true) && mouse!=null && mouse.leftButton.wasPressedThisFrame){
+                if(ExitHovered()){sound.Cue("click");Home();}
+                else if(ReplayHovered()){sound.Cue("click");BeginCampaign(campaignIndex);}
+                else if(NextStageHovered()){sound.Cue("click");BeginCampaign(campaignIndex+1);}
             }
         }
         void Board(bool end)
@@ -160,27 +230,72 @@ namespace Skybreak
             Box(0,0,W,H,A(Ink,.64f));
             float left=W*.5f-378,top=H*.5f-320;
             Box(left,top,756,621,A(Ink,.91f));Box(left,top,756,5,Acid);
-            Txt(end?(winner=="平局"?"平局   /   本局无胜者":"胜者   /   "+winner):"战绩    /    自由混战",left+34,top+21,690,64,34,Paper,0,1);
-            Txt(end?Mathf.CeilToInt(remaining)+" 秒后开始下一局":Sectors[stage]+"     /     第 "+round+" 局",left+37,top+83,660,32,17,Acid,0,1);
+            bool tdm=matchMode==1;
+            string headText=end?(winner=="平局"?"平局   /   本局无胜者":tdm?winner+"   ("+teamScore[0]+" : "+teamScore[1]+")":"胜者   /   "+winner):
+                tdm?"战绩    /    团队竞技":"战绩    /    自由混战";
+            Txt(headText,left+34,top+21,690,64,34,Paper,0,1);
+            string subText=end?(campaignIndex>=0?(campaignLastStars>0?"通关评价  "+new string('★',campaignLastStars)+new string('☆',3-campaignLastStars):"未通关 · 可重玩本关"):Mathf.CeilToInt(remaining)+" 秒后开始下一局"):
+                Sectors[stage]+"     /     第 "+round+" 局";
+            Txt(subText,left+37,top+83,660,32,17,Acid,0,1);
             string[] heads={"排名","玩家","击杀","阵亡"};
             float[] cols={36,131,515,635};
             for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,130,37,16,Muted);
-            int rank=0;
-            foreach(var p in Ranks()){
-                float row=top+170+rank*47;var c=p==me?Acid:Paper;
-                Box(left+25,row,704,44,A(Paper,p==me?.13f:.038f));
-                Txt((++rank).ToString("00"),left+37,row,80,44,20,c,0,1);
-                Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,358,44,20,c,0,1);
-                Txt(p.kills.ToString(),left+519,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+639,row,90,44,22,c,0,1);
+            var ordered=Ranks();
+            int mvpId=ordered.Count>0?ordered[0].id:-1;
+            if(tdm){
+                float rowY=top+168;
+                for(int team=0;team<2;team++){
+                    Color tc=TeamColor(team);
+                    Box(left+25,rowY,704,26,A(tc,.22f));
+                    Box(left+25,rowY,4,26,tc);
+                    Txt((team==0?"蓝队":"橙队")+"   ·   总击杀 "+teamScore[team],left+38,rowY,400,26,15,tc,0,1);
+                    rowY+=30;
+                    int teamRank=0;
+                    foreach(var p in ordered){
+                        if(p.faction!=team)continue;
+                        var c=p==me?Acid:Paper;
+                        Box(left+25,rowY,704,36,A(Paper,p==me?.13f:.038f));
+                        Txt((++teamRank).ToString("00"),left+37,rowY,80,36,18,c,0,1);
+                        string tag=(p.id==mvpId?"  [MVP]":"")+(p==me?"  /  你":p.bot?"  ·  AI":"");
+                        Txt(p.name+tag,left+131,rowY,358,36,18,c,0,1);
+                        Txt(p.kills.ToString(),left+519,rowY,108,36,20,c,0,1);
+                        Txt(p.deaths.ToString(),left+639,rowY,90,36,20,c,0,1);
+                        rowY+=38;
+                        if(rowY>top+530)break;
+                    }
+                    rowY+=6;
+                }
+            }else{
+                int rank=0;
+                foreach(var p in ordered){
+                    float row=top+170+rank*47;var c=p==me?Acid:Paper;
+                    Box(left+25,row,704,44,A(Paper,p==me?.13f:.038f));
+                    Txt((++rank).ToString("00"),left+37,row,80,44,20,c,0,1);
+                    Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,358,44,20,c,0,1);
+                    Txt(p.kills.ToString(),left+519,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+639,row,90,44,22,c,0,1);
+                }
             }
             if(end){
                 float x=left+25,y=top+558;
                 bool over=ExitHovered();
-                Box(x,y,249,47,A(Paper,over?.22f:.078f));
-                Box(x,y+46,249,1,A(Paper,.17f));
+                Box(x,y,220,47,A(Paper,over?.22f:.078f));
+                Box(x,y+46,220,1,A(Paper,.17f));
                 if(over)Box(x,y,4,47,Acid);
-                Txt("返回大厅",x+20,y,140,47,21,Paper,0,1);
-                Txt("ESC",x+160,y,63,47,15,Muted,2,1);
+                Txt("返回大厅",x+20,y,130,47,20,Paper,0,1);
+                Txt("ESC",x+148,y,52,47,14,Muted,2,1);
+                if(campaignIndex>=0){
+                    float rx=left+260;
+                    bool rOver=ReplayHovered();
+                    Box(rx,y,200,47,A(Paper,rOver?.22f:.078f));
+                    if(rOver)Box(rx,y,4,47,Acid);
+                    Txt("重玩本关",rx+20,y,160,47,20,Paper,0,1);
+                    if(campaignIndex+1<Campaign.Stages.Length && campaignLastStars>0){
+                        float nx=left+476;
+                        bool nOver=NextStageHovered();
+                        Box(nx,y,220,47,nOver?Paper:Acid);
+                        Txt("下一关",nx+20,y,180,47,20,Ink,1,1);
+                    }
+                }
             }
             else Txt("松开 TAB 继续",left+37,top+564,510,34,16,Muted);
         }

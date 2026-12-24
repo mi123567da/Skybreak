@@ -43,19 +43,23 @@ namespace Skybreak
         internal static float RowHeight(bool compact) => compact?46f:52f;
 
         internal static float SliderStep(bool compact,int page) =>
-            page==2?(compact?53f:55f):(compact?54f:60f);
+            page==2?(compact?49f:49f):(compact?50f:54f);
 
-        internal static float SettingsContentEnd(float y,int page,bool compact,bool hasWeaponSkin=true)
+        internal static float SettingsContentEnd(float y,int page,bool compact,bool hasWeaponSkin=true,bool showTdmRows=false)
         {
             float cy=y+TabContentOffset;
             float rowH=RowHeight(compact);
             if(page==0){
                 float step=SliderStep(compact,0);
-                float botsY=cy+step*2f+6f;
-                float diffY=botsY+rowH+6f;
-                float noteY=diffY+rowH+4f;
-                float rebindY=noteY+28f;
-                return rebindY+44f;
+                float modeY=cy+step*2f+4f;
+                float rH=compact?40f:44f;
+                float botsY=modeY+rH+5f;
+                float diffY=botsY+rH+5f;
+                float nextY=diffY+rH+5f;
+                if(showTdmRows)nextY+=(rH+5f)*2f;
+                float noteY=nextY+2f;
+                float rebindY=noteY+24f;
+                return rebindY+42f;
             }
             if(page==1){
                 float qualityInfoY=cy+rowH+4f;
@@ -70,21 +74,35 @@ namespace Skybreak
             }
             if(page==2){
                 float step=SliderStep(compact,2);
-                float actionY=cy+step*5f+4f;
-                float actionH=compact?40f:42f;
+                float sniperY=cy+step*5f+2f;
+                float sniperH=compact?40f:44f;
+                float actionY=sniperY+sniperH+6f;
+                float actionH=compact?38f:40f;
                 float note1Y=actionY+actionH+4f;
                 float note2Y=note1Y+20f;
                 return note2Y+20f;
             }
+            if(page==4){
+                float rH=compact?40f:44f;
+                float stripY=cy+rH+6f;
+                float stripH=compact?28f:32f;
+                float skinY=stripY+stripH+8f;
+                float opticY=skinY+rH+6f;
+                float applyY=opticY+rH+8f;
+                float btnH=compact?38f:42f;
+                float resetY=applyY+btnH+6f;
+                float noteY=resetY+btnH+6f;
+                return noteY+24f;
+            }
             float colorY=cy+56f;
             float visionY=colorY+rowH+6f;
-            float nextY=visionY+rowH+6f;
-            if(hasWeaponSkin)nextY+=rowH+6f;
-            float boxY=nextY+2f;
+            float nextY3=visionY+rowH+6f;
+            if(hasWeaponSkin)nextY3+=rowH+6f;
+            float boxY=nextY3+2f;
             float boxH=compact?64f:70f;
-            float resetY=boxY+boxH+8f;
+            float resetY3=boxY+boxH+8f;
             float resetH=compact?42f:44f;
-            return resetY+resetH;
+            return resetY3+resetH;
         }
 
         internal static float MapsContentEnd(float y,int stageCount,bool compact)
@@ -98,15 +116,26 @@ namespace Skybreak
             return playY+playH;
         }
 
-        internal static float RoomContentEnd(float y,bool compact)
+        internal static float CampaignContentEnd(float y,int stageCount,bool compact)
         {
-            float rowH=RowHeight(compact);
-            float botsY=y+EntryHeight+8f;
-            float diffY=botsY+rowH+6f;
-            float stageY=diffY+rowH+6f;
-            float ipY=stageY+rowH+6f;
-            float startY=ipY+34f;
-            float startH=compact?56f:64f;
+            float step=compact?44f:62f;
+            float cardH=compact?40f:54f;
+            float listEnd=y+(stageCount-1)*step+cardH;
+            return listEnd+(compact?22f:28f);
+        }
+
+        internal static float RoomContentEnd(float y,bool compact,bool showTdmRows=false)
+        {
+            float rowH=compact?38f:44f;
+            float modeY=y+EntryHeight+6f;
+            float nextY=modeY+rowH+5f;
+            if(showTdmRows)nextY+=(rowH+5f)*2f;
+            float botsY=nextY;
+            float diffY=botsY+rowH+5f;
+            float stageY=diffY+rowH+5f;
+            float ipY=stageY+rowH+5f;
+            float startY=ipY+30f;
+            float startH=compact?50f:58f;
             return startY+startH;
         }
 
@@ -122,7 +151,7 @@ namespace Skybreak
 
         internal static float ControlsContentEnd(float y,int rowCount,bool rebindMode,bool compact)
         {
-            float rowStep=compact?34f:38f;
+            float rowStep=compact?31f:35f;
             float rowsEnd=y+rowCount*rowStep;
             if(rebindMode){
                 float resetY=rowsEnd+8f;

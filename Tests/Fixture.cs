@@ -47,13 +47,26 @@ namespace Skybreak
     }
     public class OperatorRig : Component
     {
-        public void Init(int id){} public void Pose(float a,float b,bool c,int d,bool e){}
+        public void Init(int id,int team=0){} public void SetFaction(int team,int visionMode=0){}
+        public void Pose(float a,float b,bool c,int d,bool e){}
         public void Fire(){} public void Hit(){} public Vector3 Muzzle=>transform.position;
     }
     public class ViewGun : Component
     {
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
-        public void Fire(){} public Vector3 Muzzle=>transform.position;
+        public void Fire(){} public void Inspect(){} public void MeleeSwing(bool heavy){}
+        public void SetSkin(string key){} public void Showcase(int w,float yaw,float pitch,float zoom){}
+        public Vector3 Muzzle=>transform.position;
+    }
+    public sealed partial class Relay
+    {
+#pragma warning disable CS0414
+        int page=0,visionMode=0,armoryWeapon=0;
+        float previewYaw=0,previewPitch=0,previewZoom=0;
+        bool previewDragging=false;
+#pragma warning restore CS0414
+        int WeaponOpticOf(int w)=>0;
+        string WeaponSkinKeyOf(int w)=>"tactical";
     }
     public class ArenaNav
     {
@@ -101,10 +114,11 @@ namespace UnityEngine
     {
         public int layer;
         public bool removed;
+        public bool activeSelf=true;
         public Transform transform;
         public GameObject(string name){ transform=new Transform{gameObject=this}; }
         public T AddComponent<T>() where T:Component,new()=>new T{gameObject=this};
-        public void SetActive(bool on){}
+        public void SetActive(bool on)=>activeSelf=on;
     }
     public class Transform
     {
@@ -184,6 +198,7 @@ namespace UnityEngine
         public static Vector3 operator -(Vector3 a)=>a*(-1);
         public static Vector3 operator *(Vector3 a,float f)=>new Vector3(a.x*f,a.y*f,a.z*f);
         public static Vector3 operator *(float f,Vector3 a)=>a*f;
+        public static Vector3 operator /(Vector3 a,float f)=>new Vector3(a.x/f,a.y/f,a.z/f);
         public static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.y*b.y+a.z*b.z;
         public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;
         public static Vector3 Lerp(Vector3 a,Vector3 b,float t)=>a+(b-a)*Mathf.Clamp01(t);

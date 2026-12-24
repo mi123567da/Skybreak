@@ -14,7 +14,12 @@ namespace Skybreak
         static readonly string[] CrosshairColors={"跟随辅助色","白色","青色","黄色","紫色"};
         static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
         float crosshairSize=1;
-        int crosshairColor,visionMode,weaponSkinIndex;
+        int crosshairColor,visionMode,weaponSkinIndex,armoryWeapon;
+        readonly int[] weaponSkins=new int[Weapons];
+        readonly int[] weaponOptics=new int[Weapons];
+        float previewYaw=-32f,previewPitch=6f,previewZoom=0f;
+        bool previewDragging;
+        Vector2 previewDragPos;
         float renderScalePercent=100;
         int rebindingRow=-1;
         int rebindCancelFrame=-1;
@@ -41,6 +46,14 @@ namespace Skybreak
         Color HudDanger => visionMode==1?new Color32(230,159,0,255):
             visionMode==2?new Color32(204,121,167,255):
             visionMode==3?new Color32(255,51,51,255):BaseRust;
+        internal Color TeamColor(int faction)
+        {
+            bool blue=(faction&1)==0;
+            if(visionMode==1)return blue?new Color32(86,180,233,255):new Color32(230,159,0,255);
+            if(visionMode==2)return blue?new Color32(0,114,178,255):new Color32(213,94,0,255);
+            if(visionMode==3)return blue?new Color32(0,230,255,255):new Color32(255,140,0,255);
+            return blue?new Color32(72,216,232,255):new Color32(255,112,56,255);
+        }
         Color CrosshairTint => crosshairColor==1?Color.white:
             crosshairColor==2?new Color32(0,230,255,255):
             crosshairColor==3?new Color32(255,230,0,255):
@@ -49,7 +62,25 @@ namespace Skybreak
         public string VisionModeLabel => VisionModes[Mathf.Clamp(visionMode,0,VisionModes.Length-1)];
         public string WeaponSkinKey => WeaponSkinKeys[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinKeys.Length-1)];
         public string WeaponSkinLabel => WeaponSkinNames[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinNames.Length-1)];
+        public int WeaponSkinOf(int w)=>weaponSkins[Mathf.Clamp(w,0,Weapons-1)];
+        public int WeaponOpticOf(int w)=>IsMelee(w)?0:weaponOptics[Mathf.Clamp(w,0,Weapons-1)];
+        public string WeaponSkinKeyOf(int w)=>WeaponSkinKeys[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinKeys.Length-1)];
+        public string WeaponSkinLabelOf(int w)=>WeaponSkinNames[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinNames.Length-1)];
+        public string WeaponOpticLabelOf(int w)=>IsMelee(w)?"近战无倍镜":FeelSpring.OpticNames[Mathf.Clamp(WeaponOpticOf(w),0,FeelSpring.OpticNames.Length-1)];
         public string RenderScaleLabel => Mathf.RoundToInt(renderScalePercent)+"%";
+
+        void SetAllWeaponSkins(int idx)
+        {
+            weaponSkinIndex=Mathf.Clamp(idx,0,WeaponSkinKeys.Length-1);
+            for(int i=0;i<Weapons;i++)weaponSkins[i]=weaponSkinIndex;
+            ApplyWeaponSkin();
+        }
+
+        void RefreshTeamVisuals()
+        {
+            foreach(var p in roster)
+                if(p.rig!=null)p.rig.SetFaction(p.faction,visionMode);
+        }
 
         partial void LoadAccessibilitySettings()
         {
@@ -57,6 +88,10 @@ namespace Skybreak
             crosshairColor=Mathf.Clamp(PlayerPrefs.GetInt("crosshairColor",0),0,CrosshairColors.Length-1);
             visionMode=Mathf.Clamp(PlayerPrefs.GetInt("visionMode",0),0,VisionModes.Length-1);
             weaponSkinIndex=WeaponSkinIndexOf(PlayerPrefs.GetString("skybreak.weaponSkin",DefaultWeaponSkin));
+            for(int i=0;i<Weapons;i++){
+                weaponSkins[i]=WeaponSkinIndexOf(PlayerPrefs.GetString("sky_wskin_"+i,WeaponSkinKey));
+                weaponOptics[i]=IsMelee(i)?0:Mathf.Clamp(PlayerPrefs.GetInt("sky_woptic_"+i,0),0,FeelSpring.OpticNames.Length-1);
+            }
             renderScalePercent=PlayerPrefs.HasKey("renderScale")
                 ? Mathf.Clamp(PlayerPrefs.GetInt("renderScale",100),70,100)
                 : (preset==0?85:100);
@@ -70,13 +105,19 @@ namespace Skybreak
             PlayerPrefs.SetInt("crosshairColor",crosshairColor);
             PlayerPrefs.SetInt("visionMode",visionMode);
             PlayerPrefs.SetString("skybreak.weaponSkin",WeaponSkinKey);
+            for(int i=0;i<Weapons;i++){
+                PlayerPrefs.SetString("sky_wskin_"+i,WeaponSkinKeyOf(i));
+                PlayerPrefs.SetInt("sky_woptic_"+i,WeaponOpticOf(i));
+            }
             PlayerPrefs.SetInt("renderScale",Mathf.RoundToInt(renderScalePercent));
             if(actions!=null)PlayerPrefs.SetString("inputOverrides",actions.SaveBindingOverridesAsJson());
         }
 
         partial void ApplyWeaponSkin()
         {
-            if(gun!=null)gun.SetSkin(WeaponSkinKey);
+            if(gun==null)return;
+            int w=ShowingArmoryPreview?armoryWeapon:(me!=null?me.gun:armoryWeapon);
+            gun.SetSkin(WeaponSkinKeyOf(w));
         }
 
         partial void ApplyAccessibilityVideo()
@@ -99,6 +140,8 @@ namespace Skybreak
             second.AddBinding("<Gamepad>/dpad/up",groups:"Gamepad");
             third.AddBinding("<Gamepad>/dpad/right",groups:"Gamepad");
             fourth.AddBinding("<Gamepad>/dpad/down",groups:"Gamepad");
+            quickSwitch.AddBinding("<Gamepad>/buttonNorth",groups:"Gamepad");
+            inspect.AddBinding("<Gamepad>/rightStickPress",groups:"Gamepad");
             fire.AddBinding("<Gamepad>/rightTrigger",groups:"Gamepad");
             scope.AddBinding("<Gamepad>/leftTrigger",groups:"Gamepad");
             if(!testing){
@@ -115,6 +158,8 @@ namespace Skybreak
             rebindRows.Add(new RebindRow("开火",fire,0,"<Mouse>"));
             rebindRows.Add(new RebindRow("瞄准",scope,0,"<Mouse>"));
             rebindRows.Add(new RebindRow("换弹",reload,0,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("快速切枪",quickSwitch,0,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("检视甩刀",inspect,0,"<Keyboard>"));
         }
 
         public int RebindCount => rebindRows.Count;

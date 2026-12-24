@@ -44,7 +44,93 @@ namespace Skybreak
 
         partial void SettingsPage()
         {
-            if(int.TryParse(Option("-page"),out int section))page=Mathf.Clamp(section,0,3);
+            if(int.TryParse(Option("-page"),out int section))page=Mathf.Clamp(section,0,4);
+        }
+
+        GameObject armoryBackdrop;
+        Texture2D armoryBackdropTex;
+        Material armoryBackdropMat;
+
+        void EnsureArmoryBackdrop()
+        {
+            if(armoryBackdrop!=null || gunCam==null)return;
+            const int tw=256,th=144;
+            armoryBackdropTex=new Texture2D(tw,th,TextureFormat.RGBA32,false){
+                name="ArmoryBackdropGrad",
+                wrapMode=TextureWrapMode.Clamp,
+                filterMode=FilterMode.Bilinear
+            };
+            var px=new Color32[tw*th];
+            // 深色摄影棚纯色渐变 + 柔和径向柔光聚焦左侧枪械，微透环境色温形成模糊虚化层次
+            var edgeCol=new Color(.055f,.075f,.105f,.94f);
+            var midCol=new Color(.095f,.130f,.172f,.90f);
+            var spotCol=new Color(.175f,.240f,.305f,.86f);
+            var topMist=new Color(.115f,.160f,.215f,.89f);
+            for(int y=0;y<th;y++){
+                float v=(y+.5f)/th;
+                float vertGrad=Mathf.SmoothStep(0f,1f,v);
+                for(int x=0;x<tw;x++){
+                    float u=(x+.5f)/tw;
+                    float dx=(u-.33f)*1.35f;
+                    float dy=(v-.50f)*1.05f;
+                    float dist=Mathf.Sqrt(dx*dx+dy*dy);
+                    float spot=Mathf.Exp(-dist*dist*3.1f);
+                    float ex=(u-.38f)*1.6f;
+                    float ey=(v-.50f)*1.55f;
+                    float vig=Mathf.Clamp01(Mathf.Sqrt(ex*ex+ey*ey)*.78f);
+                    var baseCol=Color.Lerp(edgeCol,topMist,vertGrad*.65f);
+                    baseCol=Color.Lerp(baseCol,midCol,1f-vig*.85f);
+                    var finalCol=Color.Lerp(baseCol,spotCol,spot*.92f);
+                    float bottomShade=Mathf.Clamp01((.20f-v)/.20f);
+                    finalCol=Color.Lerp(finalCol,edgeCol,bottomShade*.45f);
+                    finalCol.a=Mathf.Clamp01(Mathf.Lerp(.86f,.95f,vig*.75f+bottomShade*.25f));
+                    px[y*tw+x]=finalCol;
+                }
+            }
+            armoryBackdropTex.SetPixels32(px);
+            armoryBackdropTex.Apply(false,true);
+
+            Shader unlit=RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit","armory backdrop");
+            armoryBackdropMat=new Material(unlit){name="Armory / Soft Gradient Backdrop"};
+            armoryBackdropMat.SetTexture("_BaseMap",armoryBackdropTex);
+            armoryBackdropMat.SetColor("_BaseColor",Color.white);
+            armoryBackdropMat.SetFloat("_Surface",1f);
+            armoryBackdropMat.SetFloat("_Blend",0f);
+            armoryBackdropMat.SetInt("_SrcBlend",(int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            armoryBackdropMat.SetInt("_DstBlend",(int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            armoryBackdropMat.SetInt("_ZWrite",0);
+            armoryBackdropMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            armoryBackdropMat.renderQueue=2950;
+
+            armoryBackdrop=GameObject.CreatePrimitive(PrimitiveType.Quad);
+            armoryBackdrop.name="ArmoryBackdrop";
+            armoryBackdrop.layer=8;
+            var col=armoryBackdrop.GetComponent<Collider>();
+            if(col!=null)Destroy(col);
+            var mr=armoryBackdrop.GetComponent<MeshRenderer>();
+            mr.sharedMaterial=armoryBackdropMat;
+            mr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows=false;
+            mr.lightProbeUsage=UnityEngine.Rendering.LightProbeUsage.Off;
+            mr.reflectionProbeUsage=UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            armoryBackdrop.transform.SetParent(gunCam.transform,false);
+            armoryBackdrop.transform.localPosition=new Vector3(0f,0f,4.5f);
+            armoryBackdrop.transform.localRotation=Quaternion.identity;
+            armoryBackdrop.SetActive(false);
+        }
+
+        partial void SetArmoryBackdrop(bool visible)
+        {
+            if(visible){
+                EnsureArmoryBackdrop();
+                if(armoryBackdrop==null || gunCam==null)return;
+                float h=2f*4.5f*Mathf.Tan(gunCam.fieldOfView*.5f*Mathf.Deg2Rad)*1.08f;
+                float w=h*Mathf.Max(1f,gunCam.aspect)*1.08f;
+                armoryBackdrop.transform.localScale=new Vector3(w,h,1f);
+                if(!armoryBackdrop.activeSelf)armoryBackdrop.SetActive(true);
+            }else if(armoryBackdrop!=null && armoryBackdrop.activeSelf){
+                armoryBackdrop.SetActive(false);
+            }
         }
         void SetPacing()
         {

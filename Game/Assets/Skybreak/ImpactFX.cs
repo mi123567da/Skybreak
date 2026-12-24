@@ -122,9 +122,9 @@ namespace Skybreak
 
         public void Shot(Vector3 muzzle, Vector3 end, Vector3 normal, bool flesh, int weapon, bool mine)
         {
-            if (!isActiveAndEnabled) return;
+            if (!isActiveAndEnabled || weapon == 5) return;
             float now = Clock();
-            if ((uint)weapon >= 4) weapon = 0;
+            if ((uint)weapon >= 5) weapon = 0;
             bool pellet = weapon == 1;
             bool solid = !flesh && normal.sqrMagnitude > .000001f;
             Vector3 ray = end - muzzle;

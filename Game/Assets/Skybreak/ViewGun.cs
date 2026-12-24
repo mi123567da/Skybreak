@@ -17,28 +17,30 @@ namespace Skybreak
 
         sealed class Rig
         {
-            public Transform root, bolt, magazine, foreEnd, muzzle, flash, dot;
-            public Vector3 magSocket, support;
+            public Transform root, bolt, magazine, foreEnd, muzzle, flash, dot, gripHand;
+            public Transform safeHandle, biteHandle;
+            public Vector3 magSocket, support, boltHome;
             public Vector3 hip, angles, magGrip, wrist = M(54,-171,-104);
             public float eye, rate, kick, flame;
-            public bool cycling, lit;
+            public bool cycling, lit, isSniper, isMelee;
             public float lastAim;
         }
 
-        readonly List<Object> owned = new List<Object>(32);
-        readonly Rig[] rigs = new Rig[4];
+        readonly List<Object> owned = new List<Object>(48);
+        readonly Rig[] rigs = new Rig[6];
         Rig active;
         Transform mount, supportHand, leftArm, rightArm;
-        Material metal, fabric, dotInk, flameInk;
+        Material metal, alloy, fabric, dotInk, flameInk;
         string skinKey = Relay.DefaultWeaponSkin;
         Texture2D skinMap, ownedSkinMap;
         float gait, run, movement, swayX, swayY, reloadPhase, swapTime = 1f;
-        float shotTime = 1f, recoil, velocity, currentAim;
+        float shotTime = 1.4f, recoil, velocity, currentAim;
+        float inspectTime = 1f, meleeTime = 1f;
         float motion = .65f, flash = .55f;
         float carriedWork, eye;
         Vector3 restHip, restAngles;
         int shotFrame = -1;
-        bool isFlashing, movingHand, settledAim;
+        bool isFlashing, movingHand, settledAim, meleeHeavy;
 
         // Motion controls cosmetic movement only. Functional controls and ADS remain live at zero.
         public float Motion
@@ -96,13 +98,34 @@ namespace Skybreak
             if (active == null) return;
             shotTime = 0f;
             shotFrame = Time.frameCount;
-            velocity = Mathf.Min(82f, velocity + 74f);
-            if (flash > 0f) UpdateFlash();
+            velocity = Mathf.Min(82f, velocity + (active.isSniper ? 82f : 74f));
+            if (flash > 0f && !active.isMelee) UpdateFlash();
+        }
+
+        public void Inspect()
+        {
+            if (active == null || !active.isMelee) return;
+            inspectTime = 0f;
+            meleeTime = 1f;
+            settledAim = false;
+        }
+
+        public void MeleeSwing(bool heavy)
+        {
+            if (active == null) return;
+            meleeTime = 0f;
+            meleeHeavy = heavy;
+            inspectTime = 1f;
+            shotTime = 0f;
+            shotFrame = Time.frameCount;
+            velocity = Mathf.Min(64f, velocity + (heavy ? 54f : 36f));
+            settledAim = false;
         }
 
         void UpdateFlash()
         {
-            float age = shotTime / (active == rigs[1] ? .064f : .048f);
+            if (active == null || active.isMelee || active.flash == null) return;
+            float age = shotTime / (active == rigs[1] || active.isSniper ? .064f : .048f);
             bool show = flash > 0f && age < 1f;
             if (show)
             {
@@ -124,30 +147,92 @@ namespace Skybreak
 
         void Select(Rig gun)
         {
-            if (isFlashing) active.flash.gameObject.SetActive(false);
+            if (isFlashing && active.flash != null) active.flash.gameObject.SetActive(false);
             isFlashing = false;
             active.root.gameObject.SetActive(false);
             active = gun;
             gun.root.gameObject.SetActive(true);
-            gun.bolt.localPosition = Vector3.zero;
+            if (gun.bolt != null) { gun.bolt.localPosition = gun.boltHome; gun.bolt.localRotation = Quaternion.identity; }
             if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
-            shotTime = 1f;
+            if (supportHand != null) supportHand.gameObject.SetActive(!gun.isMelee);
+            if (leftArm != null) leftArm.gameObject.SetActive(!gun.isMelee);
+            shotTime = 1.4f;
             swapTime = 0f;
+            inspectTime = 1f;
+            meleeTime = 1f;
+            meleeHeavy = false;
             settledAim = false;
             carriedWork = ReloadWeight(reloadPhase);
             reloadPhase = 0f;
-            movingHand = true;
+            movingHand = !gun.isMelee;
         }
 
         static float ReloadWeight(float t) => Ease(0f,.235f,t) * (1f - Ease(.72f,1f,t));
+
+        public void Showcase(int weapon, float yaw, float pitch, float zoomOffset)
+        {
+            if (active == null) return;
+            Rig gun = rigs[(uint)weapon < (uint)rigs.Length ? weapon : 0];
+            if (gun != active) Select(gun);
+            if (supportHand != null) supportHand.gameObject.SetActive(false);
+            if (leftArm != null) leftArm.gameObject.SetActive(false);
+            if (rightArm != null) rightArm.gameObject.SetActive(false);
+            if (gun.gripHand != null) gun.gripHand.gameObject.SetActive(false);
+            if (gun.dot != null && gun.lit) { gun.lit = false; gun.dot.gameObject.SetActive(false); }
+            if (isFlashing && gun.flash != null) { isFlashing = false; gun.flash.gameObject.SetActive(false); }
+            if (gun.isMelee && gun.safeHandle != null && gun.biteHandle != null)
+            {
+                gun.safeHandle.localRotation = Quaternion.identity;
+                gun.biteHandle.localRotation = Quaternion.identity;
+            }
+            if (gun.bolt != null) { gun.bolt.localPosition = gun.boltHome; gun.bolt.localRotation = Quaternion.identity; }
+            if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
+            if (gun.magazine != null) { gun.magazine.SetLocalPositionAndRotation(gun.magSocket, Quaternion.identity); }
+            movingHand = !gun.isMelee;
+            // 按 ConsoleUI 左侧 3D 视口矩形计算 NDC 中心，确保 6 把枪居中且不被左右边栏裁切。
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            float aspect = sw / sh;
+            float uiScale = Mathf.Min(sw / 1440f, sh / 900f);
+            float uiW = sw / uiScale, uiH = sh / uiScale;
+            float margin = Mathf.Max(58f, uiW * .067f);
+            float rightPanelLeft = uiW - 414f - margin;
+            float vpLeft = margin;
+            float vpRight = Mathf.Max(vpLeft + 220f, rightPanelLeft - 54f);
+            float vpTop = uiH * .5f - 385f + 52f + 64f;
+            float vpBottom = uiH - 88f - 76f;
+            float ndcX = ((vpLeft + vpRight) * .5f / uiW) * 2f - 1f;
+            float ndcY = 1f - ((vpTop + vpBottom) * .5f / uiH) * 2f;
+            float baseDist = weapon == 5 ? .46f : weapon == 2 ? .76f : weapon == 4 ? 1.56f : weapon == 3 ? 1.32f : weapon == 1 ? .98f : 1.08f;
+            float aspectPad = aspect < 1.68f ? (1.72f / Mathf.Max(1.25f, aspect)) : 1f;
+            float dist = Mathf.Clamp(baseDist * aspectPad - zoomOffset * (baseDist / .85f), .24f, 2.15f);
+            Vector3 center = weapon == 5 ? M(0, 5, 25)
+                : weapon == 4 ? M(0, -100, 306)
+                : weapon == 3 ? M(0, -98, 251)
+                : weapon == 2 ? M(0, -112, 75)
+                : weapon == 1 ? M(0, -98, 114)
+                : M(0, -102, 154);
+            Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
+            float halfH = dist * Mathf.Tan(23f * Mathf.Deg2Rad);
+            float halfW = halfH * aspect;
+            Vector3 stagePos = new Vector3(ndcX * halfW, ndcY * halfH, dist);
+            mount.SetLocalPositionAndRotation(stagePos - rot * center, rot);
+            settledAim = false;
+        }
 
         public void Pose(int weapon, float ads, float speed, float reload,
                          float deltaYaw, float deltaPitch, bool sprint)
         {
             if (active == null) return;
-            bool scatter = weapon == 1;
+            bool scatter = weapon == 1, sniper = weapon == 4, melee = weapon == 5;
             Rig gun = rigs[(uint)weapon < (uint)rigs.Length ? weapon : 0];
             if (gun != active) Select(gun);
+            if (rightArm != null && !rightArm.gameObject.activeSelf) rightArm.gameObject.SetActive(true);
+            if (gun.gripHand != null && !gun.gripHand.gameObject.activeSelf) gun.gripHand.gameObject.SetActive(true);
+            if (!melee)
+            {
+                if (supportHand != null && !supportHand.gameObject.activeSelf) supportHand.gameObject.SetActive(true);
+                if (leftArm != null && !leftArm.gameObject.activeSelf) leftArm.gameObject.SetActive(true);
+            }
 
             float dt = Mathf.Clamp(Time.deltaTime, 0, .065f);
             float follow = 1f - Mathf.Exp(-10f * dt);
@@ -166,8 +251,11 @@ namespace Skybreak
             swayY += (Mathf.Clamp(deltaPitch * turn, -3f, 3f) - swayY) * follow;
             gait = (gait + dt * (5f + 3.3f * movement + 1.5f * run)) % (2f * Mathf.PI);
 
-            // Follow the external reload timeline. Unwind from the nearer end on cancellation.
-            if (reload >= 0)
+            if (melee)
+            {
+                reloadPhase = 0f;
+            }
+            else if (reload >= 0)
                 reloadPhase = Mathf.MoveTowards(reloadPhase, Mathf.Clamp01(reload), 3f * dt);
             else if (reloadPhase > 0)
             {
@@ -175,16 +263,17 @@ namespace Skybreak
                 if (reloadPhase >= 1f) reloadPhase = 0f;
             }
             float t = reloadPhase;
-            float work = Mathf.Max(ReloadWeight(t), carriedWork * (1f - Ease(0, .16f, swapTime)));
-            float aim = currentAim = Mathf.Clamp01(ads) * (1f - work);
+            float work = melee ? 0f : Mathf.Max(ReloadWeight(t), carriedWork * (1f - Ease(0, .16f, swapTime)));
+            float aim = currentAim = melee ? 0f : Mathf.Clamp01(ads) * (1f - work);
             float free = 1f - aim;
             float dash = run * (1f - work);
             swapTime = Mathf.Min(1f, swapTime + dt);
+            if (inspectTime < 1f) inspectTime = Mathf.Min(1f, inspectTime + dt * .85f);
+            if (meleeTime < 1f) meleeTime = Mathf.Min(1f, meleeTime + dt * (meleeHeavy ? 1.85f : 2.4f));
             float dip = Ease(0f, .075f, swapTime) * (1f - Ease(.075f, .23f, swapTime));
 
-            if (shotTime < 1f && shotFrame != Time.frameCount) shotTime += dt;
+            if (shotTime < 1.4f && shotFrame != Time.frameCount) shotTime += dt;
             if (isFlashing) UpdateFlash();
-            // Closed-form critically damped return. A shot adds velocity, never a pose step.
             if (velocity != 0 || recoil != 0)
             {
                 float rate = gun.rate;
@@ -196,20 +285,40 @@ namespace Skybreak
             }
             float kick = Mathf.Min(1.35f, recoil) * motion * gun.kick;
             float pump = scatter ? Ease(.09f, .225f, shotTime) * (1f - Ease(.24f, .405f, shotTime)) : 0f;
+            float boltLift = sniper ? Ease(.14f, .28f, shotTime) * (1f - Ease(.92f, 1.08f, shotTime)) : 0f;
+            float boltPull = sniper ? Ease(.28f, .54f, shotTime) * (1f - Ease(.58f, .88f, shotTime)) : 0f;
             float seat = Ease(.64f, .705f, t) * (1f - Ease(.705f, .79f, t));
             float rack = Ease(.74f, .82f, t) * (1f - Ease(.82f, .91f, t));
-            float cycle = Mathf.Max(rack, scatter ? pump : Mathf.Min(1f, recoil));
+            float cycle = melee ? 0f : sniper ? Mathf.Max(rack, boltPull) : Mathf.Max(rack, scatter ? pump : Mathf.Min(1f, recoil));
             Vector3 slide = M(0, 0, -39f * (scatter ? cycle : 0f));
-            if (cycle > 0f || gun.cycling)
+            if (!melee && (cycle > 0f || boltLift > 0f || gun.cycling))
             {
-                gun.bolt.localPosition = M(0, 0, -26f * cycle);
-                if (scatter) gun.foreEnd.localPosition = slide;
-                gun.cycling = cycle > 0f;
+                gun.bolt.localPosition = gun.boltHome + M(0, 0, -(sniper ? 58f : 26f) * cycle);
+                if (sniper) gun.bolt.localRotation = Quaternion.Euler(0, 0, 62f * boltLift);
+                if (scatter && gun.foreEnd != null) gun.foreEnd.localPosition = slide;
+                gun.cycling = cycle > 0f || boltLift > 0f;
             }
 
-            // A settled ADS pose is camera-local and survives camera movement unchanged.
-            bool fixedAim = aim == 1f && swapTime >= .6f && kick == 0f && t == 0f &&
-                            !movingHand && !gun.cycling && shotTime > .41f;
+            if (melee && gun.safeHandle != null && gun.biteHandle != null)
+            {
+                float drawFlip = 1f - Ease(0f, .42f, swapTime);
+                float safeAngle = drawFlip * 174f;
+                float biteAngle = -drawFlip * 174f;
+                if (inspectTime < 1f)
+                {
+                    float flourish = Ease(0f, .14f, inspectTime) * (1f - Ease(.78f, 1f, inspectTime));
+                    float waveA = Mathf.Abs(Mathf.Sin(inspectTime * Mathf.PI * 2.5f));
+                    float waveB = Mathf.Abs(Mathf.Sin(inspectTime * Mathf.PI * 2.5f + 1.05f));
+                    safeAngle += waveA * 158f * flourish;
+                    biteAngle -= waveB * 164f * flourish;
+                }
+                // 严格绕 X 轴单侧开合（safe>=0, bite<=0），从数学上杜绝双柄交叉穿模。
+                gun.safeHandle.localRotation = Quaternion.Euler(safeAngle, 0f, 0f);
+                gun.biteHandle.localRotation = Quaternion.Euler(biteAngle, 0f, 0f);
+            }
+
+            bool fixedAim = !melee && aim == 1f && swapTime >= .6f && kick == 0f && t == 0f &&
+                            !movingHand && !gun.cycling && shotTime > (sniper ? 1.2f : .41f);
             if (fixedAim && settledAim) return;
             settledAim = fixedAim;
 
@@ -224,6 +333,34 @@ namespace Skybreak
                              -.19f * swayX + .25f * movement * step,
                              .12f * swayX - .35f * movement * step);
             tilt += V(3, -8, 7) * dash + V(2, -1, -2) * dip + V(2, -8, -20) * work + V(-.55f, 0, .6f) * seat;
+            if (sniper && boltLift > 0f)
+            {
+                drift += M(-12, 14, -10) * boltLift;
+                tilt += V(4.2f, -6.5f, -11f) * boltLift;
+            }
+            if (melee)
+            {
+                if (inspectTime < 1f)
+                {
+                    float fl = Mathf.Sin(inspectTime * Mathf.PI);
+                    drift += M(-26, 22, 18) * fl;
+                    tilt += V(12f * fl, -24f * fl, Mathf.Sin(inspectTime * Mathf.PI * 2f) * 34f);
+                }
+                if (meleeTime < 1f)
+                {
+                    float sw = Mathf.Sin(meleeTime * Mathf.PI);
+                    if (meleeHeavy)
+                    {
+                        drift += M(-18, 12, 132) * sw;
+                        tilt += V(10, -14, -30) * sw;
+                    }
+                    else
+                    {
+                        drift += M(-108, -22, 54) * sw;
+                        tilt += V(-18, -52, 56) * sw;
+                    }
+                }
+            }
             Vector3 angles = (restAngles + tilt * motion) * free;
             angles += V(-1.22f + .93f * aim, .09f, .12f) * kick;
             Vector3 pivot = (hip + drift * motion) * free + M(0,0,eye) * aim;
@@ -231,14 +368,14 @@ namespace Skybreak
             Quaternion rotation = Quaternion.Euler(angles);
             Quaternion inverse = Quaternion.Inverse(rotation);
             mount.SetLocalPositionAndRotation(pivot, rotation);
-            AimDot(gun, pivot, inverse, aim);
+            if (!melee) AimDot(gun, pivot, inverse, aim);
 
-            if (t > 0 || (scatter && cycle > 0) || movingHand)
+            if (!melee && (t > 0 || (scatter && cycle > 0) || movingHand))
             {
                 ReloadHand(gun, t, slide, seat);
                 movingHand = t > 0 || (scatter && cycle > 0);
             }
-            FitSleeve(leftArm, leftWrist, inverse * (M(-245,-374,135) - pivot));
+            if (!melee) FitSleeve(leftArm, leftWrist, inverse * (M(-245,-374,135) - pivot));
             FitSleeve(rightArm, gun.wrist, inverse * (M(287,-356,65) - pivot));
         }
 
@@ -407,6 +544,7 @@ namespace Skybreak
                 return;
             }
             metal.SetTexture("_BaseMap", nextMap);
+            alloy.SetTexture("_BaseMap", nextMap);
             fabric.SetTexture("_BaseMap", nextMap);
             dotInk.SetTexture("_BaseMap", nextMap);
             flameInk.SetTexture("_BaseMap", nextMap);
@@ -430,13 +568,13 @@ namespace Skybreak
             if (ownedCopy != null) owned.Add(ownedCopy);
             Shader lit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Lit", "view gun");
             Shader unlit = RuntimeAssetCache.RequiredShader("Universal Render Pipeline/Unlit", "view gun");
-            Material Surface(string label, Shader shader, float smoothness = 0f)
+            Material Surface(string label, Shader shader, float smoothness = 0f, float metallic = .07f)
             {
                 var material = new Material(shader) { name = "Relay / " + label };
                 material.SetTexture("_BaseMap", map);
                 if (shader == lit)
                 {
-                    material.SetFloat("_Metallic", .07f);
+                    material.SetFloat("_Metallic", metallic);
                     material.SetFloat("_Smoothness", smoothness);
                     material.SetFloat("_ReceiveShadows", 0f);
                     material.EnableKeyword("_RECEIVE_SHADOWS_OFF");
@@ -446,8 +584,9 @@ namespace Skybreak
                 owned.Add(material);
                 return material;
             }
-            metal = Surface("satin alloy", lit, .24f);
-            fabric = Surface("ripstop", lit, .10f);
+            metal = Surface("satin alloy", lit, .36f, .20f);
+            alloy = Surface("machined alloy", lit, .54f, .58f);
+            fabric = Surface("ripstop", lit, .10f, .05f);
             dotInk = Surface("collimator", unlit);
             flameInk = Surface("amber", unlit);
             ApplyFlashColor();
@@ -670,9 +809,10 @@ namespace Skybreak
         Rig BuildGun(int weapon)
         {
             bool scatter = weapon == 1;
-            string name = weapon == 2 ? "VX-45" : weapon == 3 ? "MR-12" : scatter ? "Aster 12" : "Kite 09";
+            string name = weapon == 2 ? "VX-45" : weapon == 3 ? "MR-12" : weapon == 4 ? "SR-9" : weapon == 5 ? "BF-1" : scatter ? "Aster 12" : "Kite 09";
             var gun = new Rig { root = Node(mount,name) };
-            var frame = new Part(weapon == 2 ? 9300 : 17000);
+            if (weapon == 5) return BuildButterfly(gun);
+            var frame = new Part(weapon == 2 ? 9300 : 18000);
             Vector3 port;
             if (weapon == 2)
             {
@@ -691,22 +831,34 @@ namespace Skybreak
                 gun.magazine = ArcMagazine(gun.root);
                 gun.bolt = SideBolt(gun.root,true);
             }
-            else if (weapon == 3)
+            else if (weapon == 3 || weapon == 4)
             {
-                gun.hip = M(171,-108,390);
-                gun.angles = V(-2.5f,-10.2f,-2.4f);
-                gun.eye = 380;
-                gun.rate = 27;
-                gun.kick = 1.18f;
-                gun.flame = .36f;
+                bool sniper = weapon == 4;
+                gun.isSniper = sniper;
+                gun.hip = sniper ? M(176,-112,396) : M(171,-108,390);
+                gun.angles = sniper ? V(-2.2f,-9.8f,-2.0f) : V(-2.5f,-10.2f,-2.4f);
+                gun.eye = sniper ? 392 : 380;
+                gun.rate = sniper ? 20 : 27;
+                gun.kick = sniper ? 1.48f : 1.18f;
+                gun.flame = sniper ? 1.12f : .36f;
                 gun.magSocket = M(0,-116-Riser,102);
                 gun.magGrip = M(0,-67,5);
-                gun.support = M(0,-100-Riser,312);
+                gun.support = M(0,-100-Riser,sniper ? 326 : 312);
                 gun.wrist -= M(0,Riser,0);
-                port = M(0,-87-Riser,727);
-                Precision(frame);
-                gun.magazine = MatchMagazine(gun.root);
-                gun.bolt = SideBolt(gun.root,false);
+                port = M(0,-87-Riser,sniper ? 885 : 727);
+                if (sniper)
+                {
+                    gun.boltHome = M(0,-85-Riser,0);
+                    SniperChassis(frame);
+                    gun.magazine = SniperMagazine(gun.root);
+                    gun.bolt = SniperBolt(gun.root);
+                }
+                else
+                {
+                    Precision(frame);
+                    gun.magazine = MatchMagazine(gun.root);
+                    gun.bolt = SideBolt(gun.root,false);
+                }
             }
             else
             {
@@ -727,19 +879,22 @@ namespace Skybreak
                 if (scatter)
                 {
                     var slideMesh = rigs[0].bolt.GetComponent<MeshFilter>().sharedMesh;
-                    gun.bolt = Attach(slideMesh,gun.root,"Reciprocating latch",metal);
+                    gun.bolt = Attach(slideMesh,gun.root,"Reciprocating latch",alloy);
                 }
                 else gun.bolt = Latch(gun.root);
                 gun.magazine = Magazine(gun.root,scatter);
             }
-            AddGlove(frame,false);
-            if (weapon == 3)
+            var grip = new Part(1800);
+            AddGlove(grip,false);
+            if (weapon == 3 || weapon == 4)
             {
-                // Raise the sight line above the long handguard and suppressor in ADS.
                 LowerAction(frame);
-                Scope(frame);
+                LowerAction(grip);
+                if (weapon == 4) SniperScope(frame);
+                else Scope(frame);
             }
-            Bake(frame,gun.root,"Receiver / optic / trigger hand");
+            Bake(frame,gun.root,"Receiver / optic");
+            gun.gripHand = Bake(grip,gun.root,"Right / trigger hand",fabric);
             gun.muzzle = Node(gun.root,"Port");
             gun.muzzle.localPosition = port;
             if (weapon < 2) gun.flash = BuildFlash(gun.muzzle,scatter);
@@ -750,6 +905,376 @@ namespace Skybreak
                 gun.flash.gameObject.SetActive(false);
             }
             gun.dot = Reticle(gun.root,weapon);
+            return gun;
+        }
+
+        // SR-9 独立栓动狙击枪底盘：镂空重托+可调腮托、厚重机匣+长皮卡汀尼导轨、通风护木+折叠两脚架、凹槽重管+三室制退器。
+        static void SniperChassis(Part p)
+        {
+            TriggerGroup(p);
+            // 1. 重型镂空枪托与可调腮托（z ∈ [-275, -145]）
+            p.Box(Ink.Basalt,0,-102,-206,52,62,126,9,4);
+            p.Box(Ink.Navy,0,-96,-206,56,48,118,8,3);
+            p.Box(Ink.Blue,0,-108,-206,46,24,110,6,2);
+            p.Box(Ink.Void,0,-108,-208,58,18,62,4,1);
+            p.Box(Ink.Gasket,0,-106,-270,58,74,14,10,3);
+            p.Box(Ink.Navy,0,-106,-262,56,68,8,8,2);
+            p.Box(Ink.Steel,0,-142,-234,20,26,22,4,1);
+            p.Rod(Ink.Steel,V(0,-152,-234),V(0,-166,-234),6,8);
+            p.Rod(Ink.Gasket,V(0,-164,-234),V(0,-172,-234),10,10,8);
+            // 可调抬高式腮托
+            p.Box(Ink.Navy,0,-69,-197,46,24,72,7,2);
+            p.Box(Ink.Gasket,0,-58,-197,48,10,70,4,2);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Box(Ink.Cream,s*24,-69,-197,4,14,62,1.5f,1);
+                p.Box(Ink.Orange,s*26.3f,-69,-184,1.2f,6,14);
+                p.Fastener(s*25,-71,-214,4.2f);
+            }
+
+            // 2. 厚重机匣、右侧拉栓槽与左侧番号（z ∈ [-145, +155]）
+            p.Box(Ink.Basalt,0,-90,-2,68,70,308,11,5);
+            p.Box(Ink.Navy,0,-77,1,72,46,294,9,4);
+            p.Box(Ink.Blue,0,-66,1,74,26,286,7,3);
+            p.Box(Ink.Cream,0,-61,-42,76,12,186,3,2);
+            p.Box(Ink.Cream,0,-61,108,76,12,86,3,2);
+            p.Box(Ink.Void,0,-85,-149,60,48,10,8,2);
+            p.Box(Ink.Navy,0,-85,-154,54,42,8,7,2);
+            p.Number(9,V(0,-84,-158.6f),12,Ink.Cream,false);
+            p.Box(Ink.Orange,0,-96,-158.7f,16,2,1);
+            // 弹匣井
+            p.Box(Ink.Navy,0,-118,102,72,50,108,6,3);
+            p.Box(Ink.Gasket,0,-140,102,76,16,112,3,2);
+            p.Box(Ink.Orange,0,-137,102,77,5,104,1);
+            // 右侧（+X）清晰拉栓滑动导槽与抛壳窗
+            p.Box(Ink.Void,33.5f,-85,12,8,22,128,3,1);
+            p.Box(Ink.Void,34.5f,-85,-32,8,16,42,2,1);
+            p.Box(Ink.Steel,35,-96,12,4,5,128,1);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                if (s < 0)
+                {
+                    p.Box(Ink.Void,-34,-86,0,8,18,154,3,1);
+                    p.Number(9,V(-38.6f,-61,-96),11,Ink.Gasket,true);
+                }
+                p.Side(Ink.Blue,s*34,6,-132,-112,-72,-112,-58,-96,-74,-76,-132,-76);
+                p.Side(Ink.Navy,s*35,4,48,-126,134,-126,146,-102,66,-102);
+                p.Stripe(Ink.Orange,s*38,-62,-56,1.6f,10,6,6);
+                p.Stripe(Ink.Orange,s*38,-62,-68,1.6f,10,6,6);
+                p.Fastener(s*37,-98,-118,4.8f);
+                p.Fastener(s*37,-89,128,4.8f);
+            }
+
+            // 3. 贯通式长皮卡汀尼导轨（z ∈ [-130, +468]）
+            p.Box(Ink.Basalt,0,-52,169,36,8,598,2);
+            for (int i = 0; i < 32; ++i)
+                p.Box(Ink.Steel,0,-47,-121+i*18.8f,38,6,10,1.2f,1);
+
+            // 4. 通风八角重型护木（z ∈ [155, 480]）
+            p.Box(Ink.Basalt,0,-88,318,62,64,324,11,4);
+            p.Box(Ink.Navy,0,-89,318,68,58,316,12,4);
+            p.Box(Ink.Blue,0,-65,318,52,22,312,6,3);
+            p.Box(Ink.Gasket,0,-116,318,54,14,306,4,2);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Box(Ink.Cream,s*33,-71,318,7,14,296,2.5f,1);
+                p.Box(Ink.Cream,s*33,-104,318,7,12,286,2.5f,1);
+                for (int i = 0; i < 6; ++i)
+                {
+                    float z = 196+i*48;
+                    p.Stripe(Ink.Void,s*34.5f,-88,z,4,18,22,12);
+                    p.Stripe(Ink.Steel,s*35.5f,-88,z+14,2,18,5,10);
+                }
+                p.Fastener(s*35,-71,180,3.8f);
+                p.Fastener(s*35,-71,458,3.8f);
+            }
+            p.Box(Ink.Orange,0,-89,472,72,62,18,12,2);
+            p.Box(Ink.Navy,0,-89,486,64,58,14,11,2);
+
+            // 向前折叠双腿两脚架（避开左手托握区 z = 326）
+            p.Box(Ink.Basalt,0,-126,445,46,16,34,3,2);
+            p.Box(Ink.Steel,0,-131,445,56,10,24,2,1);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Rod(Ink.Steel,V(s*24,-128,445),V(s*32,-122,526),5.5f,8);
+                p.Rod(Ink.Gasket,V(s*29,-124,492),V(s*32,-122,582),8.2f,10);
+                p.Rod(Ink.Nickel,V(s*29,-124,490),V(s*29.5f,-123.5f,499),9.2f,10);
+                p.Rod(Ink.Nickel,V(s*32,-122,580),V(s*32,-122,587),9.4f,10);
+                p.Rod(Ink.Void,V(s*32,-122,586),V(s*32,-122,602),9.8f,10,8.5f);
+                p.Rod(Ink.Steel,V(s*19,-134,448),V(s*24,-130,486),2.6f,6);
+            }
+
+            // 5. 外露凹槽重枪管（z ∈ [480, 822]）
+            p.Barrel(Ink.Basalt,-87,138,822,16,14);
+            for (int i = 0; i < 6; ++i)
+            {
+                float a = i*Mathf.PI/3f;
+                Vector3 off = V(Mathf.Cos(a)*15.6f,-87+Mathf.Sin(a)*15.6f,0);
+                p.Rod(Ink.Steel,off+V(0,0,502),off+V(0,0,792),2.9f,6);
+            }
+            p.Barrel(Ink.Nickel,-87,642,654,19.2f,14);
+            p.Barrel(Ink.Orange,-87,654,660,18.6f,14);
+            p.Barrel(Ink.Steel,-87,794,818,19.5f,14);
+
+            // 6. 大型三室斜掠制退器（z ∈ [814, 888]）
+            p.Box(Ink.Navy,0,-87,851,48,32,74,6,3);
+            for (int i = 0; i < 3; ++i)
+            {
+                float z = 829+i*20;
+                p.Box(Ink.Void,0,-87,z,50,15,11,1);
+                p.Box(Ink.Void,0,-72,z,20,6,10,1);
+                p.Box(Ink.Steel,0,-87,z+10,49,30,4,2);
+            }
+            p.Box(Ink.Orange,0,-69.5f,851,14,3.5f,56,1);
+            p.Barrel(Ink.Gasket,-87,882,892,16.5f,12);
+        }
+
+        // 高倍率战术狙击镜（光学中心 (0,0,z)，内腔通透半径 >= 32mm，含护目橡胶圈与扩口物镜遮光筒）
+        static void SniperScope(Part p)
+        {
+            Vector3[] rim = Part.Circle(V(0,0,-66),Vector3.forward,32,36);
+            void Ring(Ink ink, float r, float z)
+            {
+                var next = Part.Circle(V(0,0,z),Vector3.forward,r,36);
+                p.Band(ink,rim,next);
+                rim = next;
+            }
+            // 尾部护目橡胶圈（折叠褶皱）
+            Ring(Ink.Void,33.5f,-65);
+            Ring(Ink.Gasket,38,-65);
+            Ring(Ink.Gasket,40,-59);
+            Ring(Ink.Void,37,-55);
+            Ring(Ink.Gasket,41,-51);
+            Ring(Ink.Gasket,39,-44);
+            // 目镜与快速变倍拨杆
+            Ring(Ink.Basalt,44,-43);
+            Ring(Ink.Navy,45,-36);
+            Ring(Ink.Basalt,47,-34);
+            Ring(Ink.Steel,47,-18);
+            Ring(Ink.Orange,42,-15);
+            // 34mm 修长镜筒
+            Ring(Ink.Basalt,38,-12);
+            Ring(Ink.Navy,38,84);
+            // 56mm 大口径扩口物镜钟罩 + 遮光筒
+            Ring(Ink.Basalt,44,102);
+            Ring(Ink.Navy,50,118);
+            Ring(Ink.Steel,52,126);
+            Ring(Ink.Orange,52.6f,131);
+            Ring(Ink.Basalt,52,184);
+            Ring(Ink.Gasket,48,186);
+            Ring(Ink.Void,45,180);
+            Ring(Ink.Lens,44,122);
+            Ring(Ink.Glint,43,124);
+            Ring(Ink.Void,34,12);
+            Ring(Ink.Gasket,32,-66);
+
+            // 快速变倍拨杆（抛物拨片）
+            p.Rod(Ink.Steel,V(31,32,-26),V(52,50,-26),4.2f,8);
+            p.Rod(Ink.Orange,V(50,48,-26),V(56,54,-26),5.2f,8,4.2f);
+            // 目镜刻度线
+            for (int i = 0; i < 24; ++i)
+            {
+                float a = i*Mathf.PI/12;
+                bool cardinal = i%6 == 0;
+                Vector3 up = V(Mathf.Sin(a),Mathf.Cos(a),0);
+                Vector3 right = V(up.y,-up.x,0) * (cardinal ? 1.4f : .65f);
+                Vector3 pos = V(0,0,-44.2f) + up*43f;
+                Vector3 low = pos - up*(cardinal ? 3.8f : 2f);
+                p.Face(i == 0 ? Ink.Orange : cardinal ? Ink.Cream : Ink.Steel,
+                       low-right,pos-right,pos+right,low+right);
+            }
+            // 双高刚性一体化镜环支架与水平仪
+            p.Box(Ink.Basalt,0,-49,33,56,14,136,4,2);
+            p.Box(Ink.Basalt,0,-49-Riser,33,50,13,128,3,2);
+            p.Box(Ink.Steel,0,-52.5f-Riser,33,53,9,116,2,1);
+            for (int i = 0; i < 2; ++i)
+            {
+                float z = -6+78*i;
+                p.Box(Ink.Navy,0,-43,z,64,15,28,3,2);
+                p.Box(Ink.Steel,0,-49,z,70,13,32,2,1);
+                p.Fastener(-35,-49,z,5);
+                p.Box(Ink.Navy,0,-49-Riser*.5f,z,42,Riser,22,3,1);
+                p.Box(Ink.Cream,0,-49-Riser*.5f,z,46,Riser-13,24,4,1);
+                p.Fastener(-23,-49-Riser*.5f,z,4);
+                p.Box(i == 0 ? Ink.Orange : Ink.Cyan,0,-48-Riser*.5f,z-12.5f,12,2.2f,1);
+            }
+            p.Box(Ink.Gasket,-28,-43,-6,12,6,18,1);
+            p.Box(Ink.Mint,-29,-40,-6,8,2.2f,10);
+
+            // 三向弹道调节塔（高仰角 / 左视差 / 右风偏）
+            p.Rod(Ink.Basalt,V(0,36,30),V(0,48,30),17,14);
+            p.Rod(Ink.Nickel,V(0,47,30),V(0,52,30),18.5f,14);
+            p.Rod(Ink.Basalt,V(0,51,30),V(0,69,30),20,16);
+            p.Rod(Ink.Steel,V(0,68,30),V(0,73,30),18,16,15);
+            p.Box(Ink.Orange,0,60,9.5f,3.2f,10,2);
+
+            p.Rod(Ink.Basalt,V(-36,0,30),V(-49,0,30),16,14);
+            p.Rod(Ink.Nickel,V(-48,0,30),V(-53,0,30),17.5f,14);
+            p.Rod(Ink.Basalt,V(-52,0,30),V(-66,0,30),18.5f,14);
+            p.Rod(Ink.Orange,V(-65,0,30),V(-68,0,30),16,14,13);
+            p.Box(Ink.Cream,-59,0,11.3f,8,2.2f,2);
+
+            p.Rod(Ink.Basalt,V(36,0,30),V(49,0,30),16,14);
+            p.Rod(Ink.Nickel,V(48,0,30),V(53,0,30),17.5f,14);
+            p.Rod(Ink.Basalt,V(52,0,30),V(66,0,30),18.5f,14);
+            p.Rod(Ink.Steel,V(65,0,30),V(69,0,30),16,14,13);
+        }
+
+        // SR-9 直插 5 发重狙弹匣
+        Transform SniperMagazine(Transform parent)
+        {
+            var p = new Part(920);
+            p.Box(Ink.Navy,0,-48,0,50,104,90,5,2);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Box(Ink.Cream,s*25.2f,-50,0,3,68,72,1);
+                p.Box(Ink.Steel,s*26.6f,-50,-16,2,58,8,1);
+                p.Box(Ink.Steel,s*26.6f,-50,16,2,58,8,1);
+                p.Box(Ink.Void,s*26.4f,-50,0,2,40,8,1);
+            }
+            p.Box(Ink.Orange,0,-96,2,56,14,96,3,1);
+            p.Box(Ink.Gasket,0,-107,3,58,12,102,4,2);
+            p.Box(Ink.Steel,0,1,0,44,14,84,3,1);
+            p.Rod(Ink.Gold,V(0,8,-38),V(0,8,20),8.5f,10);
+            p.Rod(Ink.Rust,V(0,8,20),V(0,8,44),7.5f,10,1.2f);
+            return Bake(p,parent,"SR / 5-round box");
+        }
+
+        // 局部原点严格位于枪膛中心轴线 (0, -85-Riser, 0)，确保拉栓上抬 62° 绕真轴旋转不甩飞。
+        Transform SniperBolt(Transform parent)
+        {
+            var p = new Part(560);
+            p.Barrel(Ink.Nickel,0,-58,52,13.5f,14);
+            for (int i = 0; i < 4; ++i)
+            {
+                float a = i*Mathf.PI*.5f;
+                Vector3 off = V(Mathf.Cos(a)*13.2f,Mathf.Sin(a)*13.2f,0);
+                p.Rod(Ink.Steel,off+V(0,0,-40),off+V(0,0,44),2.4f,6);
+            }
+            p.Barrel(Ink.Basalt,0,-72,-54,15.5f,12);
+            p.Barrel(Ink.Red,0,-76,-71,6,8);
+            // 向右后掠的折弯拉栓臂与泪滴形滚花战术握把
+            p.Rod(Ink.Steel,V(12,0,-20),V(48,-6,-30),5.2f,8);
+            p.Rod(Ink.Steel,V(45,-6,-29),V(68,-14,-42),5.8f,8);
+            p.Rod(Ink.Basalt,V(64,-12,-40),V(82,-20,-48),12.5f,12,11);
+            p.Rod(Ink.Orange,V(70,-15,-43),V(75,-17,-45),13.1f,12);
+            p.Rod(Ink.Nickel,V(80,-19,-47),V(86,-22,-50),10.5f,12,6);
+            Transform t = Bake(p,parent,"SR / bolt handle",alloy);
+            t.localPosition = M(0,-85-Riser,0);
+            return t;
+        }
+
+        Rig BuildButterfly(Rig gun)
+        {
+            gun.isMelee = true;
+            gun.hip = M(114,-138,312);
+            gun.angles = V(-8f,-24f,12f);
+            gun.eye = 312;
+            gun.rate = 34;
+            gun.kick = .55f;
+            gun.flame = 0f;
+            gun.wrist = M(24,-154,-82);
+
+            // 双面切削倒角刀刃（中脊 4.8mm -> 刃口 0.6mm）+ Tanto 反刃 + 减重镂空槽 + 转轴销钉
+            var blade = new Part(2200);
+            // 刀根 Tang
+            blade.Box(Ink.Steel,0,2,14,4.8f,29,22,1.2f,.6f);
+            // 双面切削主刃体（左/右斜刃面）
+            for (int s = -1; s <= 1; s += 2)
+            {
+                float xBack = s * 2.2f, xMid = s * 2.4f, xEdge = s * .35f;
+                Vector3 b0 = V(xBack,14.5f,22), b1 = V(xBack,14.5f,152), b2 = V(xMid,14f,182);
+                Vector3 m0 = V(xMid,6f,22), m1 = V(xMid,8f,146), m2 = V(xMid,14f,182);
+                Vector3 e0 = V(xEdge,-7f,22), e1 = V(xEdge,-3f,144), e2 = V(xEdge,14f,182);
+                if (s > 0)
+                {
+                    blade.Face(Ink.Steel,b0,b1,m1,m0);
+                    blade.Face(Ink.Steel,b1,b2,m1);
+                    blade.Face(Ink.Nickel,m0,m1,e1,e0);
+                    blade.Face(Ink.White,m1,m2,e1);
+                }
+                else
+                {
+                    blade.Face(Ink.Steel,m0,m1,b1,b0);
+                    blade.Face(Ink.Steel,m1,b2,b1);
+                    blade.Face(Ink.Nickel,e0,e1,m1,m0);
+                    blade.Face(Ink.White,e1,m2,m1);
+                }
+                blade.Box(Ink.Cyan,s*2.48f,10.5f,88,.4f,2.2f,98);
+            }
+            // 刀背闭合条与下刃口高光带
+            blade.Box(Ink.Steel,0,14.6f,87,4.4f,1.6f,130);
+            for (int i = 0; i < 3; i++)
+                blade.Box(Ink.Void,0,7f,54+i*30,5.2f,6.2f,15,1);
+            // 防夹手挡销（Zen pins）与双转轴销钉（Pivot pins）
+            void PivotPin(float y, Ink ringColor)
+            {
+                blade.Rod(Ink.Steel,V(-7.6f,y,14),V(7.6f,y,14),3.6f,10);
+                blade.Rod(ringColor,V(-8.2f,y,14),V(-7.2f,y,14),4.2f,10);
+                blade.Rod(ringColor,V(7.2f,y,14),V(8.2f,y,14),4.2f,10);
+                blade.Rod(Ink.Nickel,V(-8.8f,y,14),V(-8.0f,y,14),2.4f,6);
+                blade.Rod(Ink.Nickel,V(8.0f,y,14),V(8.8f,y,14),2.4f,6);
+                blade.Rod(Ink.Void,V(-9.1f,y,14),V(-8.7f,y,14),1.2f,6);
+                blade.Rod(Ink.Void,V(8.7f,y,14),V(9.1f,y,14),1.2f,6);
+            }
+            PivotPin(12.5f, Ink.Cyan);
+            PivotPin(-8.5f, Ink.Orange);
+            blade.Rod(Ink.Steel,V(-6.8f,2f,22),V(6.8f,2f,22),1.9f,8);
+            Bake(blade,gun.root,"BF-1 / blade",alloy);
+
+            var grip = new Part(1800);
+            AddGlove(grip,false);
+            gun.gripHand = Bake(grip,gun.root,"BF-1 / grip hand",fabric);
+
+            // U 型双夹片镂空双柄（内净宽 6.2mm > 刀刃厚 4.8mm，闭合零穿模）
+            Transform MakeHandle(string label, float offsetY, Ink shell, Ink accent, bool hasLatch)
+            {
+                Transform pivot = Node(gun.root,label);
+                pivot.localPosition = M(0,offsetY,14);
+                var hp = new Part(960);
+                float outerDir = offsetY > 0 ? 1f : -1f;
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float x = s * 5.4f;
+                    hp.Box(Ink.Navy,x,0,-60,4.6f,13.5f,132,1.6f,1.2f);
+                    hp.Box(shell,x+s*.9f,0,-62,3.1f,9.4f,112,1f,.6f);
+                    hp.Box(accent,x+s*1.8f,0,-108,1.8f,10.2f,18,.8f,.5f);
+                    // 4 组阶梯镂空配重窗
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float z = -22-i*21;
+                        hp.Box(Ink.Void,x+s*1.6f,0,z,2.4f,5.6f,12,.8f);
+                        hp.Box(Ink.Steel,x+s*1.2f,0,z-10.5f,3.2f,11.6f,3.8f,.6f);
+                    }
+                    hp.Box(Ink.Nickel,x,0,-124,4.8f,14,8,1f,.6f);
+                }
+                // 外脊封闭梁（刀刃从内侧 U 槽合拢）
+                hp.Box(Ink.Basalt,0,outerDir*6.0f,-60,15.2f,3.2f,128,1f,.8f);
+                hp.Box(accent,0,outerDir*7.7f,-98,8.4f,1.4f,34,.5f);
+                // 尾端 T 型锁扣 / 卡槽
+                if (hasLatch)
+                {
+                    hp.Rod(Ink.Steel,V(-7.6f,0,-124),V(7.6f,0,-124),2.4f,8);
+                    hp.Box(Ink.Steel,0,-outerDir*4.5f,-131,5.8f,15,10,1f,.5f);
+                    hp.Rod(Ink.Orange,V(0,-outerDir*12f,-133),V(0,-outerDir*12f,-141),3.8f,10,3.2f);
+                }
+                else
+                {
+                    hp.Box(Ink.Steel,0,-outerDir*2.5f,-125,8.2f,5.2f,7,1f);
+                }
+                Bake(hp,pivot,label+" mesh");
+                return pivot;
+            }
+            gun.safeHandle = MakeHandle("SafeHandle", 12.5f, Ink.Cream, Ink.Cyan, false);
+            gun.biteHandle = MakeHandle("BiteHandle", -8.5f, Ink.Blue, Ink.Orange, true);
+            gun.bolt = Node(gun.root,"MeleeDummyBolt");
+            gun.magazine = Node(gun.root,"MeleeDummyMag");
+            gun.muzzle = Node(gun.root,"Tip");
+            gun.muzzle.localPosition = M(0,14,182);
+            gun.flash = Node(gun.muzzle,"NoFlash");
+            gun.flash.gameObject.SetActive(false);
+            gun.dot = Node(gun.root,"NoDot");
+            gun.dot.gameObject.SetActive(false);
             return gun;
         }
 
@@ -798,12 +1323,13 @@ namespace Skybreak
             p.Box(Ink.Navy,0,-93,169,56,42,106,10,4);
             for (int i = 0; i < 5; i++)
             {
-                p.Box(Ink.Gasket,0,-33,112+i*19,25,5,12,1);
+                p.Box(Ink.Steel,0,-33,112+i*19,25,5,12,1);
                 p.Box(Ink.Gasket,0,-97,131+i*19,61,31,8,7,1);
             }
             for (int s = -1; s <= 1; s += 2)
             {
                 p.Box(Ink.Basalt,s*29,-51,151,2,11,98,1);
+                p.Box(Ink.Cream,s*29.5f,-74,162,2.4f,8,86,1);
                 for (int k = 0; k < 5; k++)
                     p.Stripe(Ink.Jade,s*30,-51,112+19*k,2,13,6,6);
             }
@@ -811,7 +1337,7 @@ namespace Skybreak
             p.Barrel(Ink.Navy,-66,229,245,27);
             p.Barrel(Ink.Orange,-66,240,248,27.7f);
             p.Barrel(Ink.Tide,-66,247,311,24,10);
-            for (int i = 0; i < 3; i++) p.Barrel(Ink.Jade,-66,249+18*i,261+18*i,27,10);
+            for (int i = 0; i < 3; i++) p.Barrel(i == 1 ? Ink.Nickel : Ink.Jade,-66,249+18*i,261+18*i,27,10);
             p.Barrel(Ink.Mint,-66,300,304,25,10);
             p.Barrel(Ink.Basalt,-66,309,317,25,10);
         }
@@ -868,7 +1394,7 @@ namespace Skybreak
                 p.Rod(Ink.Walnut,V(-61,-85,-10.5f),V(-63,-85,-11.5f),6,8);
             }
             if (!compact) LowerAction(p);
-            return Bake(p,parent,compact ? "VX / paddle" : "MR / charging stud");
+            return Bake(p,parent,compact ? "VX / paddle" : "MR / charging stud",alloy);
         }
 
         Transform ArcMagazine(Transform parent)
@@ -953,7 +1479,7 @@ namespace Skybreak
             p.Number(12,V(-35.6f,-66,-106),12,Ink.Walnut,true);
             p.Box(Ink.Basalt,0,-55,8,36,8,281,2);
             for (int i = 0; i < 4; i++)
-                p.Box(Ink.Walnut,0,-51,-123+16*i,39,6,10,2,1);
+                p.Box(Ink.Steel,0,-51,-123+16*i,39,6,10,2,1);
             p.Barrel(Ink.Gasket,-87,135,536,17,14);
             p.Box(Ink.Walnut,0,-89,293,57,62,307,11,3);
             p.Box(Ink.Brass,0,-86,292,61,54,296,8,3);
@@ -966,7 +1492,7 @@ namespace Skybreak
                 for (int s = -1; s <= 1; s += 2)
                 {
                     p.Fastener(s*34.5f,-101,z-31,3.8f);
-                    p.Box(Ink.Brass,s*34.6f,-101,z+8,2,5,52,1);
+                    p.Box(Ink.Cream,s*34.6f,-101,z+8,2,5,52,1);
                     for (int j = -1; j <= 1; ++j)
                     {
                         p.Stripe(Ink.Walnut,s*34.5f,-81,z+23*j,2,16,14,8);
@@ -974,14 +1500,14 @@ namespace Skybreak
                     }
                 }
                 for (int j = -1; j <= 1; ++j)
-                    p.Box(Ink.Walnut,0,-53,z+25*j,15,3,17,1);
+                    p.Box(Ink.Steel,0,-53,z+25*j,15,3,17,1);
             }
             p.Box(Ink.Olive,0,-88,449,68,73,20,14,2);
-            p.Box(Ink.Sand,0,-86,458,62,64,7,11,1);
+            p.Box(Ink.Orange,0,-86,458,62,64,7,11,1);
             p.Barrel(Ink.Brass,-87,461,475,24,12);
             p.Barrel(Ink.Steel,-87,473,518,18,14);
             p.Rod(Ink.Basalt,V(0,-87,508),V(0,-87,529),20,16,28);
-            p.Barrel(Ink.Walnut,-87,527,549,30,16);
+            p.Barrel(Ink.Nickel,-87,527,549,30,16);
             p.Barrel(Ink.Sand,-87,532,543,31,16);
             p.Barrel(Ink.Basalt,-87,547,719,27,16);
             for (int i = 0; i < 3; i++)
@@ -1094,7 +1620,7 @@ namespace Skybreak
             carrier.Box(Ink.Navy, -46, -74, 4, 10, 17, 29, 3, 2);
             for (int i = 0; i < 4; i++)
                 carrier.Box(i == 0 ? Ink.Orange : Ink.Blue, -51, -74, i * 5 - 4, 2, 12, 2);
-            return Bake(carrier, parent, "Reciprocating latch");
+            return Bake(carrier, parent, "Reciprocating latch", alloy);
         }
 
         static void TriggerGroup(Part p)
@@ -1263,18 +1789,25 @@ namespace Skybreak
 
         Transform Reticle(Transform root, int weapon)
         {
-            var p = new Part(100);
-            float radius = weapon == 3 ? .82f : weapon == 2 ? 1.02f : .91f;
+            var p = new Part(120);
+            float radius = weapon == 4 ? .62f : weapon == 3 ? .82f : weapon == 2 ? 1.02f : .91f;
             p.Cap(Ink.Red, Part.Circle(Vector3.zero, Vector3.forward, radius, 18), true);
-            if (weapon == 3)
+            if (weapon == 3 || weapon == 4)
             {
                 void Tick(float x, float y, float w, float h)
                 {
                     Vector3 a = V(x,y,0), u = V(w*.5f,0,0), v = V(0,h*.5f,0);
                     p.Face(Ink.Red,a-u-v,a-u+v,a+u+v,a+u-v);
                 }
-                Tick(-6.1f,0,5,.68f);
-                Tick( 6.1f,0,5,.68f);
+                float span = weapon == 4 ? 11f : 5f;
+                float offset = weapon == 4 ? 8.2f : 6.1f;
+                Tick(-offset,0,span,weapon == 4 ? .48f : .68f);
+                Tick( offset,0,span,weapon == 4 ? .48f : .68f);
+                if (weapon == 4)
+                {
+                    Tick(0,8.2f,.48f,11f);
+                    Tick(0,-8.2f,.48f,11f);
+                }
                 for (int i = 0; i < 3; i++) Tick(0,-4.1f-3*i,1.4f+i*1.2f,.64f);
             }
             if (weapon == 1)
@@ -1302,7 +1835,7 @@ namespace Skybreak
             p.Box(Ink.Gasket,0,-74,240, 54,29,206,7,3);
             p.Box(Ink.Navy,0,-101,238, 54,20,181,6,2);
             for (int i = 0; i < 12; ++i)
-                p.Box(Ink.Blue,0,-40,163+15*i, 34,7,10,2,1);
+                p.Box(Ink.Steel,0,-40,163+15*i, 34,7,10,2,1);
             for (int s = -1; s <= 1; s += 2)
             {
                 p.Box(Ink.Cream,s*26,-54,238, 9,16,192,3,2);
@@ -1316,7 +1849,7 @@ namespace Skybreak
             p.Box(Ink.Orange,0,-75,340, 66,68,20,11,3);
             p.Box(Ink.Navy,0,-75,356, 57,66,16,11,2);
             p.Box(Ink.Blue,0,-55,381, 25,14,43,4,1);
-            p.Barrel(Ink.Steel,-76,358,414,19);
+            p.Barrel(Ink.Nickel,-76,358,414,19);
             p.Barrel(Ink.Orange,-76,398,405,20);
             p.Barrel(Ink.Blue,-76,415,468,14);
             for (int i = 0; i < 5; ++i) p.Barrel(Ink.Gasket,-76,419+8*i,423+8*i,16);
@@ -1341,7 +1874,7 @@ namespace Skybreak
             p.Barrel(Ink.Navy,-120,399,405,16);
             p.Box(Ink.Gasket,0,-50,264, 33,14,193,5,2);
             for (int i = 0; i < 11; i++)
-                p.Box(Ink.Steel,0,-43,180+16*i,29,4,5,1);
+                p.Box(Ink.Nickel,0,-43,180+16*i,29,4,5,1);
             p.Box(Ink.Orange,0,-93,362, 63,90,24,13,3);
             p.Box(Ink.Gasket,0,-93,376, 58,87,10,10,2);
             p.Fastener(-31,-85,362,6);
@@ -1371,7 +1904,11 @@ namespace Skybreak
             pump.Box(Ink.Blue,0,-99,336, 74,74,18,13,2);
             for (int i = 0; i < 7; i++) pump.Box(Ink.Navy,0,-103,224+15*i, 73,64,8,11,2);
             for (int s = -1; s <= 1; s += 2)
+            {
+                pump.Box(Ink.Cream,s*35,-96,269, 4,14,104,1.5f,1);
+                pump.Rod(Ink.Steel,V(s*27,-84,185),V(s*27,-84,218),3.4f,8);
                 pump.Box(Ink.Cyan,s*32,-76,269, 3,2.2f,95);
+            }
             gun.foreEnd = Bake(pump,gun.root,"Action slide");
         }
 
@@ -1392,7 +1929,7 @@ namespace Skybreak
                     p.Rod(Ink.Orange,Ax(44),Ax(53),59,16);
                     p.Rod(Ink.Gasket,Ax(53),Ax(56),52,16);
                     p.Rod(Ink.Blue,Ax(56),Ax(58),43,12);
-                    p.Rod(Ink.Navy,Ax(58),Ax(60),29,12);
+                    p.Rod(Ink.Cream,Ax(58),Ax(60),29,12);
                     p.Rod(Ink.Steel,Ax(60),Ax(63),17,8);
                     p.Rod(Ink.Gasket,Ax(63),Ax(66),10,6);
                     for (int i = 0; i < 12; ++i)
@@ -1410,7 +1947,7 @@ namespace Skybreak
                 {
                     for (int i = 0; i < 3; ++i)
                         p.Stripe(Ink.Blue,s*24,-86,-14+i*20,5,93,9,-8);
-                    p.Stripe(Ink.Gasket,s*26,-77,6,2,57,5,-5);
+                    p.Stripe(Ink.Cream,s*26,-77,6,2,57,5,-5);
                     p.Stripe(Ink.Steel,s*25,-117,10,6,5,36,0);
                     p.Stripe(Ink.Orange,s*25,-36,6,5,3,41,0);
                     for (int i = 0; i < 3; ++i)

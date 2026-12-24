@@ -821,9 +821,10 @@ namespace Skybreak
         {
             int[] jitterRates = { 15, 240, 30, 144, 15, 144, 240, 30, 240, 15, 30, 240, 144, 15 };
 
-            // 4A: Direct Simulate() across all 4 weapons under extreme 15/30/144/240 Hz jitter
+            // 4A: Direct Simulate() across all ranged weapons under extreme 15/30/144/240 Hz jitter
             for (int w = 0; w < Weapons; w++)
             {
+                if (IsMelee(w)) continue;
                 var h = StressHost(bots: 0, goal: 100, seed: 400 + w);
                 var p = h.me;
                 p.Place(Vector3.zero);
@@ -846,8 +847,8 @@ namespace Skybreak
                     Time.unscaledTime = 1f + simTime;
                     Time.deltaTime = dt;
 
-                    // MR-12 (w == 3) is semi-auto: release while cooling down or reloading, press on completion frame.
-                    bool press = (w != 3) || (p.cool - dt <= 0.00001f && p.reload - dt <= 0.00001f);
+                    // Semi-auto weapons (MR-12, SR-9): release while cooling down or reloading, press on completion frame.
+                    bool press = !IsSemiAuto(w) || (p.cool - dt <= 0.00001f && p.reload - dt <= 0.00001f);
 
                     h.Simulate(p, new Intent { gun = w, attack = press }, dt);
                     if (h.shotsSeen != prevShots)
@@ -892,7 +893,7 @@ namespace Skybreak
                     if (step > 0) manualTime += dt;
                     Time.unscaledTime = 1f + manualTime;
                     Time.deltaTime = dt;
-                    bool manualPress = (w != 3) || (pm.reload - dt <= 0.00001f && pm.cool - dt <= 0.00001f);
+                    bool manualPress = !IsSemiAuto(w) || (pm.reload - dt <= 0.00001f && pm.cool - dt <= 0.00001f);
                     hm.Simulate(pm, new Intent { gun = w, attack = manualPress, reload = step == 0 }, dt);
                     if (hm.shotsSeen > before)
                     {
@@ -995,6 +996,7 @@ namespace Skybreak
         {
             for (int w = 0; w < Weapons; w++)
             {
+                if (IsMelee(w)) continue;
                 int nextW = (w + 1) % Weapons;
 
                 // 5.1 Swap immediately when auto-reload starts after firing last round
@@ -1072,8 +1074,11 @@ namespace Skybreak
                     h.Simulate(p, new Intent { gun = w }, 1f / 60f);
                     StressCheck(p.stock[w] == Mag[w] && p.cool > 1.25f, $"S5.3 {Models[w]} resupply missing");
                     h.Simulate(p, new Intent { gun = nextW, attack = true }, 1f / 60f);
-                    StressCheck(p.gun == nextW && p.cool > 1.20f && p.clip[nextW] == Mag[nextW],
-                        $"S5.3 {Models[w]} swap bypassed 1.3s resupply cooldown (cool={p.cool})");
+                    StressCheck(p.gun == nextW && p.cool >= 0.25f && p.clip[nextW] == Mag[nextW],
+                        $"S5.3 {Models[w]} swap to other weapon failed (cool={p.cool})");
+                    h.Simulate(p, new Intent { gun = w, attack = true }, 1f / 60f);
+                    StressCheck(p.gun == w && p.cool > 1.20f && p.clip[w] == 0,
+                        $"S5.3 {Models[w]} swap-back bypassed 1.3s resupply cooldown (cool={p.cool})");
                     h.Home();
                 }
 
@@ -1165,7 +1170,7 @@ namespace Skybreak
                     {
                         Time.unscaledTime += 1f / 60f;
                         Time.deltaTime = 1f / 60f;
-                        bool fireNow = (w != 3) || (t >= 17);
+                        bool fireNow = !IsSemiAuto(w) || (t >= 17);
                         StepClientWithIntent(c, new Intent { gun = w, attack = fireNow }, 1f / 60f);
                         DeliverHost(c, h, 1);
                         h.Update();
@@ -1375,7 +1380,7 @@ namespace Skybreak
                 ("Axis > 1.01", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(1.5f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Yaw > 10000", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(10001f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Pitch > 90", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(91f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Gun >= Weapons", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)4); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Gun >= Weapons", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)Weapons); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
                 ("Truncated Input", new byte[] { (byte)Msg.Input, 1, 0 }),
                 ("Forged Snapshot", new byte[] { (byte)Msg.Snapshot, 1, 2, 3 }),
                 ("Duplicate Hello", BuildRawPacket(w => { w.Write((byte)Msg.Hello); w.Write("ROGUE"); }))
@@ -1421,7 +1426,8 @@ namespace Skybreak
                 w.Write(999999);
                 w.Write(cChaos.me.id);
                 w.Write(24);
-                w.Write(false);
+                w.Write((byte)0);
+                w.Write((byte)HitZone.Chest);
                 w.Write(false);
             });
             cChaos.wire.incoming.Enqueue((0, staleShotToClient));
