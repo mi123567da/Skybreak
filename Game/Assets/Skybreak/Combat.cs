@@ -26,6 +26,10 @@ namespace Skybreak
         const float MeleeSlashRange = 2.45f, MeleeThrustRange = 2.65f;
         const float MeleeSlashDelay = .42f, MeleeThrustDelay = .68f;
         const int MeleeSlashDamage = 50, MeleeThrustDamage = 75, MeleeBackstabDamage = 120;
+        const float GrenadeFuse = 2.0f, GrenadeRadius = 6.5f;
+        const int GrenadeMaxDamage = 105, GrenadeMinDamage = 22;
+        struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; }
+        readonly List<Grenade> grenades = new List<Grenade>(8);
 
         internal static string HitZoneName(HitZone zone)
         {
@@ -56,8 +60,12 @@ namespace Skybreak
                     switch (zone) { case HitZone.Head: return 108; case HitZone.Chest: return 56; case HitZone.Abdomen: return 53; case HitZone.Thigh: return 48; default: return 42; }
                 case WeaponSniper: // SR-9 拉栓大狙：头/胸/腹一枪致死，大腿 82，四肢 68
                     switch (zone) { case HitZone.Head: return 180; case HitZone.Chest: return 115; case HitZone.Abdomen: return 105; case HitZone.Thigh: return 82; default: return 68; }
+                case WeaponPistol: // P-19 战术半自动手枪
+                    switch (zone) { case HitZone.Head: return 62; case HitZone.Chest: return 32; case HitZone.Abdomen: return 28; case HitZone.Thigh: return 22; default: return 18; }
                 case WeaponKnife: // BF-1 蝴蝶刀
                     return zone == HitZone.Backstab ? MeleeBackstabDamage : MeleeSlashDamage;
+                case WeaponGrenade: // HE-1 破片手雷
+                    return GrenadeMaxDamage;
                 default:
                     return 24;
             }
@@ -153,15 +161,15 @@ namespace Skybreak
                 input.pitch = Mathf.MoveTowardsAngle(p.pitch, Mathf.DeltaAngle(0, aim.x), dt * skill.pitchSpeed);
                 if (now > brain.rest && now > brain.burst) { brain.burst = now + Rand(skill.burstMin, skill.burstMax); brain.rest = brain.burst + Rand(skill.restMin, skill.restMax); }
                 input.attack = now > brain.react && now < brain.burst && Vector3.Angle(delta, p.Aim) < skill.fireAngle;
-                if (p.gun == WeaponKnife && distance > 4.5f) input.gun = 0;
-                else if (p.gun == 1 && distance > 17) input.gun = 0;
-                else if (p.id % 3 == 0 && distance < 7) input.gun = 1;
-                else if ((p.gun == 3 || p.gun == WeaponSniper) && distance < 8) input.gun = 2;
-                else if (p.id % 4 == 1 && distance > 19) input.gun = 3;
-                if (p.gun == 3 || p.gun == WeaponSniper) { input.focus = p.cool <= .15f; input.attack &= !p.held && p.cool <= dt; }
+                // 一条命锁定主枪：机器人仅在自身 primaryGun 与 P-19 副手枪之间切换，严禁凭空换主枪
+                if (p.gun == WeaponKnife && distance > 4.5f) input.gun = p.primaryGun;
+                else if (p.gun == WeaponPistol && p.clip[p.primaryGun] > 0 && distance > 12f) input.gun = p.primaryGun;
+                else if (IsPrimary(p.gun) && p.clip[p.gun] == 0 && p.clip[WeaponPistol] > 0 && distance < 14f) input.gun = WeaponPistol;
+                else if (!IsPrimary(p.gun) && p.gun != WeaponPistol && p.gun != WeaponKnife) input.gun = p.primaryGun;
+                if (p.gun == 3 || p.gun == WeaponSniper || p.gun == WeaponPistol) { input.focus = p.gun != WeaponPistol && p.cool <= .15f; input.attack &= !p.held && p.cool <= dt; }
                 else if (p.gun == WeaponKnife) { input.attack = distance <= MeleeSlashRange && now > brain.react; input.focus = false; }
                 else if (p.gun != 1 && distance >= skill.adsDist) { input.focus = true; }
-                float desired = p.gun == 0 ? 10 : p.gun == WeaponSniper ? 22 : p.gun == 3 ? 16 : p.gun == 2 ? 7 : p.gun == WeaponKnife ? 1.8f : 5;
+                float desired = p.gun == 0 ? 10 : p.gun == WeaponSniper ? 22 : p.gun == 3 ? 16 : p.gun == 2 ? 7 : p.gun == WeaponPistol ? 8 : p.gun == WeaponKnife ? 1.8f : 5;
                 Vector3 flank = Vector3.Cross(Vector3.up, delta.normalized) * brain.sign;
                 float evade = now < brain.evadeUntil ? skill.evadeBoost : skill.strafeBase;
                 bool retreat = false;
@@ -192,7 +200,7 @@ namespace Skybreak
             }
             var local = Quaternion.Euler(0, -input.yaw, 0) * stride;
             input.axis = Vector2.ClampMagnitude(new Vector2(local.x, local.z), 1);
-            input.reload = !IsMelee(p.gun) && (p.clip[p.gun] == 0 || brain.target == null && p.clip[p.gun] < Mag[p.gun] / 2);
+            input.reload = !IsMelee(p.gun) && !IsGrenade(p.gun) && (p.clip[p.gun] == 0 || brain.target == null && p.clip[p.gun] < Mag[p.gun] / 2);
             return input;
         }
 
@@ -224,6 +232,18 @@ namespace Skybreak
                 }
                 return;
             }
+            if (IsGrenade(p.gun))
+            {
+                bool toss = (i.attack && !p.held) || (i.focus && !p.heldAlt);
+                p.held = i.attack; p.heldAlt = i.focus;
+                if (toss && p.cool <= .05f && predictedShot <= 0 && p.clip[WeaponGrenade] > 0 && p.gun == i.gun)
+                {
+                    predictedShot = Delay[WeaponGrenade];
+                    gun.ThrowRelease();
+                    sound.Cue("throw");
+                }
+                return;
+            }
             bool trigger = i.attack && (!IsSemiAuto(p.gun) || !p.held);
             p.held = i.attack; p.heldAlt = i.focus;
             if (trigger && p.reload <= 0 && p.cool <= .05f && p.clip[p.gun] > 0 && predictedShot <= 0 && p.gun == i.gun)
@@ -235,14 +255,14 @@ namespace Skybreak
         {
             if (IsMelee(p.gun))
             {
-                feel.PunchWeapon(p.gun, 0f);
+                feel.PunchWeapon(p.gun, 0f, p.crouchBlend);
                 gun.MeleeSwing(heavyMelee);
                 sound.Cue(heavyMelee ? "knife_heavy" : "knife_slash");
                 return;
             }
-            float factor = p.gun == 0 ? 1 : p.gun == 1 ? 2.15f : p.gun == 2 ? .85f : p.gun == WeaponSniper ? 2.4f : 1.55f;
-            aimBloom = Mathf.Min(1, aimBloom + .42f * factor);
-            feel.PunchWeapon(p.gun, ad);
+            float factor = p.gun == 0 ? 1 : p.gun == 1 ? 2.15f : p.gun == 2 ? .85f : p.gun == WeaponSniper ? 2.4f : p.gun == WeaponPistol ? 1.15f : 1.55f;
+            aimBloom = Mathf.Min(1, aimBloom + .42f * factor * (p.crouch ? .75f : 1f));
+            feel.PunchWeapon(p.gun, ad, p.crouchBlend);
             gun.Fire();
             sound.Shot(p.Eye, p.gun, true);
             if (p.gun == WeaponSniper) sound.Cue("bolt");
@@ -264,9 +284,13 @@ namespace Skybreak
             for (int n = 0; n < Weapons; n++)
                 if (p.weaponCool[n] > 0) p.weaponCool[n] = Mathf.Max(0, p.weaponCool[n] - dt);
 
-            bool melee = IsMelee(input.gun);
-            bool trigger = input.attack && (!IsSemiAuto(input.gun) || !p.held || p.tap);
-            bool altTrigger = melee && input.focus && (!p.heldAlt || p.tap);
+            // 服务端/主机强校验：一条命仅允许使用本命主枪 + 手枪 + 蝴蝶刀 + 破片手雷
+            int reqGun = Mathf.Clamp(input.gun, 0, Weapons - 1);
+            if (IsPrimary(reqGun) && reqGun != p.primaryGun) reqGun = p.primaryGun;
+            if (IsGrenade(reqGun) && p.clip[WeaponGrenade] <= 0) reqGun = p.gun == WeaponGrenade ? p.primaryGun : p.gun;
+            bool melee = IsMelee(reqGun), utility = IsGrenade(reqGun);
+            bool trigger = input.attack && (!IsSemiAuto(reqGun) && !utility || !p.held || p.tap);
+            bool altTrigger = (melee || utility) && input.focus && (!p.heldAlt || p.tap);
             p.held = input.attack;
             p.heldAlt = input.focus;
             float carry = TickWeaponTimer(ref p.cool, dt);
@@ -276,13 +300,13 @@ namespace Skybreak
                 int ticks = Mathf.FloorToInt((p.sinceHurt - 5) * 18) - Mathf.FloorToInt(Mathf.Max(0, p.sinceHurt - 5 - dt) * 18);
                 p.hp = Mathf.Min(100, p.hp + ticks);
             }
-            if (input.gun != p.gun)
+            if (reqGun != p.gun)
             {
-                p.gun = input.gun;
+                p.gun = reqGun;
                 // 切回大狙等慢射速武器时严格继承该武器剩余冷却，杜绝 Q 切枪卡连发漏洞；切蝴蝶刀则仅需流畅拔刀时间
                 p.cool = Mathf.Max(.28f, p.weaponCool[p.gun]);
                 p.reload = 0;
-                if (p == me) sound.Cue(IsMelee(p.gun) ? "butterfly" : "switch");
+                if (p == me) sound.Cue(IsMelee(p.gun) ? "butterfly" : IsGrenade(p.gun) ? "pin" : "switch");
             }
             int w = p.gun;
             if (IsMelee(w))
@@ -295,6 +319,28 @@ namespace Skybreak
                 p.cool = swingDelay - carry;
                 p.weaponCool[w] = p.cool;
                 MeleeAttack(p, heavy);
+                return;
+            }
+            if (IsGrenade(w))
+            {
+                p.reload = 0;
+                if ((!trigger && !altTrigger) || p.cool > 0 || p.clip[w] <= 0) return;
+                bool lob = altTrigger && !trigger;
+                p.shield = 0;
+                p.clip[w]--;
+                p.cool = Delay[w] - carry;
+                p.weaponCool[w] = p.cool;
+                ThrowGrenade(p, lob);
+                if (p == me)
+                {
+                    gun.ThrowRelease();
+                    sound.Cue("throw");
+                    if (p.clip[w] <= 0) SelectWeapon(p.primaryGun);
+                }
+                else if (p.clip[w] <= 0)
+                {
+                    p.gun = p.primaryGun;
+                }
                 return;
             }
             if (p.reload > 0)
@@ -373,13 +419,14 @@ namespace Skybreak
         /// 防手臂遮挡规则：单条射线命中多个部位时，按优先级（头 > 胸 > 腹 > 大腿 > 四肢）结算最高伤害部位。
         /// </summary>
         internal static bool TestHitZones(Vector3 origin, Vector3 ray, Vector3 targetPos, float targetYaw,
-            float maxDist, out float hitDist, out HitZone zone)
+            float maxDist, out float hitDist, out HitZone zone, float crouchBlend = 0f)
         {
             hitDist = maxDist;
             zone = HitZone.None;
+            float cb = Mathf.Clamp01(crouchBlend);
 
             // 粗略包围球剔除，避免对无关目标做多胶囊计算
-            if (Sphere(origin, ray, targetPos + Vector3.up * 0.92f, 1.05f) >= maxDist) return false;
+            if (Sphere(origin, ray, targetPos + Vector3.up * Mathf.Lerp(0.92f, 0.64f, cb), 1.05f) >= maxDist) return false;
 
             float rad = targetYaw * Mathf.Deg2Rad;
             float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
@@ -387,29 +434,32 @@ namespace Skybreak
             Vector3 lo = new Vector3(rel.x * cos - rel.z * sin, rel.y, rel.x * sin + rel.z * cos);
             Vector3 ld = new Vector3(ray.x * cos - ray.z * sin, ray.y, ray.x * sin + ray.z * cos);
 
-            // 1. 头部（最高优先级）：对齐头盔与颈部
-            float dHead = Sphere(lo, ld, new Vector3(0f, 1.63f, 0.01f), 0.165f);
+            // 1. 头部（最高优先级）：对齐头盔与颈部（下蹲时随骨盆平滑下降至 ~1.15m）
+            float dHead = Sphere(lo, ld, new Vector3(0f, Mathf.Lerp(1.63f, 1.15f, cb), Mathf.Lerp(0.01f, 0.08f, cb)), 0.165f);
             if (dHead < maxDist) { hitDist = dHead; zone = HitZone.Head; return true; }
 
-            // 2. 胸部（y = 1.12 ~ 1.62m，肩宽 ±0.216m；不覆盖腹部 y=1.06m）
-            float dChest = Capsule(lo, ld, new Vector3(0f, 1.30f, 0.01f), new Vector3(0f, 1.44f, 0.01f), 0.185f);
+            // 2. 胸部（站立 y = 1.30~1.44m，下蹲 y = 0.88~1.00m）
+            float dChest = Capsule(lo, ld, new Vector3(0f, Mathf.Lerp(1.30f, 0.88f, cb), Mathf.Lerp(0.01f, 0.05f, cb)), new Vector3(0f, Mathf.Lerp(1.44f, 1.00f, cb), Mathf.Lerp(0.01f, 0.06f, cb)), 0.185f);
             if (dChest < maxDist) { hitDist = dChest; zone = HitZone.Chest; return true; }
 
-            // 3. 腹部（骨盆 y = 0.94m ~ 腰部 1.11m）
-            float dAbd = Capsule(lo, ld, new Vector3(0f, 0.96f, 0f), new Vector3(0f, 1.11f, 0f), 0.165f);
+            // 3. 腹部（站立 y = 0.96~1.11m，下蹲 y = 0.62~0.76m）
+            float dAbd = Capsule(lo, ld, new Vector3(0f, Mathf.Lerp(0.96f, 0.62f, cb), 0f), new Vector3(0f, Mathf.Lerp(1.11f, 0.76f, cb), 0f), 0.165f);
             if (dAbd < maxDist) { hitDist = dAbd; zone = HitZone.Abdomen; return true; }
 
-            // 4. 大腿（左右独立胶囊，髋宽 ±0.101m，大腿长 0.45m）
-            float dThighL = Capsule(lo, ld, new Vector3(-0.101f, 0.92f, 0f), new Vector3(-0.105f, 0.49f, 0.02f), 0.105f);
-            float dThighR = Capsule(lo, ld, new Vector3( 0.101f, 0.92f, 0f), new Vector3( 0.105f, 0.49f, 0.02f), 0.105f);
+            // 4. 大腿（左右独立胶囊，下蹲屈膝高度同步收拢）
+            float thTop = Mathf.Lerp(0.92f, 0.58f, cb), thBot = Mathf.Lerp(0.49f, 0.34f, cb);
+            float dThighL = Capsule(lo, ld, new Vector3(-0.101f, thTop, 0f), new Vector3(-0.105f, thBot, Mathf.Lerp(0.02f, 0.16f, cb)), 0.105f);
+            float dThighR = Capsule(lo, ld, new Vector3( 0.101f, thTop, 0f), new Vector3( 0.105f, thBot, Mathf.Lerp(0.02f, 0.16f, cb)), 0.105f);
             float dThigh = Mathf.Min(dThighL, dThighR);
             if (dThigh < maxDist) { hitDist = dThigh; zone = HitZone.Thigh; return true; }
 
-            // 5. 四肢（左右手臂 + 左右小腿独立胶囊，小腿长 0.445m）
-            float dArmL = Capsule(lo, ld, new Vector3(-0.216f, 1.38f, 0f), new Vector3(-0.14f, 1.18f, 0.28f), 0.075f);
-            float dArmR = Capsule(lo, ld, new Vector3( 0.216f, 1.38f, 0f), new Vector3( 0.14f, 1.18f, 0.24f), 0.075f);
-            float dCalfL = Capsule(lo, ld, new Vector3(-0.105f, 0.48f, 0.01f), new Vector3(-0.105f, 0.05f, -0.01f), 0.082f);
-            float dCalfR = Capsule(lo, ld, new Vector3( 0.105f, 0.48f, 0.01f), new Vector3( 0.105f, 0.05f, -0.01f), 0.082f);
+            // 5. 四肢（左右手臂 + 左右小腿独立胶囊）
+            float armTop = Mathf.Lerp(1.38f, 0.96f, cb), armBot = Mathf.Lerp(1.18f, 0.78f, cb);
+            float calfTop = Mathf.Lerp(0.48f, 0.34f, cb);
+            float dArmL = Capsule(lo, ld, new Vector3(-0.216f, armTop, 0f), new Vector3(-0.14f, armBot, 0.28f), 0.075f);
+            float dArmR = Capsule(lo, ld, new Vector3( 0.216f, armTop, 0f), new Vector3( 0.14f, armBot, 0.24f), 0.075f);
+            float dCalfL = Capsule(lo, ld, new Vector3(-0.105f, calfTop, 0.01f), new Vector3(-0.105f, 0.05f, -0.01f), 0.082f);
+            float dCalfR = Capsule(lo, ld, new Vector3( 0.105f, calfTop, 0.01f), new Vector3( 0.105f, 0.05f, -0.01f), 0.082f);
             float dLimb = Mathf.Min(Mathf.Min(dArmL, dArmR), Mathf.Min(dCalfL, dCalfR));
             if (dLimb < maxDist) { hitDist = dLimb; zone = HitZone.Limbs; return true; }
 
@@ -422,9 +472,99 @@ namespace Skybreak
             {
                 var other = roster[k];
                 if (other == shooter || !other.Alive || other.shield <= 0 || IsTeammate(shooter, other)) continue;
-                if (TestHitZones(origin, ray, other.Pos, other.yaw, maxDist, out _, out _)) return true;
+                if (TestHitZones(origin, ray, other.Pos, other.yaw, maxDist, out _, out _, other.crouchBlend)) return true;
             }
             return false;
+        }
+
+        void ClearGrenades()
+        {
+            for (int i = 0; i < grenades.Count; i++)
+                if (grenades[i].visual != null) Destroy(grenades[i].visual.gameObject);
+            grenades.Clear();
+        }
+
+        void ThrowGrenade(Pilot p, bool lob)
+        {
+            Vector3 start = p.Eye + p.Aim * 0.48f;
+            Vector3 velocity = p.Aim * (lob ? 10.5f : 18.5f) + Vector3.up * (lob ? 2.4f : 3.8f) + p.move * 0.25f;
+            Transform vis = null;
+            if (!testing)
+            {
+                var obj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                obj.name = "HE-1 Grenade";
+                var col = obj.GetComponent<Collider>();
+                if (col) Destroy(col);
+                obj.transform.position = start;
+                obj.transform.localScale = Vector3.one * 0.14f;
+                var r = obj.GetComponent<Renderer>();
+                if (r && r.material) r.material.color = new Color32(235, 110, 42, 255);
+                vis = obj.transform;
+            }
+            grenades.Add(new Grenade { owner = p, pos = start, vel = velocity, fuse = GrenadeFuse, visual = vis });
+        }
+
+        internal static int GrenadeBlastDamage(float dist)
+        {
+            if (dist >= GrenadeRadius) return 0;
+            if (dist <= 1.5f) return GrenadeMaxDamage;
+            float t = (dist - 1.5f) / (GrenadeRadius - 1.5f);
+            return Mathf.RoundToInt(Mathf.Lerp(GrenadeMaxDamage, GrenadeMinDamage, t));
+        }
+
+        void TickGrenades(float dt)
+        {
+            if (grenades.Count == 0) return;
+            const float gAcc = 20f;
+            for (int i = grenades.Count - 1; i >= 0; i--)
+            {
+                var g = grenades[i];
+                g.fuse -= dt;
+                g.vel.y -= gAcc * dt;
+                Vector3 step = g.vel * dt;
+                float len = step.magnitude;
+                if (len > .001f && Physics.Raycast(g.pos, step / len, out var hit, len + .08f, 1, QueryTriggerInteraction.Ignore))
+                {
+                    g.pos = hit.point + hit.normal * .09f;
+                    g.vel = Vector3.Reflect(g.vel, hit.normal) * (hit.normal.y > .6f ? .42f : .52f);
+                    if (hit.normal.y > .6f && g.vel.sqrMagnitude < .6f) g.vel *= .4f;
+                }
+                else
+                {
+                    g.pos += step;
+                }
+                if (g.visual != null) g.visual.position = g.pos;
+                if (g.fuse <= 0f)
+                {
+                    if (g.visual != null) Destroy(g.visual.gameObject);
+                    grenades.RemoveAt(i);
+                    DetonateGrenade(g.owner, g.pos);
+                }
+                else
+                {
+                    grenades[i] = g;
+                }
+            }
+        }
+
+        void DetonateGrenade(Pilot owner, Vector3 pos)
+        {
+            EmitExplosion(pos);
+            if (phase != Phase.Match) return;
+            Vector3 blastOrigin = pos + Vector3.up * 0.18f;
+            for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
+            {
+                var target = roster[k];
+                if (!target.Alive || target.shield > 0) continue;
+                if (owner != null && IsTeammate(owner, target)) continue; // 零友伤
+                Vector3 targetCenter = target.Pos + Vector3.up * Mathf.Lerp(0.95f, 0.65f, target.crouchBlend);
+                float dist = Vector3.Distance(blastOrigin, targetCenter);
+                if (dist >= GrenadeRadius) continue;
+                if (Physics.Linecast(blastOrigin, targetCenter, 1, QueryTriggerInteraction.Ignore)) continue;
+                int dmg = GrenadeBlastDamage(dist);
+                if (target == owner) dmg = Mathf.RoundToInt(dmg * 0.5f);
+                if (dmg > 0) Damage(owner ?? target, target, dmg, HitZone.Chest, WeaponGrenade);
+            }
         }
 
         void MeleeAttack(Pilot p, bool heavy)
@@ -492,7 +632,9 @@ namespace Skybreak
                     w == 2 ? (aim.focus ? .32f : .82f) + p.pace * .51f :
                     w == 3 ? (aim.focus ? 0 : 1.42f) + p.pace * .18f :
                     w == WeaponSniper ? (aim.focus ? 0f : 4.25f + p.pace * 1.15f) :
+                    w == WeaponPistol ? (aim.focus ? .14f : .42f) + p.pace * .28f :
                     (aim.focus ? .10f : .32f) + p.pace * .32f;
+                if (p.crouch) spread *= 0.70f;
                 var ang = Random.insideUnitCircle * spread;
                 if (i == 0 && w == 1) ang = Vector2.zero;
                 var ray = Quaternion.Euler(aim.pitch + ang.y, aim.yaw + ang.x, 0) * Vector3.forward;
@@ -506,7 +648,7 @@ namespace Skybreak
                 {
                     var other = roster[k];
                     if (other == p || !other.Alive || other.shield > 0 || IsTeammate(p, other)) continue;
-                    if (!TestHitZones(origin, ray, other.Pos, other.yaw, distance, out float d, out HitZone z)) continue;
+                    if (!TestHitZones(origin, ray, other.Pos, other.yaw, distance, out float d, out HitZone z, other.crouchBlend)) continue;
                     distance = d; index = k; bestZone = z; normal = -ray;
                 }
                 if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, distance, p)) shieldHit = true;
@@ -536,8 +678,9 @@ namespace Skybreak
                 a.kills++; b.deaths++; a.streak++; b.streak = 0;
                 if (matchMode == 1 && (uint)a.faction < 2) teamScore[a.faction]++;
                 b.motor.enabled = false; b.respawn = 2.5f; b.reload = 0;
-                if (!IsMelee(a.gun))
+                if (!IsMelee(a.gun) && !IsGrenade(a.gun))
                     a.stock[a.gun] = Mathf.Min(Mag[a.gun] * 5, a.stock[a.gun] + Mag[a.gun]);
+                a.clip[WeaponGrenade] = Mathf.Min(Mag[WeaponGrenade], a.clip[WeaponGrenade] + 1);
             }
             EmitHit(a, b, amount, weapon, zone, !b.Alive);
             if (hosting) { RecordDamage(a, b, amount, head, !b.Alive); if (!b.Alive) RecordKill(a, b, head); }

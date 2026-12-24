@@ -79,8 +79,8 @@ namespace Skybreak
                     foreach(var p in h.roster){
                         w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
-                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
+                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
+                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                         for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
                 }));
@@ -91,7 +91,7 @@ namespace Skybreak
         {
             c.wire.Send(0,Packet(Msg.Input,w=>{
                 w.Write(c.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
-                w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);
+                w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);w.Write(cmd.crouch);
             }));
         }
 

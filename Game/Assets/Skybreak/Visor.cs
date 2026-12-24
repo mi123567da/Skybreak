@@ -99,6 +99,11 @@ namespace Skybreak
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
+            if(me.crouch){
+                Box(36,by-27,76,23,A(Ink,.88f));
+                Box(36,by-27,76,2,Ice);
+                Txt("下蹲",36,by-27,76,23,13,Ice,1,1);
+            }
             Box(36,by,264,81,dark);
             if(tdm)Box(36,by,5,81,TeamColor(me.faction));
             Box(52,by+26,24,7,me.hp>30?Acid:Rust);Box(60.5f,by+17.5f,7,24,me.hp>30?Acid:Rust);
@@ -109,8 +114,8 @@ namespace Skybreak
                 Box(53+i*23,by+59,20*Mathf.Clamp01((me.hp-i*10)/10f),8,me.hp>30?Acid:Rust);
             }
             int gunIndex=me.gun;
-            bool melee=IsMelee(gunIndex);
-            bool empty=!melee && Mag[gunIndex]>0 && me.clip[gunIndex]<=Mag[gunIndex]*.24f;
+            bool melee=IsMelee(gunIndex), utility=IsGrenade(gunIndex);
+            bool empty=!melee && !utility && Mag[gunIndex]>0 && me.clip[gunIndex]<=Mag[gunIndex]*.24f;
             float boxW=348f;
             float bx=W-boxW-36f;
             Box(bx,by,boxW,81,dark);
@@ -119,21 +124,27 @@ namespace Skybreak
             if(melee){
                 Txt("近战",bx+152,by+6,178,42,30,Acid,2,1);
                 Txt("F 检视 · 右键重击",bx+142,by+48,188,24,13,Muted,2,1);
+            }else if(utility){
+                Txt("x"+Number(me.clip[gunIndex]),bx+152,by+4,178,44,34,me.clip[gunIndex]>0?Acid:Rust,2,2);
+                Txt("左键高抛 · 右键低抛",bx+136,by+48,196,24,13,Muted,2,1);
             }else{
                 Txt(TwoDigits(me.clip[gunIndex]),bx+148,by+4,100,70,45,empty?Rust:Acid,2,2);
                 int stock=me.stock[gunIndex];
                 Txt(stock>=0 && stock<Reserve.Length?Reserve[stock]:"/  "+stock,bx+259,by+21,80,43,20,Paper,0,1);
                 Box(bx+168,by+69,158f*me.clip[gunIndex]/Mathf.Max(1,Mag[gunIndex]),3,empty?Rust:Acid);
             }
-            float slotW=54f, slotStep=58.8f;
-            for(int i=0;i<Weapons;i++){
-                float px=bx+i*slotStep;
-                Box(px,by-27,slotW,23,A(Ink,gunIndex==i?.91f:.66f));
-                if(gunIndex==i)Box(px,by-27,slotW,2,Acid);
-                slots[i]??=(i+1)+" "+Models[i];
-                Txt(slots[i],px,by-27,slotW,23,11,gunIndex==i?Acid:Muted,1,1);
+            float slotW=83f, slotStep=88.3f;
+            for(int s=0;s<4;s++){
+                int wId=WeaponOfSlot(me,s);
+                bool activeSlot=gunIndex==wId;
+                bool hasItem=!IsGrenade(wId) || me.clip[WeaponGrenade]>0;
+                float px=bx+s*slotStep;
+                Box(px,by-27,slotW,23,A(Ink,activeSlot?.92f:hasItem?.68f:.38f));
+                if(activeSlot)Box(px,by-27,slotW,2,Acid);
+                string label=s==0?"1 "+Models[wId]:s==1?"2 P-19":s==2?"3 BF-1":"4 HE-1 "+Number(me.clip[WeaponGrenade]);
+                Txt(label,px,by-27,slotW,23,11,activeSlot?Acid:hasItem?Paper:Muted,1,1);
             }
-            if(!melee && (me.reload>0 || empty)){
+            if(!melee && !utility && (me.reload>0 || empty)){
                 Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
                 if(me.reload>0){
                     Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
@@ -151,7 +162,7 @@ namespace Skybreak
             if(aimingTeammate)Txt("友军",x-40,y+24,80,24,14,aimColor,1,1,true);
             int optic=WeaponOpticOf(gunIndex);
             bool useSniperReticle=(gunIndex==4 && optic==0) || optic==4;
-            if(melee){
+            if(melee || utility){
                 float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.85f));
                 Box(x-dot*.3f,y-dot*.3f,dot*.6f,dot*.6f,aimColor);

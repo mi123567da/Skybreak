@@ -62,3 +62,9 @@
 /NightBatch/
 /NightBatchArtifacts/
 /IntegrationAudit/
+
+# Local EasyTier drivers and offline VFX test artifacts
+/Tools/EasyTier/*.dll
+/Tools/EasyTier/*.sys
+/Tests/.vfx-check/
+/Reports/vfx-offline.log

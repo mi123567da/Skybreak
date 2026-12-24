@@ -10,7 +10,7 @@ namespace Skybreak
 {
     public sealed partial class Relay
     {
-        enum Msg : byte { Hello=11, Input, Snapshot, Shot, Damage }
+        enum Msg : byte { Hello=11, Input, Snapshot, Shot, Damage, Explode }
         LanWire wire;
         readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
@@ -235,7 +235,7 @@ namespace Skybreak
             // Send edges with their aim immediately. Periodic state packets stay
             // on a fixed timeline even when render and send rates do not divide.
             bool edge=c.attack!=lastSample.attack || c.focus!=lastSample.focus ||
-                c.gun!=lastSample.gun || c.sprint!=lastSample.sprint ||
+                c.gun!=lastSample.gun || c.sprint!=lastSample.sprint || c.crouch!=lastSample.crouch ||
                 AxisDirection(c.axis.x)!=AxisDirection(lastSample.axis.x) ||
                 AxisDirection(c.axis.y)!=AxisDirection(lastSample.axis.y) ||
                 (c.jump&&!lastSample.jump) || (c.reload&&!lastSample.reload);
@@ -247,7 +247,7 @@ namespace Skybreak
             }else if(!edge)return;
             inputBuffer.Begin(Msg.Input);
             inputBuffer.Write(me.life);inputBuffer.Write(c.axis.x);inputBuffer.Write(c.axis.y);inputBuffer.Write(c.yaw);inputBuffer.Write(c.pitch);
-            inputBuffer.Write((byte)c.gun);inputBuffer.Write(c.sprint);inputBuffer.Write(c.focus);inputBuffer.Write(c.jump);inputBuffer.Write(c.attack);inputBuffer.Write(c.reload);
+            inputBuffer.Write((byte)c.gun);inputBuffer.Write(c.sprint);inputBuffer.Write(c.focus);inputBuffer.Write(c.jump);inputBuffer.Write(c.attack);inputBuffer.Write(c.reload);inputBuffer.Write(c.crouch);
             wire.Send(0,inputBuffer.Finish());
         }
         void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
@@ -270,6 +270,16 @@ namespace Skybreak
                 Broadcast(eventBuffer.Finish());
             }
         }
+        void EmitExplosion(Vector3 pos)
+        {
+            effects.Explode(pos);
+            sound.Cue("explode");
+            if(hosting){
+                eventBuffer.Begin(Msg.Explode);
+                eventBuffer.Write(pos);
+                Broadcast(eventBuffer.Finish());
+            }
+        }
         static void PatchRecipientId(byte[] packet,int id)
         {
             packet[1]=(byte)id;packet[2]=(byte)(id>>8);
@@ -284,8 +294,8 @@ namespace Skybreak
             foreach(var p in roster){
                 w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);w.Write((byte)p.faction);
                 w.Write(p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
-                w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
+                w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
+                w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                 for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
             }
         }
@@ -382,11 +392,11 @@ namespace Skybreak
             int life=ReadInt(r,1,MaxWireId);
             var c=new Intent{axis=Vector2.ClampMagnitude(new Vector2(Read(r,1.01f),Read(r,1.01f)),1),
                 yaw=Read(r,10000),pitch=Read(r,90),gun=r.ReadByte(),sprint=ReadFlag(r),focus=ReadFlag(r),
-                jump=ReadFlag(r),attack=ReadFlag(r),reload=ReadFlag(r)};
+                jump=ReadFlag(r),attack=ReadFlag(r),reload=ReadFlag(r),crouch=ReadFlag(r)};
             if(c.gun>=Weapons)throw new InvalidDataException();
             if(life!=p.life)return;
             c.jump|=p.command.jump;c.reload|=p.command.reload;
-            if((c.attack && !p.command.attack) || (IsMelee(c.gun) && c.focus && !p.command.focus)){p.press=c;p.tap=true;}
+            if((c.attack && !p.command.attack) || ((IsMelee(c.gun) || IsGrenade(c.gun)) && c.focus && !p.command.focus)){p.press=c;p.tap=true;}
             p.command=c;p.lastPacket=Time.unscaledTime;
         }
         void ReadHost(Msg msg,BinaryReader r)
@@ -404,13 +414,18 @@ namespace Skybreak
                 byte rawZone=r.ReadByte(); if(rawZone>(byte)HitZone.Backstab)throw new InvalidDataException();
                 bool died=ReadFlag(r);
                 if(a!=null&&b!=null)ShowHit(a,b,amount,weapon,(HitZone)rawZone,died);
+            }
+            else if(msg==Msg.Explode){
+                var pos=ReadVec(r);
+                effects.Explode(pos);
+                sound.Cue("explode");
             }else throw new InvalidDataException();
         }
         sealed class SnapshotPilot
         {
-            public int id,life,hp,kills,deaths,gun,faction;
+            public int id,life,hp,kills,deaths,gun,primaryGun,faction;
             public string name;
-            public bool bot,sprint,focus;
+            public bool bot,sprint,focus,crouch;
             public Vector3 position;
             public float yaw,pitch,pace,shield,respawn,reload,cool;
             public readonly int[] clip=new int[Weapons], stock=new int[Weapons];
@@ -449,9 +464,10 @@ namespace Skybreak
                     id=idVal,life=lifeVal,name=nameVal,bot=botVal,faction=facVal,position=ReadVec(r),
                     yaw=Read(r,10000),pitch=ReadRange(r,-90,90),pace=ReadRange(r,0,2),
                     hp=ReadInt(r,0,100),kills=ReadInt(r,0,MaxWireScore),deaths=ReadInt(r,0,MaxWireScore),
-                    gun=ReadInt(r,0,Weapons-1),shield=ReadRange(r,0,2.1f),respawn=ReadRange(r,0,2.5f),
-                    sprint=ReadFlag(r),focus=ReadFlag(r)
+                    gun=ReadInt(r,0,Weapons-1),primaryGun=r.ReadByte(),shield=ReadRange(r,0,2.1f),respawn=ReadRange(r,0,2.5f),
+                    sprint=ReadFlag(r),focus=ReadFlag(r),crouch=ReadFlag(r)
                 };
+                if(item.primaryGun>=PrimaryCount)throw new InvalidDataException();
                 item.reload=ReadRange(r,0,ReloadTime[item.gun]);
                 item.cool=ReadRange(r,0,1.45f);
                 if(!ids.Add(item.id)||!names.Add(item.name)||item.id==mine&&item.bot)throw new InvalidDataException();
@@ -478,8 +494,8 @@ namespace Skybreak
                 bool born=item.life!=p.life||newRound;
                 int oldGun=p.gun, oldFac=p.faction;float oldReload=p.reload;
                 p.name=item.name;p.bot=item.bot;p.faction=item.faction;p.life=item.life;p.hp=item.hp;p.kills=item.kills;p.deaths=item.deaths;
-                p.gun=item.gun;p.targetYaw=item.yaw;p.targetPitch=item.pitch;p.pace=item.pace;
-                p.shield=item.shield;p.respawn=item.respawn;p.sprint=item.sprint;p.focus=item.focus;
+                p.gun=item.gun;p.primaryGun=item.primaryGun;p.targetYaw=item.yaw;p.targetPitch=item.pitch;p.pace=item.pace;
+                p.shield=item.shield;p.respawn=item.respawn;p.sprint=item.sprint;p.focus=item.focus;p.crouch=item.crouch;
                 p.reload=item.reload;p.cool=item.cool;
                 if(oldFac!=p.faction && p.rig!=null)p.rig.SetFaction(p.faction,visionMode);
                 for(int n=0;n<Weapons;n++){p.clip[n]=item.clip[n];p.stock[n]=item.stock[n];}

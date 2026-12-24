@@ -16,12 +16,14 @@ namespace Skybreak
         const float RoundLength = 300, Intermission = 9;
         const int Capacity = 8;
         static readonly string[] Callsigns = { "ROOK", "KITE", "JUNO", "EMBER", "ONYX", "AXIS", "SWIFT", "ECHO" };
-        const int Weapons = 6, StageCount = 5;
-        const int WeaponSniper = 4, WeaponKnife = 5;
+        const int Weapons = 8, PrimaryCount = 5, StageCount = 5;
+        const int WeaponSniper = 4, WeaponPistol = 5, WeaponKnife = 6, WeaponGrenade = 7;
+        static bool IsPrimary(int w) => (uint)w < PrimaryCount;
         static bool IsMelee(int w) => w == WeaponKnife;
-        static bool IsSemiAuto(int w) => w == 3 || w == WeaponSniper;
-        static readonly string[] Models = { "AX-30", "SG-7", "VX-45", "MR-12", "SR-9", "BF-1" };
-        static readonly string[] Classes = { "自动步枪", "霰弹枪", "冲锋枪", "精确步枪", "栓动狙击枪", "蝴蝶刀" };
+        static bool IsGrenade(int w) => w == WeaponGrenade;
+        static bool IsSemiAuto(int w) => w == 3 || w == WeaponSniper || w == WeaponPistol;
+        static readonly string[] Models = { "AX-30", "SG-7", "VX-45", "MR-12", "SR-9", "P-19", "BF-1", "HE-1" };
+        static readonly string[] Classes = { "自动步枪", "霰弹枪", "冲锋枪", "精确步枪", "栓动狙击枪", "战术手枪", "蝴蝶刀", "破片手雷" };
         static readonly string[] Maps = { "中继站", "锻造厂", "临港码头", "穹顶花园", "深层仓库" };
         internal const int MaxDifficulty = 3;
         internal static readonly string[] DifficultyNames = { "简单", "中等", "困难", "噩梦" };
@@ -58,9 +60,10 @@ namespace Skybreak
                 if (WeaponSkinKeys[i] == normalized) return i;
             return 0;
         }
-        static readonly int[] Mag = { 30, 7, 40, 12, 5, 1 };
-        static readonly float[] Delay = { .108f, .78f, .075f, .31f, 1.38f, .42f };
-        static readonly float[] ReloadTime = { 1.55f, 2.12f, 1.38f, 1.88f, 2.35f, 1f };
+        static readonly int[] Mag = { 30, 7, 40, 12, 5, 12, 1, 2 };
+        static readonly float[] Delay = { .108f, .78f, .075f, .31f, 1.38f, .16f, .42f, .85f };
+        static readonly float[] ReloadTime = { 1.55f, 2.12f, 1.38f, 1.88f, 2.35f, 1.35f, 1f, 1f };
+        const float StandHeight = 1.80f, CrouchHeight = 1.22f, StandEye = 1.59f, CrouchEye = 1.10f;
         int choice, stage;
         bool navReady;
         void SelectStage(int index)
@@ -78,21 +81,21 @@ namespace Skybreak
         {
             public Vector2 axis;
             public float yaw, pitch;
-            public bool sprint, jump, attack, focus, reload;
+            public bool sprint, crouch, jump, attack, focus, reload;
             public int gun;
         }
 
         sealed class Pilot
         {
-            public int id, peer, life, kills, deaths, hp, gun, streak, faction;
+            public int id, peer, life, kills, deaths, hp, gun, primaryGun, streak, faction;
             public int[] clip = new int[Weapons], stock = new int[Weapons];
             public float[] weaponCool = new float[Weapons];
             public bool held, heldAlt;
-            public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket;
+            public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket, crouchBlend;
             public Vector3 move, targetPos, correction;
             public float targetYaw, targetPitch;
             public string name;
-            public bool tap, bot, sprint, focus, grounded, received;
+            public bool tap, bot, sprint, crouch, focus, grounded, received;
             public Intent command, press;
             public JumpAssist jump;
             public CharacterController motor;
@@ -100,7 +103,7 @@ namespace Skybreak
             public Brain brain;
             public Transform body;
             public Vector3 Pos => body.position;
-            public Vector3 Eye => Pos + Vector3.up * 1.59f;
+            public Vector3 Eye => Pos + Vector3.up * Mathf.Lerp(StandEye, CrouchEye, crouchBlend);
             public Vector3 Aim => Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
             public bool Alive => hp > 0;
             public void Place(Vector3 at)
@@ -119,10 +122,10 @@ namespace Skybreak
         Panel panel;
         bool pause, hosting, client, firstRunIntro;
         bool playing => phase == Phase.Match || phase == Phase.Podium;
-        int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = 5, campaignStage = -1, campaignLastStars;
+        int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
         int campaignIndex => campaignStage;
         bool ShowingArmoryPreview => (phase == Phase.Home || pause) && panel == Panel.Settings && (page == 3 || page == 4);
-        int matchMode = 0, preferredMode = 0, teamChoice = 0, sniperFireMode = 0;
+        int matchMode = 0, preferredMode = 0, teamChoice = 0, sniperFireMode = 0, preferredPrimary = 0;
         readonly int[] teamScore = new int[2];
         bool sniperReleaseArmed, sniperFiredThisScope, aimingTeammate;
         int killerId = -1, killerWeapon = 0;
@@ -145,7 +148,7 @@ namespace Skybreak
         System.Random rng = new System.Random();
         float Rand(float low, float high) => Mathf.Lerp(low, high, (float)rng.NextDouble());
         InputActionMap actions;
-        InputAction walk, look, jump, fire, scope, run, reload, primary, second, third, fourth, fifth, sixth, quickSwitch, inspect, wheel, escape, scores, enter;
+        InputAction walk, look, jump, fire, scope, run, crouchAction, reload, primary, second, third, fourth, quickSwitch, inspect, wheel, escape, scores, enter;
         Vector2 mouseTurn;
         float Dt => Mathf.Min(.055f, Time.deltaTime);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -162,6 +165,7 @@ namespace Skybreak
             teamChoice = Mathf.Clamp(PlayerPrefs.GetInt("teamChoice", 0), 0, 2);
             tdmGoal = Mathf.Clamp(PlayerPrefs.GetInt("tdmGoal", 25), 15, 50);
             sniperFireMode = Mathf.Clamp(PlayerPrefs.GetInt("sniperFireMode", 0), 0, 1);
+            preferredPrimary = Mathf.Clamp(PlayerPrefs.GetInt("primaryGun", 0), 0, PrimaryCount - 1);
             sensitivity = SafePreference(PlayerPrefs.GetFloat("sens", .105f), .105f, .025f, .30f);
             baseFov = SafePreference(PlayerPrefs.GetFloat("fov", 68), 68, 58, 85);
             volume = SafePreference(PlayerPrefs.GetFloat("gain", .62f), .62f, 0, 1);
@@ -228,8 +232,8 @@ namespace Skybreak
                 .With("Left", "<Keyboard>/a").With("Right", "<Keyboard>/d");
             look = actions.AddAction("Look", InputActionType.PassThrough, "<Mouse>/delta");
             InputAction Key(string path) => actions.AddAction(path, InputActionType.Button, "<Keyboard>/" + path);
-            jump = Key("space"); run = Key("leftShift"); reload = Key("r"); escape = Key("escape");
-            primary = Key("1"); second = Key("2"); third = Key("3"); fourth = Key("4"); fifth = Key("5"); sixth = Key("6");
+            jump = Key("space"); run = Key("leftShift"); crouchAction = Key("leftCtrl"); reload = Key("r"); escape = Key("escape");
+            primary = Key("1"); second = Key("2"); third = Key("3"); fourth = Key("4");
             quickSwitch = Key("q"); inspect = Key("f");
             scores = Key("tab"); enter = Key("enter");
             fire = actions.AddAction("Fire", InputActionType.Button, "<Mouse>/leftButton");
@@ -282,6 +286,7 @@ namespace Skybreak
             teamChoice = Mathf.Clamp(teamChoice, 0, 2);
             tdmGoal = Mathf.Clamp(tdmGoal, 15, 50);
             sniperFireMode = Mathf.Clamp(sniperFireMode, 0, 1);
+            preferredPrimary = Mathf.Clamp(preferredPrimary, 0, PrimaryCount - 1);
             sensitivity = SafePreference(sensitivity, .105f, .025f, .30f);
             baseFov = SafePreference(baseFov, 68, 58, 85);
             volume = SafePreference(volume, .62f, 0, 1);
@@ -294,6 +299,7 @@ namespace Skybreak
             PlayerPrefs.SetInt("teamChoice", teamChoice);
             PlayerPrefs.SetInt("tdmGoal", tdmGoal);
             PlayerPrefs.SetInt("sniperFireMode", sniperFireMode);
+            PlayerPrefs.SetInt("primaryGun", preferredPrimary);
             PlayerPrefs.SetString("callsign", playerName);
             PlayerPrefs.SetString("address", address);
             PlayerPrefs.SetFloat("sens", sensitivity);
@@ -316,7 +322,7 @@ namespace Skybreak
             Disconnect();
             foreach (var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
             roster.Clear(); me = null; feed.Clear(); combatFeedback.ResetAll();
-            effects.ClearAll();
+            ClearGrenades(); effects.ClearAll();
             teamScore[0] = teamScore[1] = 0;
             if (client || campaignStage >= 0) goal = 12;
             campaignStage = -1;
@@ -453,10 +459,12 @@ namespace Skybreak
                 if (value > best) { pos = candidate; best = value; }
             }
             p.held = p.heldAlt = p.tap = p.grounded = false; p.jump.Reset(); p.life++; p.hp = 100;
+            p.crouch = false; p.crouchBlend = 0f;
+            p.motor.height = StandHeight; p.motor.center = new Vector3(0, StandHeight * .5f, 0);
             for (int w = 0; w < Weapons; w++)
             {
-                p.clip[w] = Mag[w];
-                p.stock[w] = IsMelee(w) ? 0 : Mag[w] * (w == 1 ? 5 : 4);
+                p.clip[w] = IsGrenade(w) ? 1 : Mag[w];
+                p.stock[w] = (IsMelee(w) || IsGrenade(w)) ? 0 : Mag[w] * (w == 1 ? 5 : 4);
                 p.weaponCool[w] = 0f;
             }
             if (p.bot)
@@ -464,14 +472,22 @@ namespace Skybreak
                 if (campaignStage >= 0)
                 {
                     var pool = Campaign.Stages[campaignStage].botLoadout;
-                    p.gun = pool[(p.id - 2 + pool.Length) % pool.Length];
+                    p.primaryGun = Mathf.Clamp(pool[(p.id - 2 + pool.Length) % pool.Length], 0, PrimaryCount - 1);
                 }
                 else
                 {
-                    p.gun = (p.id + 2) % 5; // 机器人轮换 5 把主枪（含 SR-9 狙击），不空手出生
+                    p.primaryGun = (p.id + 2) % PrimaryCount; // 一条命锁定一把主枪（0..4 轮换），不空手出生
                 }
             }
-            else if (p.life == 1) p.gun = 0;
+            else if (p == me)
+            {
+                p.primaryGun = Mathf.Clamp(preferredPrimary, 0, PrimaryCount - 1);
+            }
+            else
+            {
+                p.primaryGun = Mathf.Clamp(p.primaryGun, 0, PrimaryCount - 1);
+            }
+            p.gun = p.primaryGun;
             p.shield = 2.1f; p.respawn = p.reload = p.fall = p.sinceHurt = p.streak = 0;
             p.cool = .28f; p.move = Vector3.zero; p.pace = 0; p.sprint = p.focus = false;
             if (p == me && p.life == 1 && round == 1 && starts.Length >= 7 && !useTeamZone) pos = starts[6];
@@ -485,7 +501,7 @@ namespace Skybreak
         }
         void FreshLife(Pilot p)
         {
-            selected = p.gun; lastWeapon = selected == WeaponKnife ? 0 : WeaponKnife;
+            selected = p.gun; lastWeapon = selected == WeaponKnife ? p.primaryGun : WeaponKnife;
             ad = focusPhase = swapDelay = damageFx = hitFx = fragFx = 0;
             killer = ""; killerId = -1;
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = false;
@@ -498,7 +514,7 @@ namespace Skybreak
         {
             phase = Phase.Match; remaining = RoundLength; winner = ""; round++; feed.Clear(); combatFeedback.ResetAll();
             teamScore[0] = teamScore[1] = 0;
-            effects.ClearAll();
+            ClearGrenades(); effects.ClearAll();
             foreach (var p in roster) p.hp = p.kills = p.deaths = 0;
             RecordRoundStart();
             foreach (var p in roster) Respawn(p);
@@ -566,11 +582,30 @@ namespace Skybreak
         void SelectWeapon(int next)
         {
             next = Mathf.Clamp(next, 0, Weapons - 1);
+            if (me != null)
+            {
+                if (IsPrimary(next)) next = Mathf.Clamp(me.primaryGun, 0, PrimaryCount - 1);
+                if (IsGrenade(next) && me.clip[WeaponGrenade] <= 0) return;
+            }
             if (next == selected) return;
             lastWeapon = selected;
             selected = next;
             sniperReleaseArmed = sniperFiredThisScope = false;
             ApplyWeaponSkin();
+        }
+        int SlotIndexOf(Pilot p, int weapon)
+        {
+            if (IsPrimary(weapon)) return 0;
+            if (weapon == WeaponPistol) return 1;
+            if (weapon == WeaponKnife) return 2;
+            return 3;
+        }
+        int WeaponOfSlot(Pilot p, int slot)
+        {
+            if (slot == 0) return Mathf.Clamp(p.primaryGun, 0, PrimaryCount - 1);
+            if (slot == 1) return WeaponPistol;
+            if (slot == 2) return WeaponKnife;
+            return WeaponGrenade;
         }
         Intent ReadControls(Pilot p)
         {
@@ -578,21 +613,23 @@ namespace Skybreak
             mouseTurn = Vector2.zero;
             if (pause || !p.Alive || Time.unscaledTime < mouseGuard) { sniperReleaseArmed = false; return c; }
             if (driver) return Drive(p);
-            if (primary.WasPressedThisFrame()) SelectWeapon(0);
-            if (second.WasPressedThisFrame()) SelectWeapon(1);
-            if (third.WasPressedThisFrame()) SelectWeapon(2);
-            if (fourth.WasPressedThisFrame()) SelectWeapon(3);
-            if (fifth.WasPressedThisFrame()) SelectWeapon(4);
-            if (sixth.WasPressedThisFrame()) SelectWeapon(5);
+            if (primary.WasPressedThisFrame()) SelectWeapon(p.primaryGun);
+            if (second.WasPressedThisFrame()) SelectWeapon(WeaponPistol);
+            if (third.WasPressedThisFrame()) SelectWeapon(WeaponKnife);
+            if (fourth.WasPressedThisFrame()) SelectWeapon(WeaponGrenade);
             if (quickSwitch.WasPressedThisFrame())
             {
-                int target = lastWeapon == selected ? (selected == WeaponKnife ? 0 : WeaponKnife) : lastWeapon;
+                int target = lastWeapon == selected ? (selected == WeaponKnife ? p.primaryGun : WeaponKnife) : lastWeapon;
+                if (IsGrenade(target) && p.clip[WeaponGrenade] <= 0) target = selected == p.primaryGun ? WeaponKnife : p.primaryGun;
                 SelectWeapon(target);
             }
             float scroll = wheel.ReadValue<float>();
             if (Mathf.Abs(scroll) > .01f && swapDelay <= 0)
             {
-                SelectWeapon((selected + Weapons + (scroll > 0 ? -1 : 1)) % Weapons);
+                int slotCount = p.clip[WeaponGrenade] > 0 ? 4 : 3;
+                int curSlot = Mathf.Clamp(SlotIndexOf(p, selected), 0, slotCount - 1);
+                int nextSlot = (curSlot + slotCount + (scroll > 0 ? -1 : 1)) % slotCount;
+                SelectWeapon(WeaponOfSlot(p, nextSlot));
                 swapDelay = .12f;
             }
             if (inspect.WasPressedThisFrame() && selected == WeaponKnife && p.gun == WeaponKnife)
@@ -607,10 +644,11 @@ namespace Skybreak
             c.pitch = Mathf.Clamp(p.pitch - mouseTurn.y, -85, 85);
             c.axis = Vector2.ClampMagnitude(walk.ReadValue<Vector2>(), 1);
             c.gun = selected; c.jump = jump.WasPressedThisFrame();
+            c.crouch = crouchAction != null && crouchAction.IsPressed();
             bool rawFire = fire.IsPressed() || fire.WasPressedThisFrame();
             bool rawScope = scope.IsPressed();
             bool rawReload = reload.WasPressedThisFrame();
-            c.reload = !IsMelee(c.gun) && rawReload;
+            c.reload = !IsMelee(c.gun) && !IsGrenade(c.gun) && rawReload;
 
             // SR-9 狙击开火模式：「右键松手开火」安全状态机
             if (c.gun == WeaponSniper && p.gun == WeaponSniper && sniperFireMode == 1)
@@ -653,7 +691,7 @@ namespace Skybreak
                 c.attack = rawFire;
                 c.focus = rawScope;
             }
-            c.sprint = run.IsPressed() && c.axis.y > 0 && (IsMelee(c.gun) || (!c.focus && !c.attack));
+            c.sprint = !c.crouch && run.IsPressed() && c.axis.y > 0 && (IsMelee(c.gun) || IsGrenade(c.gun) || (!c.focus && !c.attack));
             return c;
         }
         void Update()
@@ -730,12 +768,13 @@ namespace Skybreak
                     Move(p, active, dt);
                     if (life != p.life) continue;
                     active.attack |= p.tap && p.press.gun == active.gun && p.press.attack;
-                    if (IsMelee(active.gun)) active.focus |= p.tap && p.press.gun == active.gun && p.press.focus;
+                    if (IsMelee(active.gun) || IsGrenade(active.gun)) active.focus |= p.tap && p.press.gun == active.gun && p.press.focus;
                     Simulate(p, active, dt);
                     p.tap = false;
                     p.command.jump = false; p.command.reload = false;
                     if (phase != Phase.Match) break;
                 }
+                TickGrenades(dt);
                 if (phase == Phase.Match && remaining <= 0) Finish();
                 if (hosting && phase == Phase.Match && (packetTimer -= dt) <= .000001f)
                 {
@@ -749,12 +788,27 @@ namespace Skybreak
 
         void Move(Pilot p, Intent input, float dt)
         {
-            bool melee = IsMelee(p.gun);
-            p.yaw = input.yaw; p.pitch = input.pitch; p.focus = !melee && input.focus;
-            p.sprint = input.sprint && (melee || (!input.attack && !input.focus)) && input.axis.y > .1f;
-            float speed = p.sprint ? 8.5f : p.focus ? 3.6f : 5.95f;
-            // 持蝴蝶刀小幅提升移速（+10%），人类与 AI 同等适用，零数值偏袒
-            if (melee) speed *= 1.10f;
+            bool melee = IsMelee(p.gun), utility = IsGrenade(p.gun);
+            bool wantCrouch = input.crouch;
+            if (!wantCrouch && p.crouch)
+            {
+                // 起身头顶净空检测：防止在矮掩体下方起身穿模
+                if (Physics.SphereCast(p.Pos + Vector3.up * .50f, .30f, Vector3.up, out _, StandHeight - .54f, 1, QueryTriggerInteraction.Ignore))
+                    wantCrouch = true;
+            }
+            p.crouch = wantCrouch;
+            p.crouchBlend = Mathf.MoveTowards(p.crouchBlend, p.crouch ? 1f : 0f, dt * 10f);
+            float h = Mathf.Lerp(StandHeight, CrouchHeight, p.crouchBlend);
+            if (Mathf.Abs(p.motor.height - h) > .001f)
+            {
+                p.motor.height = h;
+                p.motor.center = new Vector3(0f, h * .5f, 0f);
+            }
+            p.yaw = input.yaw; p.pitch = input.pitch; p.focus = !melee && !utility && input.focus;
+            p.sprint = !p.crouch && input.sprint && (melee || utility || (!input.attack && !input.focus)) && input.axis.y > .1f;
+            float speed = p.crouch ? 3.25f : p.sprint ? 8.5f : p.focus ? 3.6f : 5.95f;
+            // 持蝴蝶刀或手雷小幅提升移速（+10%），人类与 AI 同等适用，零数值偏袒
+            if (melee || utility) speed *= 1.10f;
             var target = Quaternion.Euler(0, p.yaw, 0) * new Vector3(input.axis.x, 0, input.axis.y) * speed;
             // Integrate the accelerating segment, then coast if target speed was
             // reached partway through the frame. Keep a single controller sweep.
@@ -790,7 +844,7 @@ namespace Skybreak
             {
                 var other = roster[k];
                 if (!other.Alive || !IsTeammate(me, other)) continue;
-                if (TestHitZones(origin, ray, other.Pos, other.yaw, dist, out _, out _))
+                if (TestHitZones(origin, ray, other.Pos, other.yaw, dist, out _, out _, other.crouchBlend))
                 {
                     aimingTeammate = true;
                     return;
@@ -830,10 +884,10 @@ namespace Skybreak
             foreach (var p in roster)
             {
                 p.body.rotation = Quaternion.Euler(0, p.yaw, 0);
-                if (p.rig != null) p.rig.Pose(p.pitch, p.pace, p.Alive, p.gun, p.shield > 0);
-                if (p.Alive && p.pace > .18f && (p.grounded || (client && p != me)) && (p.steps -= dt) <= 0)
+                if (p.rig != null) p.rig.Pose(p.pitch, p.pace, p.Alive, p.gun, p.shield > 0, p.crouch);
+                if (p.Alive && (!p.crouch || p.pace > .26f) && p.pace > .18f && (p.grounded || (client && p != me)) && (p.steps -= dt) <= 0)
                 {
-                    p.steps = Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me);
+                    p.steps = p.crouch ? Mathf.Lerp(.70f, .44f, p.pace) : Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me);
                 }
             }
             if (ShowingArmoryPreview) { UpdateArmoryPreview(); return; }
@@ -869,7 +923,7 @@ namespace Skybreak
                 return;
             }
             UpdateTeammateAimCheck();
-            bool wantScope = !IsMelee(me.gun) && me.focus && me.reload <= 0 && !(me.gun == WeaponSniper && me.cool > .15f);
+            bool wantScope = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.focus && me.reload <= 0 && !(me.gun == WeaponSniper && me.cool > .15f);
             focusPhase = Mathf.MoveTowards(focusPhase, wantScope ? 1 : 0, dt * (me.gun == WeaponSniper ? 6.8f : 5.8f));
             ad = focusPhase * focusPhase * (3 - 2 * focusPhase);
             feel.Step(dt);
@@ -879,7 +933,7 @@ namespace Skybreak
             view.fieldOfView = FeelSpring.AdsFov(baseFov, zoomAmount, ad, me.gun, WeaponOpticOf(me.gun));
             gunCam.fieldOfView = Mathf.Lerp(68, 48, ad);
             gun.SetSkin(WeaponSkinKeyOf(me.gun));
-            float progress = !IsMelee(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
+            float progress = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
             gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint);
         }
     }

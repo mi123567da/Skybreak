@@ -305,8 +305,10 @@ namespace Skybreak
                 }
             });
 
-            Case("v0.4.0 per-weapon optics and Armory layout bounds stay valid", () => {
-                Check(Math.Abs(FeelSpring.WeaponZoomFactor(5, 4)) < 0.0001f, "BF-1 melee must never zoom");
+            Case("v0.5.0 per-weapon optics and Armory layout bounds stay valid", () => {
+                Check(FeelSpring.WeaponZoomFactor(5, 4) > 0f, "P-19 pistol iron sight should zoom");
+                Check(Math.Abs(FeelSpring.WeaponZoomFactor(6, 4)) < 0.0001f, "BF-1 melee must never zoom");
+                Check(Math.Abs(FeelSpring.WeaponZoomFactor(7, 4)) < 0.0001f, "HE-1 grenade must never zoom");
                 Check(FeelSpring.WeaponZoomFactor(0, 4) > FeelSpring.WeaponZoomFactor(0, 2), "8x optic must zoom more than 2x");
                 Check(FeelSpring.WeaponZoomFactor(4, 0) >= 2.0f, "SR-9 default optic must be high magnification");
                 Check(FeelSpring.AdsFov(72f, 15f, 1f, 0, 4) < FeelSpring.AdsFov(72f, 15f, 1f, 0, 1), "8x ADS FOV must be narrower than 1x");

@@ -139,9 +139,9 @@ namespace Skybreak
             float cell=(w-84-24)/3;
             string[] heads={"1  移动与瞄准","2  开火与换枪","3  赢下这一局"};
             string[][] lines={
-                new[]{"W A S D  移动","鼠标  转向","左 Shift  冲刺 · 空格  跳跃"},
-                new[]{"左键  开火 · 右键  瞄准","R  换弹","1–6 / Q / 滚轮  切换武器"},
-                new[]{"先拿 12 次击杀","时间结束时，击杀领先","Tab  战绩  ·  Esc  菜单"}
+                new[]{"W A S D  移动 · Ctrl  下蹲","鼠标  转向","左 Shift  冲刺 · 空格  跳跃"},
+                new[]{"左键  开火 · 右键  瞄准","R  换弹 · F  检视甩刀","1主枪 2手枪 3刀 4手雷 / Q"}
+                ,new[]{"先拿 12 次击杀","一条命锁定一把主枪","Tab  战绩  ·  Esc  菜单"}
             };
             for(int i=0;i<3;i++){
                 float x=left+42+(cell+12)*i;
@@ -191,11 +191,14 @@ namespace Skybreak
             Box(x,y+h-76,w,76,A(Ink,.76f));
             Box(x,y,2,h,A(Paper,.14f));
             Box(x+w-2,y,2,h,A(Paper,.14f));
-            Txt(Models[pw]+"   ·   "+Classes[pw],x+18,y+8,w-160,28,22,Paper,0,2);
+            string primaryTag=IsPrimary(pw)&&pw==preferredPrimary?"   [当前主枪]":"";
+            Txt(Models[pw]+"   ·   "+Classes[pw]+primaryTag,x+18,y+8,w-150,28,22,Paper,0,2);
             Txt("涂装："+WeaponSkinLabelOf(pw)+"   |   倍镜："+WeaponOpticLabelOf(pw),x+18,y+36,w-140,22,14,Ice,0,1);
             if(Button("重置视角","",x+w-128,y+12,114,38)){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
             string stats=IsMelee(pw)
                 ?"伤害：轻击 50  ·  重击 75  ·  背刺 120   |   持刀移速 +10%"
+                :IsGrenade(pw)
+                ?"破片伤害：中心 105 · 半径 6.5m · 2.0s 引信   |   0 友伤 · 击杀 +1 颗"
                 :"部位伤害：头 "+ZoneDamage(pw,HitZone.Head)+"  ·  胸 "+ZoneDamage(pw,HitZone.Chest)+"  ·  腹 "+ZoneDamage(pw,HitZone.Abdomen)+"  ·  大腿 "+ZoneDamage(pw,HitZone.Thigh)+"  ·  四肢 "+ZoneDamage(pw,HitZone.Limbs);
             Txt(stats,x+18,y+h-66,w-36,26,15,Acid,0,1);
             Txt("按住左键 360° 旋转预览  ·  滚轮缩放  ·  双击复位",x+18,y+h-36,w-36,24,14,Muted,0,1);
@@ -312,29 +315,30 @@ namespace Skybreak
                 }
                 float stripY=cy+rH+6f;
                 float stripH=compact?28f:32f;
-                float sw=(w-20f)/Weapons;
+                float sw=(w-(Weapons-1)*4f)/Weapons;
                 for(int i=0;i<Weapons;i++){
                     var sr=new Rect(x+(sw+4f)*i,stripY,sw,stripH);
                     bool sOver=sr.Contains(Event.current.mousePosition);
                     bool sSel=armoryWeapon==i;
                     Box(sr.x,sr.y,sw,stripH,sSel?Acid:A(Paper,sOver?.22f:.09f));
-                    Txt(Models[i],sr.x,sr.y,sw,stripH,12,sSel?Ink:Paper,1,1);
+                    if(IsPrimary(i)&&i==preferredPrimary)Box(sr.x,sr.y+stripH-3f,sw,3f,sSel?Ink:Ice);
+                    Txt(Models[i],sr.x,sr.y,sw,stripH,11,sSel?Ink:Paper,1,1);
                     if(sOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
                         armoryWeapon=i;ApplyWeaponSkin();Event.current.Use();sound.Cue("click");
                     }
                 }
                 float skinY=stripY+stripH+8f;
                 int sIdx=WeaponSkinOf(armoryWeapon);
-                if(Stepper("该枪涂装",WeaponSkinLabelOf(armoryWeapon),ref sIdx,0,WeaponSkinKeys.Length-1,x,skinY,w,rH,true)){
+                if(Stepper("该装备涂装",WeaponSkinLabelOf(armoryWeapon),ref sIdx,0,WeaponSkinKeys.Length-1,x,skinY,w,rH,true)){
                     weaponSkins[armoryWeapon]=sIdx;
                     ApplyWeaponSkin();
                     Save();
                 }
                 float opticY=skinY+rH+6f;
-                if(IsMelee(armoryWeapon)){
+                if(IsMelee(armoryWeapon)||IsGrenade(armoryWeapon)||armoryWeapon==WeaponPistol){
                     Box(x,opticY,w,rH,A(Paper,.06f));
                     Txt("倍镜选择",x+18,opticY,w-180,rH,18,Muted,0,1);
-                    Txt("近战无倍镜",x+w-164,opticY,146,rH,16,Muted,1,1);
+                    Txt(WeaponOpticLabelOf(armoryWeapon),x+w-164,opticY,146,rH,16,Muted,1,1);
                 }else{
                     int oIdx=WeaponOpticOf(armoryWeapon);
                     if(Stepper("倍镜选择",WeaponOpticLabelOf(armoryWeapon),ref oIdx,0,FeelSpring.OpticNames.Length-1,x,opticY,w,rH,true)){
@@ -343,10 +347,18 @@ namespace Skybreak
                     }
                 }
                 float applyY=opticY+rH+8f;
-                float btnH=compact?38f:42f;
-                if(Button("涂装应用到全部武器","同步 6 件武器",x,applyY,w,btnH)){
-                    SetAllWeaponSkins(WeaponSkinOf(armoryWeapon));
-                    Save();
+                float btnH=compact?36f:40f;
+                if(IsPrimary(armoryWeapon)){
+                    bool isMain=preferredPrimary==armoryWeapon;
+                    if(Button(isMain?"已设为出战主枪":"设为出战主枪",isMain?"下次重生生效":"1号槽锁定",x,applyY,w,btnH,isMain)){
+                        preferredPrimary=armoryWeapon;
+                        Save();
+                    }
+                }else{
+                    if(Button("涂装应用到全部装备","同步 8 件装备",x,applyY,w,btnH)){
+                        SetAllWeaponSkins(WeaponSkinOf(armoryWeapon));
+                        Save();
+                    }
                 }
                 float resetY=applyY+btnH+6f;
                 if(Button("恢复该武器默认","默认涂装与默认倍镜",x,resetY,w,btnH)){
@@ -356,7 +368,7 @@ namespace Skybreak
                     Save();
                 }
                 float noteY=resetY+btnH+6f;
-                Txt("视角放大保持默认，可在此按单枪单独修改倍镜。",x,noteY,w,24,14,Muted);
+                Txt("一条命固定 1 把主枪（当前："+Models[preferredPrimary]+"）+ 手枪 + 蝴蝶刀 + 手雷。",x,noteY,w,24,14,Ice);
             }
             return MenuLayout.SettingsContentEnd(y,page,compact,true,preferredMode==1);
         }
@@ -515,8 +527,8 @@ namespace Skybreak
                         Txt("键盘和鼠标可重设，手柄保留标准布局。ESC 取消监听。",left,resetY+48f,w+120,24,15,Muted);
                         contentEnd=MenuLayout.ControlsContentEnd(y,RebindCount,true,compact);
                     }else{
-                        string[] names={"移动     /     冲刺","跳跃","开火     /     瞄准","换弹","切换武器","检视蝴蝶刀","查看战绩","暂停菜单","切换全屏","性能统计"};
-                        string[] binds={"W A S D    /    SHIFT","SPACE","鼠标左键   /   右键","R","1–6  /  Q  /  滚轮","F","TAB","ESC / 手柄 START","F11   /   ALT + ENTER","F3"};
+                        string[] names={"移动     /     冲刺","跳跃     /     下蹲","开火     /     瞄准","换弹","战术配装","检视蝴蝶刀","查看战绩","暂停菜单","切换全屏","性能统计"};
+                        string[] binds={"W A S D    /    SHIFT","SPACE    /    LEFT CTRL","鼠标左键   /   右键","R","1主枪 2手枪 3刀 4雷 / Q","F","TAB","ESC / 手柄 START","F11   /   ALT + ENTER","F3"};
                         for(int i=0;i<names.Length;i++){
                             float row=y+rowStep*i;
                             Txt(names[i],left,row,w,rowStep,16,Paper);

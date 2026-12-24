@@ -122,7 +122,7 @@ namespace Skybreak
 
         public void Shot(Vector3 muzzle, Vector3 end, Vector3 normal, bool flesh, int weapon, bool mine)
         {
-            if (!isActiveAndEnabled || weapon == 5) return;
+            if (!isActiveAndEnabled || weapon >= 6) return;
             float now = Clock();
             if ((uint)weapon >= 5) weapon = 0;
             bool pellet = weapon == 1;
@@ -171,6 +171,18 @@ namespace Skybreak
         public void Spawn(Vector3 feet)
         {
             if (isActiveAndEnabled) fx.Pulse(feet, true, Clock());
+        }
+
+        public void Explode(Vector3 pos)
+        {
+            if (!isActiveAndEnabled) return;
+            float now = Clock();
+            fx.Pulse(pos, false, now);
+            fx.Pulse(pos + Vector3.up * 0.45f, true, now);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(1.6f, 1.1f, 1.2f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-1.5f, 1.3f, 1.1f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(0.4f, 1.4f, -1.7f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-0.9f, 0.9f, -1.3f), Vector3.up, false, 1, false, now, true, false);
         }
 
         // Call on each client before changing the camera or spawning the next round.

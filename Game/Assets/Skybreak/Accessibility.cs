@@ -63,10 +63,10 @@ namespace Skybreak
         public string WeaponSkinKey => WeaponSkinKeys[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinKeys.Length-1)];
         public string WeaponSkinLabel => WeaponSkinNames[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinNames.Length-1)];
         public int WeaponSkinOf(int w)=>weaponSkins[Mathf.Clamp(w,0,Weapons-1)];
-        public int WeaponOpticOf(int w)=>IsMelee(w)?0:weaponOptics[Mathf.Clamp(w,0,Weapons-1)];
+        public int WeaponOpticOf(int w)=>(IsMelee(w)||IsGrenade(w)||w==WeaponPistol)?0:weaponOptics[Mathf.Clamp(w,0,Weapons-1)];
         public string WeaponSkinKeyOf(int w)=>WeaponSkinKeys[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinKeys.Length-1)];
         public string WeaponSkinLabelOf(int w)=>WeaponSkinNames[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinNames.Length-1)];
-        public string WeaponOpticLabelOf(int w)=>IsMelee(w)?"近战无倍镜":FeelSpring.OpticNames[Mathf.Clamp(WeaponOpticOf(w),0,FeelSpring.OpticNames.Length-1)];
+        public string WeaponOpticLabelOf(int w)=>IsMelee(w)?"近战无倍镜":IsGrenade(w)?"投掷物无倍镜":w==WeaponPistol?"手枪机瞄":FeelSpring.OpticNames[Mathf.Clamp(WeaponOpticOf(w),0,FeelSpring.OpticNames.Length-1)];
         public string RenderScaleLabel => Mathf.RoundToInt(renderScalePercent)+"%";
 
         void SetAllWeaponSkins(int idx)
@@ -90,7 +90,7 @@ namespace Skybreak
             weaponSkinIndex=WeaponSkinIndexOf(PlayerPrefs.GetString("skybreak.weaponSkin",DefaultWeaponSkin));
             for(int i=0;i<Weapons;i++){
                 weaponSkins[i]=WeaponSkinIndexOf(PlayerPrefs.GetString("sky_wskin_"+i,WeaponSkinKey));
-                weaponOptics[i]=IsMelee(i)?0:Mathf.Clamp(PlayerPrefs.GetInt("sky_woptic_"+i,0),0,FeelSpring.OpticNames.Length-1);
+                weaponOptics[i]=(IsMelee(i)||IsGrenade(i)||i==WeaponPistol)?0:Mathf.Clamp(PlayerPrefs.GetInt("sky_woptic_"+i,0),0,FeelSpring.OpticNames.Length-1);
             }
             renderScalePercent=PlayerPrefs.HasKey("renderScale")
                 ? Mathf.Clamp(PlayerPrefs.GetInt("renderScale",100),70,100)
@@ -132,6 +132,7 @@ namespace Skybreak
             look.AddBinding("<Gamepad>/rightStick",groups:"Gamepad");
             jump.AddBinding("<Gamepad>/buttonSouth",groups:"Gamepad");
             run.AddBinding("<Gamepad>/leftStickPress",groups:"Gamepad");
+            crouchAction.AddBinding("<Gamepad>/buttonEast",groups:"Gamepad");
             reload.AddBinding("<Gamepad>/buttonWest",groups:"Gamepad");
             escape.AddBinding("<Gamepad>/start",groups:"Gamepad");
             scores.AddBinding("<Gamepad>/select",groups:"Gamepad");
@@ -155,6 +156,7 @@ namespace Skybreak
             rebindRows.Add(new RebindRow("右移",walk,4,"<Keyboard>"));
             rebindRows.Add(new RebindRow("跳跃",jump,0,"<Keyboard>"));
             rebindRows.Add(new RebindRow("冲刺",run,0,"<Keyboard>"));
+            rebindRows.Add(new RebindRow("下蹲",crouchAction,0,"<Keyboard>"));
             rebindRows.Add(new RebindRow("开火",fire,0,"<Mouse>"));
             rebindRows.Add(new RebindRow("瞄准",scope,0,"<Mouse>"));
             rebindRows.Add(new RebindRow("换弹",reload,0,"<Keyboard>"));

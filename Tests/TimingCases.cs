@@ -22,11 +22,14 @@ namespace Skybreak
         }
         static List<float> Times(int hz,int gun,int count,bool reload=false,bool swap=false)
         {
-            var h=Grounded();var p=h.me;p.gun=swap?0:gun;
+            var h=Grounded();var p=h.me;
+            if(IsPrimary(gun) && !swap)p.primaryGun=gun;
+            p.gun=swap?0:gun;
             if(reload)p.clip[gun]=1;
             var result=new List<float>();int shots=h.shotsSeen;
             for(int frame=0;frame<10*hz && result.Count<count;frame++){
-                h.Simulate(p,new Intent{gun=gun,attack=true,reload=reload && frame==0},1f/hz);
+                bool fire=!IsSemiAuto(gun) || !swap || (frame>0 && p.cool<=1f/hz+.0001f);
+                h.Simulate(p,new Intent{gun=gun,attack=fire,reload=reload && frame==0},1f/hz);
                 if(shots!=h.shotsSeen){
                     Check(h.shotsSeen==shots+1,"multiple trigger pulls on one frame");
                     result.Add(frame/(float)hz);shots=h.shotsSeen;
@@ -48,7 +51,7 @@ namespace Skybreak
             }
             var rifle=Times(hz,0,31);
             m.rifle30=rifle[29];m.rifle31=rifle[30];
-            m.shotgun8=Times(hz,1,8)[7];m.manual=Times(hz,0,1,true)[0];m.swap=Times(hz,1,1,false,true)[0];
+            m.shotgun8=Times(hz,1,8)[7];m.manual=Times(hz,0,1,true)[0];m.swap=Times(hz,WeaponPistol,1,false,true)[0];
             Time.unscaledTime=1;h=Host();var c=Attach(h);
             h.packetTimer=MatchSnapshotPeriod;h.wire.sent.Clear();c.wire.sent.Clear();
             for(int i=0;i<hz*2;i++){
@@ -266,8 +269,8 @@ namespace Skybreak
             Case("gun swap cancels reload without granting rounds",()=>{
                 var h=Grounded();var p=h.me;p.clip[0]=4;
                 h.Simulate(p,new Intent{reload=true},1f/60);
-                h.Simulate(p,new Intent{gun=1,attack=true},1f/60);
-                Check(p.clip[0]==4 && p.stock[0]==120 && p.clip[1]==7 && p.reload==0 && p.cool>0,"switch/reload order");
+                h.Simulate(p,new Intent{gun=WeaponPistol,attack=true},1f/60);
+                Check(p.clip[0]==4 && p.stock[0]==120 && p.clip[WeaponPistol]==Mag[WeaponPistol] && p.reload==0 && p.cool>0,"switch/reload order");
             });
             Case("mixed 60/240 Hz delayed sprint and reversal",()=>DelayedSprint(60,240));
             Case("mixed 240/60 Hz delayed sprint and reversal",()=>DelayedSprint(240,60));

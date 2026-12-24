@@ -184,12 +184,12 @@ namespace Skybreak
                 Check(p.clip[0]==30 && h.ByPeer(1)==null,"rejected peer fired or retained a seat");
             });
             Case("invalid input flags and trailing payload are rejected",()=>{
-                for(int flag=0;flag<5;flag++){
+                for(int flag=0;flag<6;flag++){
                     var h=Host();Attach(h);var p=h.ByPeer(1);
                     byte bad=(byte)(flag%2==0?2:255);
                     var invalidFlag=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
-                        for(int i=0;i<5;i++)w.Write(i==flag?bad:(byte)0);
+                        for(int i=0;i<6;i++)w.Write(i==flag?bad:(byte)0);
                     });
                     h.wire.incoming.Enqueue((1,invalidFlag));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted non-boolean input flag "+flag);
@@ -198,7 +198,7 @@ namespace Skybreak
                     var h=Host();Attach(h);var p=h.ByPeer(1);
                     var trailing=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
-                        w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
+                        w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
                     }).Concat(new byte[]{0x7f}).ToArray();
                     h.wire.incoming.Enqueue((1,trailing));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted input trailing payload");
@@ -507,19 +507,20 @@ namespace Skybreak
             });
             Case("all weapon slots round-trip without aliasing",()=>{
                 var h=Host();var c=Attach(h);var p=h.ByPeer(1);
-                for(int w=0;w<Weapons;w++){p.clip[w]=IsMelee(w)?0:w+1;p.stock[w]=IsMelee(w)?0:2*w+5;}
-                p.gun=3;h.me.gun=2;h.SendSnapshot();ToClient(h,c);
+                for(int w=0;w<Weapons;w++){p.clip[w]=IsMelee(w)?0:Math.Min(Mag[w],w+1);p.stock[w]=IsMelee(w)?0:Math.Min(5*Mag[w],2*w+5);}
+                p.primaryGun=3;p.gun=3;h.me.primaryGun=2;h.me.gun=2;h.SendSnapshot();ToClient(h,c);
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
-            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1),(115,1),(0,0)};
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1),(115,1),(32,1),(0,0),(0,0)};
             for(int weapon=0;weapon<Weapons;++weapon){
-                if(IsMelee(weapon))continue;
+                if(IsMelee(weapon)||IsGrenade(weapon))continue;
                 int w=weapon;
                 Case(Models[w]+" single shot body damage and impact count",()=>{
                     var h=Grounded();Attach(h);var target=h.ByPeer(1);
                     target.shield=0;target.Place(Vector3.forward*5);
                     UnityEngine.Random.testSpread=Vector2.zero;
+                    if(IsPrimary(w))h.me.primaryGun=w;
                     h.me.gun=w;h.me.pitch=3.2f; // Aim from eye level (1.59m) at the chest (~1.31m), 5 m away.
                     h.Simulate(h.me,new Intent{gun=w,attack=true,pitch=h.me.pitch},1f/60);
                     // Each hit emits one Shot to this peer. Only the first increments ownShots.
@@ -531,14 +532,43 @@ namespace Skybreak
                         && effects==expected.effects,$"expected damage={expected.damage} effects={expected.effects}");
                 });
                 Case(Models[w]+" partial reload and respawn",()=>{
-                    var h=Grounded();var p=h.me;p.gun=w;p.clip[w]=Mag[w]-4;p.stock[w]=3;
+                    var h=Grounded();var p=h.me;
+                    if(IsPrimary(w)){h.preferredPrimary=w;p.primaryGun=w;}
+                    p.gun=w;p.clip[w]=Mag[w]-4;p.stock[w]=3;
                     h.Simulate(p,new Intent{gun=w,reload=true},.01f);
                     Check(p.reload>0 && p.stock[w]==3,"instant transfer");
                     for(int n=0;n<260;n++)h.Simulate(p,new Intent{gun=w},.01f);
                     Check(p.clip[w]==Mag[w]-1 && p.stock[w]==0 && p.reload==0,"reload cap");
-                    h.Respawn(p);Check(p.gun==w && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
+                    h.Respawn(p);Check((IsPrimary(w)?p.gun==w:p.gun==p.primaryGun) && p.clip[w]==Mag[w] && p.stock[w]>0,"lost weapon");
                 });
             }
+            Case("one primary per life blocks unowned primary swap while allowing pistol/knife/grenade",()=>{
+                var h=Grounded();var p=h.me;p.primaryGun=0;p.gun=0;
+                h.Simulate(p,new Intent{gun=4},.01f);
+                Check(p.gun==0,"unowned primary swap leaked: "+p.gun);
+                h.Simulate(p,new Intent{gun=WeaponPistol},.01f);
+                Check(p.gun==WeaponPistol,"pistol swap failed");
+                h.Simulate(p,new Intent{gun=WeaponKnife},.01f);
+                Check(p.gun==WeaponKnife,"knife swap failed");
+                h.Simulate(p,new Intent{gun=WeaponGrenade},.01f);
+                Check(p.gun==WeaponGrenade,"grenade swap failed");
+            });
+            Case("crouch lowers analytical head hitbox from 1.63m to 1.15m",()=>{
+                bool standHit=TestHitZones(new Vector3(0,1.63f,-5),Vector3.forward,Vector3.zero,0,20,out _,out HitZone sz,0f);
+                bool crouchMiss=TestHitZones(new Vector3(0,1.63f,-5),Vector3.forward,Vector3.zero,0,20,out _,out _,1f);
+                bool crouchHit=TestHitZones(new Vector3(0,1.15f,-5),Vector3.forward,Vector3.zero,0,20,out _,out HitZone cz,1f);
+                Check(standHit && sz==HitZone.Head && !crouchMiss && crouchHit && cz==HitZone.Head,"crouch hitbox mismatch");
+            });
+            Case("HE-1 grenade blast damages enemy with zero friendly fire",()=>{
+                var h=Grounded();h.matchMode=1;h.me.faction=0;
+                var ally=h.AddPilot(++h.nextId,"ALLY",true,-1,0);h.Respawn(ally);
+                var foe=h.AddPilot(++h.nextId,"FOE",true,-1,1);h.Respawn(foe);
+                ally.shield=0;foe.shield=0;ally.hp=100;foe.hp=100;
+                ally.Place(new Vector3(1,0,0));foe.Place(new Vector3(1.2f,0,0));h.me.Place(new Vector3(20,0,0));
+                h.DetonateGrenade(h.me,Vector3.zero);
+                Check(ally.hp==100,"grenade friendly fire leaked");
+                Check(!foe.Alive,"close grenade must eliminate enemy, hp="+foe.hp);
+            });
             Case("BF-1 butterfly knife slash, heavy thrust and backstab one-shot",()=>{
                 var h=Grounded();Attach(h);var target=h.ByPeer(1);
                 target.shield=0;target.hp=100;target.Place(new Vector3(0,0,1.4f));target.yaw=180;
@@ -554,17 +584,17 @@ namespace Skybreak
             Case("VX-45 keeps close damage and starts falloff before rifle range",()=>{
                 var close=Grounded();Attach(close);var closeTarget=close.ByPeer(1);
                 closeTarget.shield=0;closeTarget.Place(Vector3.forward*5);
-                close.me.gun=2;close.me.pitch=5;UnityEngine.Random.testSpread=Vector2.zero;
+                close.me.primaryGun=2;close.me.gun=2;close.me.pitch=5;UnityEngine.Random.testSpread=Vector2.zero;
                 close.Shoot(close.me);
                 Check(close.lastDamage==15,"close VX damage "+close.lastDamage);
                 var far=Grounded();Attach(far);var farTarget=far.ByPeer(1);
                 farTarget.shield=0;farTarget.Place(Vector3.forward*20);
-                far.me.gun=2;far.me.pitch=1.2f;UnityEngine.Random.testSpread=Vector2.zero;
+                far.me.primaryGun=2;far.me.gun=2;far.me.pitch=1.2f;UnityEngine.Random.testSpread=Vector2.zero;
                 far.Shoot(far.me);
                 Check(far.lastDamage<15 && far.lastDamage>=9,"mid-range VX damage "+far.lastDamage);
             });
             Case("MR-12 fires once per press even after cooldown",()=>{
-                var h=Grounded();var p=h.me;p.gun=3;
+                var h=Grounded();var p=h.me;p.primaryGun=3;p.gun=3;
                 for(int n=0;n<240;n++)h.Simulate(p,new Intent{gun=3,attack=true},.01f);
                 Check(p.clip[3]==11,"repeated fire");
                 h.Simulate(p,new Intent{gun=3},.01f);
@@ -572,7 +602,7 @@ namespace Skybreak
                 Check(p.clip[3]==10,"missed follow-up");
             });
             Case("MR-12 remote click coalesced before a host frame",()=>{
-                var h=Host();var c=Attach(h);var p=h.ByPeer(1);p.gun=3;p.cool=0;
+                var h=Host();var c=Attach(h);var p=h.ByPeer(1);p.primaryGun=3;p.gun=3;p.cool=0;
                 c.Submit(new Intent{gun=3,attack=true});c.Submit(new Intent{gun=3});
                 ToHost(c,h);Frame(h);for(int n=0;n<32;n++)Frame(h);
                 Check(p.clip[3]==11 && !p.held,"wrong shot count");
@@ -650,8 +680,8 @@ namespace Skybreak
                     foreach(var p in host.roster){
                         w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);w.Write((byte)p.faction);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write(p.shield);w.Write(p.respawn);
-                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.reload);w.Write(p.cool);
+                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
+                        w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                         for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
                 });
@@ -663,9 +693,9 @@ namespace Skybreak
                     var p=h.ByPeer(peer);
                     p.Place(new Vector3(-3.125f*peer,.25f,4.5f*peer));
                     p.yaw=123.5f-peer*17;p.pitch=-12.25f+peer*3;p.pace=.75f;p.hp=88-peer*5;
-                    p.kills=peer;p.deaths=peer-1;p.gun=peer%Weapons;p.shield=.5f;p.respawn=.25f;
-                    p.sprint=peer%2==0;p.focus=peer%2==1;p.reload=IsMelee(p.gun)?0f:.35f;p.cool=.08f;
-                    for(int n=0;n<Weapons;n++){p.clip[n]=IsMelee(n)?0:Math.Min(Mag[n],n+peer);p.stock[n]=IsMelee(n)?0:Mag[n]+n;}
+                    p.kills=peer;p.deaths=peer-1;p.gun=peer%Weapons;p.primaryGun=peer%PrimaryCount;p.shield=.5f;p.respawn=.25f;
+                    p.sprint=peer%2==0;p.focus=peer%2==1;p.crouch=peer%2==1;p.reload=(IsMelee(p.gun)||IsGrenade(p.gun))?0f:.35f;p.cool=.08f;
+                    for(int n=0;n<Weapons;n++){p.clip[n]=(IsMelee(n)||IsGrenade(n))?0:Math.Min(Mag[n],n+peer);p.stock[n]=(IsMelee(n)||IsGrenade(n))?0:Mag[n]+n;}
                     clients.Add(c);
                 }
                 // Match phase (ASCII names, empty winner)
@@ -684,11 +714,11 @@ namespace Skybreak
                 }
                 // Input, Shot and Damage packets
                 var sampleClient=clients[0];
-                var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false};
+                var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false,crouch=true};
                 sampleClient.wire.sent.Clear();Time.unscaledTime+=1;sampleClient.Submit(cmd);
                 var expectedInput=Packet(Msg.Input,w=>{
                     w.Write(sampleClient.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
-                    w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);
+                    w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);w.Write(cmd.crouch);
                 });
                 Check(sampleClient.wire.sent.Last().data.SequenceEqual(expectedInput),"reused input buffer differs from BinaryWriter");
                 h.wire.sent.Clear();

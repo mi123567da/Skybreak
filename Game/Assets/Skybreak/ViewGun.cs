@@ -22,12 +22,12 @@ namespace Skybreak
             public Vector3 magSocket, support, boltHome;
             public Vector3 hip, angles, magGrip, wrist = M(54,-171,-104);
             public float eye, rate, kick, flame;
-            public bool cycling, lit, isSniper, isMelee;
+            public bool cycling, lit, isSniper, isMelee, isPistol, isGrenade;
             public float lastAim;
         }
 
         readonly List<Object> owned = new List<Object>(48);
-        readonly Rig[] rigs = new Rig[6];
+        readonly Rig[] rigs = new Rig[8];
         Rig active;
         Transform mount, supportHand, leftArm, rightArm;
         Material metal, alloy, fabric, dotInk, flameInk;
@@ -36,6 +36,7 @@ namespace Skybreak
         float gait, run, movement, swayX, swayY, reloadPhase, swapTime = 1f;
         float shotTime = 1.4f, recoil, velocity, currentAim;
         float inspectTime = 1f, meleeTime = 1f;
+        float throwCharge, throwReleaseTime = 1f;
         float motion = .65f, flash = .55f;
         float carriedWork, eye;
         Vector3 restHip, restAngles;
@@ -96,10 +97,24 @@ namespace Skybreak
         public void Fire()
         {
             if (active == null) return;
+            if (active.isGrenade) { ThrowRelease(); return; }
             shotTime = 0f;
             shotFrame = Time.frameCount;
-            velocity = Mathf.Min(82f, velocity + (active.isSniper ? 82f : 74f));
+            velocity = Mathf.Min(82f, velocity + (active.isSniper ? 82f : active.isPistol ? 64f : 74f));
             if (flash > 0f && !active.isMelee) UpdateFlash();
+        }
+
+        public void ThrowPrep(float charge01)
+        {
+            throwCharge = Mathf.Clamp01(charge01);
+            if (active != null && active.isGrenade) settledAim = false;
+        }
+
+        public void ThrowRelease()
+        {
+            throwReleaseTime = 0f;
+            throwCharge = 0f;
+            settledAim = false;
         }
 
         public void Inspect()
@@ -124,7 +139,7 @@ namespace Skybreak
 
         void UpdateFlash()
         {
-            if (active == null || active.isMelee || active.flash == null) return;
+            if (active == null || active.isMelee || active.isGrenade || active.flash == null) return;
             float age = shotTime / (active == rigs[1] || active.isSniper ? .064f : .048f);
             bool show = flash > 0f && age < 1f;
             if (show)
@@ -154,17 +169,20 @@ namespace Skybreak
             gun.root.gameObject.SetActive(true);
             if (gun.bolt != null) { gun.bolt.localPosition = gun.boltHome; gun.bolt.localRotation = Quaternion.identity; }
             if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
-            if (supportHand != null) supportHand.gameObject.SetActive(!gun.isMelee);
-            if (leftArm != null) leftArm.gameObject.SetActive(!gun.isMelee);
+            bool twoHand = !gun.isMelee && !gun.isPistol && !gun.isGrenade;
+            if (supportHand != null) supportHand.gameObject.SetActive(twoHand);
+            if (leftArm != null) leftArm.gameObject.SetActive(twoHand);
             shotTime = 1.4f;
             swapTime = 0f;
             inspectTime = 1f;
             meleeTime = 1f;
+            throwCharge = 0f;
+            throwReleaseTime = 1f;
             meleeHeavy = false;
             settledAim = false;
             carriedWork = ReloadWeight(reloadPhase);
             reloadPhase = 0f;
-            movingHand = !gun.isMelee;
+            movingHand = twoHand;
         }
 
         static float ReloadWeight(float t) => Ease(0f,.235f,t) * (1f - Ease(.72f,1f,t));
@@ -188,8 +206,9 @@ namespace Skybreak
             if (gun.bolt != null) { gun.bolt.localPosition = gun.boltHome; gun.bolt.localRotation = Quaternion.identity; }
             if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
             if (gun.magazine != null) { gun.magazine.SetLocalPositionAndRotation(gun.magSocket, Quaternion.identity); }
-            movingHand = !gun.isMelee;
-            // 按 ConsoleUI 左侧 3D 视口矩形计算 NDC 中心，确保 6 把枪居中且不被左右边栏裁切。
+            movingHand = !gun.isMelee && !gun.isPistol && !gun.isGrenade;
+            // 按 ConsoleUI 左侧 3D 视口矩形计算 NDC 中心，确保 8 件装备完整居中且不被左右边栏裁切。
+            int idx = (uint)weapon < (uint)rigs.Length ? weapon : 0;
             float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
             float aspect = sw / sh;
             float uiScale = Mathf.Min(sw / 1440f, sh / 900f);
@@ -202,14 +221,16 @@ namespace Skybreak
             float vpBottom = uiH - 88f - 76f;
             float ndcX = ((vpLeft + vpRight) * .5f / uiW) * 2f - 1f;
             float ndcY = 1f - ((vpTop + vpBottom) * .5f / uiH) * 2f;
-            float baseDist = weapon == 5 ? .46f : weapon == 2 ? .76f : weapon == 4 ? 1.56f : weapon == 3 ? 1.32f : weapon == 1 ? .98f : 1.08f;
+            float baseDist = idx == 7 ? .34f : idx == 6 ? .38f : idx == 5 ? .48f : idx == 2 ? .76f : idx == 4 ? 1.56f : idx == 3 ? 1.32f : idx == 1 ? .98f : 1.08f;
             float aspectPad = aspect < 1.68f ? (1.72f / Mathf.Max(1.25f, aspect)) : 1f;
-            float dist = Mathf.Clamp(baseDist * aspectPad - zoomOffset * (baseDist / .85f), .24f, 2.15f);
-            Vector3 center = weapon == 5 ? M(0, 5, 25)
-                : weapon == 4 ? M(0, -100, 306)
-                : weapon == 3 ? M(0, -98, 251)
-                : weapon == 2 ? M(0, -112, 75)
-                : weapon == 1 ? M(0, -98, 114)
+            float dist = Mathf.Clamp(baseDist * aspectPad - zoomOffset * (baseDist / .85f), .22f, 2.15f);
+            Vector3 center = idx == 7 ? M(0, -10, 0)
+                : idx == 6 ? M(0, 2, 16)
+                : idx == 5 ? M(0, -68, 22)
+                : idx == 4 ? M(0, -100, 306)
+                : idx == 3 ? M(0, -98, 251)
+                : idx == 2 ? M(0, -112, 75)
+                : idx == 1 ? M(0, -98, 114)
                 : M(0, -102, 154);
             Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
             float halfH = dist * Mathf.Tan(23f * Mathf.Deg2Rad);
@@ -223,16 +244,15 @@ namespace Skybreak
                          float deltaYaw, float deltaPitch, bool sprint)
         {
             if (active == null) return;
-            bool scatter = weapon == 1, sniper = weapon == 4, melee = weapon == 5;
-            Rig gun = rigs[(uint)weapon < (uint)rigs.Length ? weapon : 0];
+            int idx = Mathf.Clamp(weapon, 0, rigs.Length - 1);
+            bool scatter = idx == 1, sniper = idx == 4, pistol = idx == 5, melee = idx == 6, grenade = idx == 7;
+            bool twoHand = !melee && !pistol && !grenade;
+            Rig gun = rigs[idx];
             if (gun != active) Select(gun);
             if (rightArm != null && !rightArm.gameObject.activeSelf) rightArm.gameObject.SetActive(true);
             if (gun.gripHand != null && !gun.gripHand.gameObject.activeSelf) gun.gripHand.gameObject.SetActive(true);
-            if (!melee)
-            {
-                if (supportHand != null && !supportHand.gameObject.activeSelf) supportHand.gameObject.SetActive(true);
-                if (leftArm != null && !leftArm.gameObject.activeSelf) leftArm.gameObject.SetActive(true);
-            }
+            if (supportHand != null && supportHand.gameObject.activeSelf != twoHand) supportHand.gameObject.SetActive(twoHand);
+            if (leftArm != null && leftArm.gameObject.activeSelf != twoHand) leftArm.gameObject.SetActive(twoHand);
 
             float dt = Mathf.Clamp(Time.deltaTime, 0, .065f);
             float follow = 1f - Mathf.Exp(-10f * dt);
@@ -251,7 +271,7 @@ namespace Skybreak
             swayY += (Mathf.Clamp(deltaPitch * turn, -3f, 3f) - swayY) * follow;
             gait = (gait + dt * (5f + 3.3f * movement + 1.5f * run)) % (2f * Mathf.PI);
 
-            if (melee)
+            if (melee || grenade)
             {
                 reloadPhase = 0f;
             }
@@ -263,14 +283,15 @@ namespace Skybreak
                 if (reloadPhase >= 1f) reloadPhase = 0f;
             }
             float t = reloadPhase;
-            float work = melee ? 0f : Mathf.Max(ReloadWeight(t), carriedWork * (1f - Ease(0, .16f, swapTime)));
-            float aim = currentAim = melee ? 0f : Mathf.Clamp01(ads) * (1f - work);
+            float work = (melee || grenade) ? 0f : Mathf.Max(ReloadWeight(t), carriedWork * (1f - Ease(0, .16f, swapTime)));
+            float aim = currentAim = (melee || grenade) ? 0f : Mathf.Clamp01(ads) * (1f - work);
             float free = 1f - aim;
             float dash = run * (1f - work);
             swapTime = Mathf.Min(1f, swapTime + dt);
-            if (inspectTime < 1f) inspectTime = Mathf.Min(1f, inspectTime + dt * .85f);
-            if (meleeTime < 1f) meleeTime = Mathf.Min(1f, meleeTime + dt * (meleeHeavy ? 1.85f : 2.4f));
-            float dip = Ease(0f, .075f, swapTime) * (1f - Ease(.075f, .23f, swapTime));
+            if (inspectTime < 1f) inspectTime = Mathf.Min(1f, inspectTime + dt / 1.35f);
+            if (meleeTime < 1f) meleeTime = Mathf.Min(1f, meleeTime + dt * (meleeHeavy ? 1.75f : 2.5f));
+            if (throwReleaseTime < 1f) throwReleaseTime = Mathf.Min(1f, throwReleaseTime + dt * 2.2f);
+            float dip = melee ? 0f : Ease(0f, .075f, swapTime) * (1f - Ease(.075f, .23f, swapTime));
 
             if (shotTime < 1.4f && shotFrame != Time.frameCount) shotTime += dt;
             if (isFlashing) UpdateFlash();
@@ -289,35 +310,86 @@ namespace Skybreak
             float boltPull = sniper ? Ease(.28f, .54f, shotTime) * (1f - Ease(.58f, .88f, shotTime)) : 0f;
             float seat = Ease(.64f, .705f, t) * (1f - Ease(.705f, .79f, t));
             float rack = Ease(.74f, .82f, t) * (1f - Ease(.82f, .91f, t));
-            float cycle = melee ? 0f : sniper ? Mathf.Max(rack, boltPull) : Mathf.Max(rack, scatter ? pump : Mathf.Min(1f, recoil));
+            float cycle = (melee || grenade) ? 0f : sniper ? Mathf.Max(rack, boltPull) : Mathf.Max(rack, scatter ? pump : Mathf.Min(1f, recoil));
             Vector3 slide = M(0, 0, -39f * (scatter ? cycle : 0f));
-            if (!melee && (cycle > 0f || boltLift > 0f || gun.cycling))
+            if (!melee && !grenade && (cycle > 0f || boltLift > 0f || gun.cycling))
             {
-                gun.bolt.localPosition = gun.boltHome + M(0, 0, -(sniper ? 58f : 26f) * cycle);
+                float stroke = sniper ? 58f : pistol ? 28f : 26f;
+                gun.bolt.localPosition = gun.boltHome + M(0, 0, -stroke * cycle);
                 if (sniper) gun.bolt.localRotation = Quaternion.Euler(0, 0, 62f * boltLift);
                 if (scatter && gun.foreEnd != null) gun.foreEnd.localPosition = slide;
                 gun.cycling = cycle > 0f || boltLift > 0f;
             }
 
+            // 蝴蝶刀：切刀 3 段式甩刀展开（0-0.22s 起手甩开 / 0.22-0.42s 惯性翻转回抛 / 0.42-0.58s 清脆合拢定格）
+            float drawWristRoll = 0f, drawWristPitch = 0f, drawWristYaw = 0f;
+            Vector3 drawDrift = Vector3.zero;
             if (melee && gun.safeHandle != null && gun.biteHandle != null)
             {
-                float drawFlip = 1f - Ease(0f, .42f, swapTime);
-                float safeAngle = drawFlip * 174f;
-                float biteAngle = -drawFlip * 174f;
+                float safeAngle = 0f, biteAngle = 0f;
+                if (swapTime < .58f)
+                {
+                    float d = swapTime / .58f;
+                    if (d < .38f) // 0.00-0.22s 起手甩开
+                    {
+                        float u = Ease(0f, .38f, d);
+                        biteAngle = -165f * u;
+                        safeAngle = 32f * u;
+                        drawWristPitch = -14f * u;
+                        drawWristRoll = -26f * u;
+                        drawDrift = M(10f, -24f, -12f) * u;
+                    }
+                    else if (d < .72f) // 0.22-0.42s 惯性翻转回抛
+                    {
+                        float u = Ease(.38f, .72f, d);
+                        biteAngle = Mathf.Lerp(-165f, -72f, u);
+                        safeAngle = Mathf.Lerp(32f, 152f, u);
+                        drawWristPitch = Mathf.Lerp(-14f, 16f, u);
+                        drawWristYaw = Mathf.Sin(u * Mathf.PI) * -28f;
+                        drawWristRoll = Mathf.Lerp(-26f, 34f, u);
+                        drawDrift = M(Mathf.Lerp(10f, -14f, u), Mathf.Lerp(-24f, 14f, u), Mathf.Lerp(-12f, 10f, u));
+                    }
+                    else // 0.42-0.58s 清脆合拢定格 + 轻微阻尼回弹
+                    {
+                        float u = (d - .72f) / .28f;
+                        float snap = 1f - Mathf.Exp(-7.5f * u) * Mathf.Cos(u * Mathf.PI * 1.4f);
+                        snap = Mathf.Clamp(snap, 0f, 1.12f);
+                        biteAngle = Mathf.Lerp(-72f, 0f, snap);
+                        safeAngle = Mathf.Lerp(152f, 0f, snap);
+                        drawWristPitch = Mathf.Lerp(16f, 0f, Ease(0f, 1f, u));
+                        drawWristRoll = Mathf.Lerp(34f, 0f, Ease(0f, 1f, u));
+                        drawDrift = Vector3.Lerp(M(-14f, 14f, 10f), Vector3.zero, Ease(0f, 1f, u));
+                    }
+                }
                 if (inspectTime < 1f)
                 {
-                    float flourish = Ease(0f, .14f, inspectTime) * (1f - Ease(.78f, 1f, inspectTime));
-                    float waveA = Mathf.Abs(Mathf.Sin(inspectTime * Mathf.PI * 2.5f));
-                    float waveB = Mathf.Abs(Mathf.Sin(inspectTime * Mathf.PI * 2.5f + 1.05f));
-                    safeAngle += waveA * 158f * flourish;
-                    biteAngle -= waveB * 164f * flourish;
+                    float u = inspectTime;
+                    // 0.00-0.35 开柄甩转 / 0.35-0.75 横转展示刃面 / 0.75-1.00 回扣锁定
+                    if (u < .35f)
+                    {
+                        float w = Ease(0f, .35f, u);
+                        safeAngle = Mathf.Max(safeAngle, 148f * Mathf.Sin(w * Mathf.PI));
+                        biteAngle = Mathf.Min(biteAngle, -162f * w);
+                    }
+                    else if (u < .75f)
+                    {
+                        float w = (u - .35f) / .40f;
+                        safeAngle = Mathf.Max(safeAngle, 128f * Mathf.Abs(Mathf.Sin(w * Mathf.PI)));
+                        biteAngle = Mathf.Min(biteAngle, -162f * (1f - .35f * Mathf.Sin(w * Mathf.PI)));
+                    }
+                    else
+                    {
+                        float w = Ease(.75f, 1f, u);
+                        safeAngle = Mathf.Max(safeAngle, 0f);
+                        biteAngle = Mathf.Min(biteAngle, Mathf.Lerp(-162f, 0f, w));
+                    }
                 }
-                // 严格绕 X 轴单侧开合（safe>=0, bite<=0），从数学上杜绝双柄交叉穿模。
-                gun.safeHandle.localRotation = Quaternion.Euler(safeAngle, 0f, 0f);
-                gun.biteHandle.localRotation = Quaternion.Euler(biteAngle, 0f, 0f);
+                // 严格限制 safeHandle >= 0、biteHandle <= 0（绕 X 轴单侧展开），绝不交叉穿模
+                gun.safeHandle.localRotation = Quaternion.Euler(Mathf.Clamp(safeAngle, 0f, 178f), 0f, 0f);
+                gun.biteHandle.localRotation = Quaternion.Euler(Mathf.Clamp(biteAngle, -178f, 0f), 0f, 0f);
             }
 
-            bool fixedAim = !melee && aim == 1f && swapTime >= .6f && kick == 0f && t == 0f &&
+            bool fixedAim = !melee && !grenade && aim == 1f && swapTime >= .6f && kick == 0f && t == 0f &&
                             !movingHand && !gun.cycling && shotTime > (sniper ? 1.2f : .41f);
             if (fixedAim && settledAim) return;
             settledAim = fixedAim;
@@ -340,25 +412,54 @@ namespace Skybreak
             }
             if (melee)
             {
+                drift += drawDrift;
+                tilt += V(drawWristPitch, drawWristYaw, drawWristRoll);
                 if (inspectTime < 1f)
                 {
-                    float fl = Mathf.Sin(inspectTime * Mathf.PI);
-                    drift += M(-26, 22, 18) * fl;
-                    tilt += V(12f * fl, -24f * fl, Mathf.Sin(inspectTime * Mathf.PI * 2f) * 34f);
+                    float u = inspectTime;
+                    float fl = Ease(0f, .2f, u) * (1f - Ease(.82f, 1f, u));
+                    float showBlade = u >= .32f && u <= .78f ? Mathf.Sin(((u - .32f) / .46f) * Mathf.PI) : 0f;
+                    drift += M(-34f * fl, 24f * fl + 10f * showBlade, 22f * fl);
+                    tilt += V(10f * fl - 12f * showBlade, -28f * fl - 22f * showBlade, Mathf.Sin(u * Mathf.PI * 2f) * 32f * fl);
                 }
                 if (meleeTime < 1f)
                 {
-                    float sw = Mathf.Sin(meleeTime * Mathf.PI);
+                    float u = meleeTime;
                     if (meleeHeavy)
                     {
-                        drift += M(-18, 12, 132) * sw;
-                        tilt += V(10, -14, -30) * sw;
+                        // 右键重刺：前 0.22 蓄力微收，中段干脆前刺，尾段利落收回
+                        float pull = u < .22f ? Ease(0f, .22f, u) : 1f - Ease(.22f, .42f, u);
+                        float stab = u >= .18f ? Ease(.18f, .42f, u) * (1f - Ease(.52f, 1f, u)) : 0f;
+                        drift += M(12f * pull - 22f * stab, -10f * pull + 14f * stab, -26f * pull + 148f * stab);
+                        tilt += V(-8f * pull + 14f * stab, 10f * pull - 18f * stab, -38f * stab);
                     }
                     else
                     {
-                        drift += M(-108, -22, 54) * sw;
-                        tilt += V(-18, -52, 56) * sw;
+                        // 左键轻划：右上到左下干脆斜削 + 轻微手腕回正
+                        float slash = Ease(0f, .38f, u) * (1f - Ease(.46f, 1f, u));
+                        drift += M(-116f * slash, -32f * slash, 48f * slash);
+                        tilt += V(-18f * slash, -56f * slash, 52f * slash);
                     }
+                }
+            }
+            if (grenade)
+            {
+                if (swapTime < .45f)
+                {
+                    float bob = Mathf.Sin((swapTime / .45f) * Mathf.PI);
+                    drift += M(0f, 18f * bob, 0f);
+                    tilt += V(-12f * bob, 0f, -10f * bob);
+                }
+                if (throwCharge > 0f)
+                {
+                    drift += M(38f, 44f, -68f) * throwCharge;
+                    tilt += V(-22f, 18f, -16f) * throwCharge;
+                }
+                if (throwReleaseTime < 1f)
+                {
+                    float throwArc = Ease(0f, .26f, throwReleaseTime) * (1f - Ease(.38f, 1f, throwReleaseTime));
+                    drift += M(-48f, -34f, 128f) * throwArc;
+                    tilt += V(36f, -16f, 12f) * throwArc;
                 }
             }
             Vector3 angles = (restAngles + tilt * motion) * free;
@@ -368,14 +469,19 @@ namespace Skybreak
             Quaternion rotation = Quaternion.Euler(angles);
             Quaternion inverse = Quaternion.Inverse(rotation);
             mount.SetLocalPositionAndRotation(pivot, rotation);
-            if (!melee) AimDot(gun, pivot, inverse, aim);
+            if (!melee && !grenade) AimDot(gun, pivot, inverse, aim);
 
-            if (!melee && (t > 0 || (scatter && cycle > 0) || movingHand))
+            if (twoHand && (t > 0 || (scatter && cycle > 0) || movingHand))
             {
                 ReloadHand(gun, t, slide, seat);
                 movingHand = t > 0 || (scatter && cycle > 0);
             }
-            if (!melee) FitSleeve(leftArm, leftWrist, inverse * (M(-245,-374,135) - pivot));
+            if (pistol && t > 0 && gun.magazine != null)
+            {
+                float pull = Ease(.20f, .40f, t) * (1f - Ease(.58f, .76f, t));
+                gun.magazine.SetLocalPositionAndRotation(gun.magSocket + M(0, -110f * pull, 14f * pull), Quaternion.Euler(-8f * pull, 0, 0));
+            }
+            if (twoHand) FitSleeve(leftArm, leftWrist, inverse * (M(-245,-374,135) - pivot));
             FitSleeve(rightArm, gun.wrist, inverse * (M(287,-356,65) - pivot));
         }
 
@@ -677,6 +783,165 @@ namespace Skybreak
                 }
             }
 
+            // 独立顶点索引 + 解析平滑法线：100% 兼容 GunFinish.Remap 逐面 UV 映射，同时获得真正顺滑的 PBR 高光过渡。
+            public void SmoothQuad(Ink color, Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+                                   Vector3 na, Vector3 nb, Vector3 nc, Vector3 nd)
+            {
+                int k = vertices.Count;
+                Point(a, color, na.normalized);
+                Point(b, color, nb.normalized);
+                Point(c, color, nc.normalized);
+                Point(d, color, nd.normalized);
+                Triangle(k, k + 1, k + 2);
+                Triangle(k, k + 2, k + 3);
+            }
+
+            public void SmoothBand(Ink color, Vector3[] a, Vector3[] b, Vector3[] na, Vector3[] nb)
+            {
+                for (int i = 0; i < a.Length; i++)
+                {
+                    int j = (i + 1) % a.Length;
+                    SmoothQuad(color, a[i], a[j], b[j], b[i], na[i], na[j], nb[j], nb[i]);
+                }
+            }
+
+            public void SmoothLoft(Ink color, Vector3[][] rings, Vector3[][] ringNormals = null, bool closedCaps = true)
+            {
+                int count = rings.Length;
+                if (count < 2) return;
+                if (ringNormals == null)
+                {
+                    ringNormals = new Vector3[count][];
+                    for (int r = 0; r < count; r++)
+                    {
+                        var ring = rings[r];
+                        var norms = new Vector3[ring.Length];
+                        Vector3 center = Vector3.zero;
+                        for (int i = 0; i < ring.Length; i++) center += ring[i];
+                        center *= 1f / ring.Length;
+                        Vector3 axis = r == 0 ? (rings[1][0] - ring[0])
+                            : r == count - 1 ? (rings[r][0] - rings[r - 1][0])
+                            : (rings[r + 1][0] - rings[r - 1][0]);
+                        Vector3 prevC = Vector3.zero, nextC = Vector3.zero;
+                        for (int i = 0; i < ring.Length; i++)
+                        {
+                            prevC += rings[Mathf.Max(0, r - 1)][i];
+                            nextC += rings[Mathf.Min(count - 1, r + 1)][i];
+                        }
+                        axis = (nextC - prevC) * (1f / ring.Length);
+                        if (axis.sqrMagnitude < 1e-6f) axis = Vector3.forward;
+                        axis.Normalize();
+                        for (int i = 0; i < ring.Length; i++)
+                        {
+                            Vector3 d = ring[i] - center;
+                            Vector3 rad = d - axis * Vector3.Dot(d, axis);
+                            norms[i] = rad.sqrMagnitude > 1e-6f ? rad.normalized : axis;
+                        }
+                        ringNormals[r] = norms;
+                    }
+                }
+                if (closedCaps) Cap(color, rings[0], true);
+                for (int r = 1; r < count; r++)
+                    SmoothBand(color, rings[r - 1], rings[r], ringNormals[r - 1], ringNormals[r]);
+                if (closedCaps) Cap(color, rings[count - 1], false);
+            }
+
+            // 平滑旋转体（手雷卵体、狙击镜钟罩、消音器端盖等）
+            public void SmoothLathe(Ink color, Vector3 origin, Vector3 axis, int sides,
+                                    params (float along, float radius)[] profile)
+            {
+                axis = axis.normalized;
+                Vector3 guide = Mathf.Abs(axis.y) < .92f ? Vector3.up : Vector3.forward;
+                Vector3 u = Vector3.Cross(guide, axis).normalized;
+                Vector3 v = Vector3.Cross(axis, u).normalized;
+                int rows = profile.Length;
+                var rings = new Vector3[rows][];
+                var norms = new Vector3[rows][];
+                for (int r = 0; r < rows; r++)
+                {
+                    float y = profile[r].along, rad = Mathf.Max(.05f, profile[r].radius);
+                    float y0 = profile[Mathf.Max(0, r - 1)].along, r0 = profile[Mathf.Max(0, r - 1)].radius;
+                    float y1 = profile[Mathf.Min(rows - 1, r + 1)].along, r1 = profile[Mathf.Min(rows - 1, r + 1)].radius;
+                    float dy = y1 - y0, dr = r1 - r0;
+                    float len = Mathf.Sqrt(dy * dy + dr * dr);
+                    float nr = len > 1e-5f ? dy / len : 1f;
+                    float na = len > 1e-5f ? -dr / len : 0f;
+                    rings[r] = new Vector3[sides];
+                    norms[r] = new Vector3[sides];
+                    for (int i = 0; i < sides; i++)
+                    {
+                        float a = i * 2f * Mathf.PI / sides;
+                        Vector3 radial = u * Mathf.Cos(a) + v * Mathf.Sin(a);
+                        rings[r][i] = origin + axis * y + radial * rad;
+                        norms[r][i] = (radial * nr + axis * na).normalized;
+                    }
+                }
+                SmoothLoft(color, rings, norms, true);
+            }
+
+            // 平滑环体（手雷拉环、护圈、光学镜环）
+            public void SmoothTorus(Ink color, Vector3 center, Vector3 normal, float majorR, float minorR,
+                                    int majorSegs = 20, int minorSegs = 8)
+            {
+                normal = normal.normalized;
+                Vector3 guide = Mathf.Abs(normal.y) < .92f ? Vector3.up : Vector3.forward;
+                Vector3 u = Vector3.Cross(guide, normal).normalized;
+                Vector3 v = Vector3.Cross(normal, u).normalized;
+                var rings = new Vector3[majorSegs][];
+                var norms = new Vector3[majorSegs][];
+                for (int i = 0; i < majorSegs; i++)
+                {
+                    float a = i * 2f * Mathf.PI / majorSegs;
+                    Vector3 dir = u * Mathf.Cos(a) + v * Mathf.Sin(a);
+                    Vector3 c = center + dir * majorR;
+                    rings[i] = new Vector3[minorSegs];
+                    norms[i] = new Vector3[minorSegs];
+                    for (int j = 0; j < minorSegs; j++)
+                    {
+                        float b = j * 2f * Mathf.PI / minorSegs;
+                        Vector3 n = (dir * Mathf.Cos(b) + normal * Mathf.Sin(b)).normalized;
+                        rings[i][j] = c + n * minorR;
+                        norms[i][j] = n;
+                    }
+                }
+                for (int i = 0; i < majorSegs; i++)
+                    SmoothBand(color, rings[i], rings[(i + 1) % majorSegs], norms[i], norms[(i + 1) % majorSegs]);
+            }
+
+            // 带平滑 CNC 倒角法线的工业盒体（8 边形截面自动对斜角高光做平滑插值）
+            public void BevelBox(Ink color, float x, float y, float z, float w, float h, float length,
+                                 float bevel, float end = 0f)
+            {
+                bevel = Mathf.Max(Mathf.Min(bevel, Mathf.Min(w, h) * .42f), Mathf.Min(w, h) * .06f);
+                float e = end > 0f ? Mathf.Min(end, .42f * Mathf.Min(w, Mathf.Min(h, length))) : Mathf.Min(bevel * .72f, length * .22f);
+                float l = z - length * .5f, r = z + length * .5f;
+                Vector3[] s0 = Section(x, y, l, w - 2f * e, h - 2f * e, bevel * .68f);
+                Vector3[] s1 = Section(x, y, l + e, w, h, bevel);
+                Vector3[] s2 = Section(x, y, r - e, w, h, bevel);
+                Vector3[] s3 = Section(x, y, r, w - 2f * e, h - 2f * e, bevel * .68f);
+                Vector3[] nMid = BevelNormals(0f);
+                Vector3[] nBack = BevelNormals(-0.55f);
+                Vector3[] nFront = BevelNormals(0.55f);
+                Cap(color, s0, true);
+                SmoothBand(color, s0, s1, nBack, nMid);
+                SmoothBand(color, s1, s2, nMid, nMid);
+                SmoothBand(color, s2, s3, nMid, nFront);
+                Cap(color, s3, false);
+            }
+
+            static Vector3[] BevelNormals(float zTilt)
+            {
+                // Section(8): 0-1 bottom, 2-3 right, 4-5 top, 6-7 left
+                Vector3[] baseN = {
+                    V(-.38f,-.92f,zTilt), V(.38f,-.92f,zTilt),
+                    V(.92f,-.38f,zTilt), V(.92f,.38f,zTilt),
+                    V(.38f,.92f,zTilt), V(-.38f,.92f,zTilt),
+                    V(-.92f,.38f,zTilt), V(-.92f,-.38f,zTilt)
+                };
+                for (int i = 0; i < baseN.Length; i++) baseN[i].Normalize();
+                return baseN;
+            }
+
             public void Band(Ink color, Vector3[] a, Vector3[] b)
             {
                 for (int i = 0; i < a.Length; i++)
@@ -714,6 +979,12 @@ namespace Skybreak
             public void Box(Ink color, float x, float y, float z, float w, float h, float length,
                             float bevel = 0, float end = 0)
             {
+                // 当零件具备倒角时自动启用平滑 CNC 倒角法线，消除硬边方块堆砌感。
+                if (bevel >= .8f && Mathf.Min(w, h) >= 3f && length >= 3f)
+                {
+                    BevelBox(color, x, y, z, w, h, length, bevel, end);
+                    return;
+                }
                 float l = z - length * .5f, r = z + length * .5f;
                 if (end <= 0)
                 {
@@ -765,7 +1036,24 @@ namespace Skybreak
                             float tip = -1f, float oval = 1f)
             {
                 Vector3 axis = (b - a).normalized;
-                Loft(color, Circle(a,axis,radius,n,oval,.5f), Circle(b,axis,tip > 0 ? tip : radius,n,oval,.5f));
+                float r2 = tip > 0 ? tip : radius;
+                var ra = Circle(a, axis, radius, n, oval, .5f);
+                var rb = Circle(b, axis, r2, n, oval, .5f);
+                if (n >= 8)
+                {
+                    var na = new Vector3[n];
+                    var nb = new Vector3[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        Vector3 d = (ra[i] - a).normalized;
+                        na[i] = nb[i] = d;
+                    }
+                    SmoothLoft(color, new[] { ra, rb }, new[] { na, nb }, true);
+                }
+                else
+                {
+                    Loft(color, ra, rb);
+                }
             }
 
             public void Barrel(Ink color, float y, float start, float end, float radius, int sides = 12)
@@ -809,9 +1097,11 @@ namespace Skybreak
         Rig BuildGun(int weapon)
         {
             bool scatter = weapon == 1;
-            string name = weapon == 2 ? "VX-45" : weapon == 3 ? "MR-12" : weapon == 4 ? "SR-9" : weapon == 5 ? "BF-1" : scatter ? "Aster 12" : "Kite 09";
+            string name = weapon == 2 ? "VX-45" : weapon == 3 ? "MR-12" : weapon == 4 ? "SR-9" : weapon == 5 ? "P-19" : weapon == 6 ? "BF-1" : weapon == 7 ? "HE-1" : scatter ? "Aster 12" : "Kite 09";
             var gun = new Rig { root = Node(mount,name) };
-            if (weapon == 5) return BuildButterfly(gun);
+            if (weapon == 5) return BuildPistol(gun);
+            if (weapon == 6) return BuildButterfly(gun);
+            if (weapon == 7) return BuildGrenade(gun);
             var frame = new Part(weapon == 2 ? 9300 : 18000);
             Vector3 port;
             if (weapon == 2)
@@ -1016,57 +1306,67 @@ namespace Skybreak
             p.Barrel(Ink.Orange,-87,654,660,18.6f,14);
             p.Barrel(Ink.Steel,-87,794,818,19.5f,14);
 
-            // 6. 大型三室斜掠制退器（z ∈ [814, 888]）
-            p.Box(Ink.Navy,0,-87,851,48,32,74,6,3);
+            // 6. 大型三室斜掠制退器（z ∈ [814, 888]，平滑 CNC 倒角）
+            p.BevelBox(Ink.Navy,0,-87,851,48,32,74,8.5f,4f);
             for (int i = 0; i < 3; ++i)
             {
                 float z = 829+i*20;
                 p.Box(Ink.Void,0,-87,z,50,15,11,1);
                 p.Box(Ink.Void,0,-72,z,20,6,10,1);
-                p.Box(Ink.Steel,0,-87,z+10,49,30,4,2);
+                p.BevelBox(Ink.Steel,0,-87,z+10,49.5f,30.5f,4.5f,2.2f,1f);
             }
-            p.Box(Ink.Orange,0,-69.5f,851,14,3.5f,56,1);
-            p.Barrel(Ink.Gasket,-87,882,892,16.5f,12);
+            p.BevelBox(Ink.Orange,0,-69.5f,851,14,3.8f,56,1.2f,.6f);
+            p.SmoothLathe(Ink.Gasket,V(0,-87,882),Vector3.forward,18,(0f,16.5f),(8f,17.2f),(10f,15.2f));
         }
 
-        // 高倍率战术狙击镜（光学中心 (0,0,z)，内腔通透半径 >= 32mm，含护目橡胶圈与扩口物镜遮光筒）
+        // 高倍率战术狙击镜（SmoothLathe 平滑镜筒与扩口物镜遮光筒，光学中心 (0,0,z)，内腔通透半径 >= 32mm）
         static void SniperScope(Part p)
         {
-            Vector3[] rim = Part.Circle(V(0,0,-66),Vector3.forward,32,36);
-            void Ring(Ink ink, float r, float z)
+            Vector3[] rim = Part.Circle(V(0,0,-66),Vector3.forward,32,40);
+            Vector3[] rimN = new Vector3[40];
+            for (int i = 0; i < 40; i++) rimN[i] = (rim[i] - V(0,0,-66)).normalized;
+            void Ring(Ink ink, float r, float z, float zTilt = 0f)
             {
-                var next = Part.Circle(V(0,0,z),Vector3.forward,r,36);
-                p.Band(ink,rim,next);
+                var next = Part.Circle(V(0,0,z),Vector3.forward,r,40);
+                var nextN = new Vector3[40];
+                for (int i = 0; i < 40; i++)
+                {
+                    Vector3 rad = (next[i] - V(0,0,z)).normalized;
+                    nextN[i] = (rad + Vector3.forward * zTilt).normalized;
+                }
+                p.SmoothBand(ink,rim,next,rimN,nextN);
                 rim = next;
+                rimN = nextN;
             }
-            // 尾部护目橡胶圈（折叠褶皱）
-            Ring(Ink.Void,33.5f,-65);
-            Ring(Ink.Gasket,38,-65);
-            Ring(Ink.Gasket,40,-59);
-            Ring(Ink.Void,37,-55);
-            Ring(Ink.Gasket,41,-51);
-            Ring(Ink.Gasket,39,-44);
+            // 尾部护目橡胶圈（平滑折叠褶皱）
+            Ring(Ink.Void,33.5f,-65,-.2f);
+            Ring(Ink.Gasket,38,-65,.1f);
+            Ring(Ink.Gasket,40.2f,-59,0f);
+            Ring(Ink.Void,37,-55,0f);
+            Ring(Ink.Gasket,41.2f,-51,.1f);
+            Ring(Ink.Gasket,39,-44,0f);
             // 目镜与快速变倍拨杆
-            Ring(Ink.Basalt,44,-43);
-            Ring(Ink.Navy,45,-36);
-            Ring(Ink.Basalt,47,-34);
-            Ring(Ink.Steel,47,-18);
-            Ring(Ink.Orange,42,-15);
+            Ring(Ink.Basalt,44,-43,.15f);
+            Ring(Ink.Navy,45,-36,0f);
+            Ring(Ink.Basalt,47,-34,.1f);
+            Ring(Ink.Steel,47,-18,0f);
+            Ring(Ink.Orange,42,-15,-.25f);
             // 34mm 修长镜筒
-            Ring(Ink.Basalt,38,-12);
-            Ring(Ink.Navy,38,84);
-            // 56mm 大口径扩口物镜钟罩 + 遮光筒
-            Ring(Ink.Basalt,44,102);
-            Ring(Ink.Navy,50,118);
-            Ring(Ink.Steel,52,126);
-            Ring(Ink.Orange,52.6f,131);
-            Ring(Ink.Basalt,52,184);
-            Ring(Ink.Gasket,48,186);
-            Ring(Ink.Void,45,180);
-            Ring(Ink.Lens,44,122);
-            Ring(Ink.Glint,43,124);
-            Ring(Ink.Void,34,12);
-            Ring(Ink.Gasket,32,-66);
+            Ring(Ink.Basalt,38,-12,0f);
+            Ring(Ink.Navy,38,84,0f);
+            // 56mm 大口径平滑喇叭口物镜钟罩 + 遮光筒
+            Ring(Ink.Basalt,43,98,.28f);
+            Ring(Ink.Navy,48,112,.22f);
+            Ring(Ink.Navy,51.5f,122,.12f);
+            Ring(Ink.Steel,52.2f,128,0f);
+            Ring(Ink.Orange,52.8f,132,0f);
+            Ring(Ink.Basalt,52.2f,184,0f);
+            Ring(Ink.Gasket,48,186,-.3f);
+            Ring(Ink.Void,45,180,0f);
+            Ring(Ink.Lens,44,122,0f);
+            Ring(Ink.Glint,43,124,0f);
+            Ring(Ink.Void,34,12,0f);
+            Ring(Ink.Gasket,32,-66,0f);
 
             // 快速变倍拨杆（抛物拨片）
             p.Rod(Ink.Steel,V(31,32,-26),V(52,50,-26),4.2f,8);
@@ -1164,116 +1464,307 @@ namespace Skybreak
             return t;
         }
 
+        // P-19 战术半自动手枪（索引 5）：一体化 CNC 倒角斜切套筒、人体工学多截面握把（海狸尾）、弧形护弓与三点夜光准星。
+        Rig BuildPistol(Rig gun)
+        {
+            gun.isPistol = true;
+            gun.hip = M(128, -96, 305);
+            gun.angles = V(-3.2f, -9.5f, -4.2f);
+            gun.eye = 252;
+            gun.rate = 38;
+            gun.kick = .68f;
+            gun.flame = .52f;
+            gun.magSocket = M(0, -118, -24);
+            gun.magGrip = M(0, -68, -6);
+            gun.support = M(0, -110, 40);
+            gun.wrist = M(24, -172, -108);
+            gun.boltHome = Vector3.zero;
+
+            var frame = new Part(4800);
+            // 聚合物下套身（CNC 平滑倒角防尘罩）
+            frame.BevelBox(Ink.Navy, 0, -76, 18, 30.5f, 24, 156, 6.5f, 3.2f);
+            frame.BevelBox(Ink.Basalt, 0, -83, 58, 28, 15, 80, 4.5f, 2.2f);
+            // 海狸尾延伸护手（防止套筒咬手）
+            Vector3[] bw0 = Part.Section(0, -76, -54, 28, 20, 6);
+            Vector3[] bw1 = Part.Section(0, -72, -74, 22, 13, 5);
+            Vector3[] bw2 = Part.Section(0, -70, -86, 15, 8, 3.5f);
+            frame.SmoothLoft(Ink.Navy, new[] { bw0, bw1, bw2 });
+            // 底部 3 槽皮卡汀尼战术导轨
+            for (int i = 0; i < 3; i++)
+                frame.BevelBox(Ink.Steel, 0, -92.5f, 44 + i * 16, 24, 4.5f, 8.5f, 1.2f, .8f);
+            // 人体工学多截面握把（指槽弧度 +  palm swell）
+            Vector3[] g0 = Part.Section(0, -86, -18, 29, 44, 7.5f);
+            Vector3[] g1 = Part.Section(0, -108, -23, 30.5f, 44, 8.2f);
+            Vector3[] g2 = Part.Section(0, -132, -29, 30, 43, 8f);
+            Vector3[] g3 = Part.Section(0, -156, -34, 29, 42, 7.5f);
+            Vector3[] g4 = Part.Section(0, -168, -36, 27, 40, 6.5f);
+            frame.SmoothLoft(Ink.Basalt, new[] { g0, g1, g2, g3, g4 });
+            // 握把侧防滑陶瓷贴片（平滑倒角）
+            for (int s = -1; s <= 1; s += 2)
+            {
+                frame.BevelBox(Ink.Cream, s * 15.2f, -126, -28, 2.4f, 46, 24, 1.1f, .7f);
+                frame.BevelBox(Ink.Gasket, s * 16.0f, -126, -28, 1.4f, 34, 16, .6f, .4f);
+                frame.Fastener(s * 16f, -104, -32, 2.6f);
+                frame.BevelBox(Ink.Orange, s * 15.6f, -73, 18, 2.0f, 4.8f, 30, .9f, .5f);
+                // 分段式空仓挂机杆
+                frame.BevelBox(Ink.Steel, s * 16.2f, -70, -18, 2.4f, 6, 18, 1.0f, .5f);
+            }
+            // 平滑弧形扳机护弓（多段扫掠）
+            Vector3[] tg = {
+                V(0, -88, 20), V(0, -102, 16), V(0, -109, 6), V(0, -109, -12), V(0, -102, -20)
+            };
+            for (int i = 0; i < tg.Length - 1; i++)
+                frame.Rod(Ink.Basalt, tg[i], tg[i + 1], 4.2f, 10, 4.2f, 1.35f);
+            // 弯曲安全扳机
+            frame.Rod(Ink.Orange, V(0, -84, -4), V(0, -96, -8), 2.8f, 10, 2.4f);
+            frame.Rod(Ink.Orange, V(0, -96, -8), V(0, -103, -6), 2.4f, 10, 1.8f);
+            // 精密平滑枪管 + 内凹膛口冠面
+            frame.SmoothLathe(Ink.Steel, V(0, -56, -24), Vector3.forward, 20,
+                (0f, 7.2f), (124f, 7.4f), (130f, 8.2f), (134f, 7.8f), (135f, 5.2f));
+            frame.Barrel(Ink.Void, -56, 106, 112, 5.1f, 16);
+            // 后方击锤护罩与平滑圆帽
+            frame.BevelBox(Ink.Gasket, 0, -64, -64, 21, 16, 14, 4.5f, 2f);
+            Bake(frame, gun.root, "P-19 / frame");
+
+            // 一体化 CNC 斜切倒角套筒（顶部圆弧倒角 + 前部削尖 + 前/后防滑拉槽 + 三点夜光准星）
+            var slide = new Part(3200);
+            Vector3[] slBack = Part.Section(0, -55, -62, 30.5f, 28, 7.2f);
+            Vector3[] slMid = Part.Section(0, -55, 68, 30.5f, 28, 7.2f);
+            Vector3[] slNose = Part.Section(0, -56, 105, 27.5f, 25.5f, 7.8f);
+            slide.SmoothLoft(Ink.Navy, new[] { slBack, slMid, slNose });
+            // 顶部双斜面减重脊盖
+            slide.BevelBox(Ink.Blue, 0, -43.5f, 22, 24, 9, 158, 4.2f, 2.2f);
+            slide.BevelBox(Ink.Cream, 0, -56, 62, 31.8f, 14, 54, 3.6f, 1.8f);
+            // 右侧真实抛壳窗凹槽与镀镍枪机面
+            slide.BevelBox(Ink.Void, 13.8f, -52, 8, 5, 13.5f, 34, 1.6f, .8f);
+            slide.BevelBox(Ink.Nickel, 11.4f, -52, 8, 4.2f, 10.5f, 28, 1.4f, .7f);
+            // 前/后防滑 CNC 斜向切削拉槽
+            for (int s = -1; s <= 1; s += 2)
+            {
+                for (int i = 0; i < 6; i++)
+                    slide.Stripe(Ink.Void, s * 15.6f, -55.5f, -50 + i * 7.2f, 1.8f, 15.5f, 2.8f, 4.2f);
+                for (int i = 0; i < 4; i++)
+                    slide.Stripe(Ink.Void, s * 15.2f, -55.5f, 66 + i * 7.2f, 1.6f, 13.5f, 2.6f, 3.6f);
+            }
+            // 前准星与 U 型后照门（三点夜光）
+            slide.BevelBox(Ink.Basalt, 0, -37.5f, 94, 5.2f, 7.6f, 9, 1.5f, .8f);
+            slide.Rod(Ink.Mint, V(0, -36.5f, 89.2f), V(0, -36.5f, 90.2f), 1.6f, 10);
+            slide.BevelBox(Ink.Basalt, 0, -37.5f, -50, 22, 7.8f, 11, 1.8f, .9f);
+            slide.Box(Ink.Void, 0, -36, -50, 6.8f, 7.6f, 12.5f, .6f);
+            slide.Rod(Ink.Mint, V(-6.8f, -36.5f, -55.8f), V(-6.8f, -36.5f, -54.8f), 1.4f, 10);
+            slide.Rod(Ink.Mint, V(6.8f, -36.5f, -55.8f), V(6.8f, -36.5f, -54.8f), 1.4f, 10);
+            gun.bolt = Bake(slide, gun.root, "P-19 / slide", alloy);
+
+            // 弹匣（平滑倒角底座）
+            var mag = new Part(640);
+            mag.BevelBox(Ink.Gasket, 0, -24, 0, 23, 76, 34, 4.5f, 2f);
+            mag.BevelBox(Ink.Orange, 0, -60, 2, 26.5f, 8.5f, 41, 2.8f, 1.4f);
+            mag.BevelBox(Ink.Steel, 0, 14, 0, 21, 8, 30, 2f, 1f);
+            gun.magazine = Bake(mag, gun.root, "P-19 / magazine");
+            gun.magazine.localPosition = gun.magSocket;
+
+            var grip = new Part(1800);
+            AddGlove(grip, false);
+            gun.gripHand = Bake(grip, gun.root, "P-19 / grip hand", fabric);
+            gun.muzzle = Node(gun.root, "Port");
+            gun.muzzle.localPosition = M(0, -56, 112);
+            var jet = rigs[0].flash.GetComponent<MeshFilter>().sharedMesh;
+            gun.flash = Attach(jet, gun.muzzle, "Gas / release", flameInk);
+            gun.flash.gameObject.SetActive(false);
+            gun.dot = Node(gun.root, "NoDot");
+            gun.dot.gameObject.SetActive(false);
+            return gun;
+        }
+
+        // BF-1 现代战术蝴蝶刀（索引 6）：10 段平滑流线曲刃（镜面高光坡面）+ 一体 CNC 倒角钛合金镂空骨架双柄
         Rig BuildButterfly(Rig gun)
         {
             gun.isMelee = true;
-            gun.hip = M(114,-138,312);
-            gun.angles = V(-8f,-24f,12f);
-            gun.eye = 312;
+            gun.hip = M(118, -126, 296);
+            gun.angles = V(-16f, -34f, 38f);
+            gun.eye = 296;
             gun.rate = 34;
             gun.kick = .55f;
             gun.flame = 0f;
-            gun.wrist = M(24,-154,-82);
+            gun.wrist = M(20, -148, -76);
 
-            // 双面切削倒角刀刃（中脊 4.8mm -> 刃口 0.6mm）+ Tanto 反刃 + 减重镂空槽 + 转轴销钉
-            var blade = new Part(2200);
-            // 刀根 Tang
-            blade.Box(Ink.Steel,0,2,14,4.8f,29,22,1.2f,.6f);
-            // 双面切削主刃体（左/右斜刃面）
-            for (int s = -1; s <= 1; s += 2)
+            // 10 段平滑曲刃（长度 126mm：z 20..146，优雅上扬叶尖 + 丝滑法线过渡）
+            var blade = new Part(4200);
+            blade.BevelBox(Ink.Steel, 0, 0, 14, 3.6f, 18.2f, 18, 1.0f, .6f);
+            const int segs = 10;
+            Vector3[] topL = new Vector3[segs + 1], topR = new Vector3[segs + 1];
+            Vector3[] midL = new Vector3[segs + 1], midR = new Vector3[segs + 1];
+            Vector3[] edgL = new Vector3[segs + 1], edgR = new Vector3[segs + 1];
+            Vector3[] nTopL = new Vector3[segs + 1], nTopR = new Vector3[segs + 1];
+            Vector3[] nMidL = new Vector3[segs + 1], nMidR = new Vector3[segs + 1];
+            Vector3[] nEdgL = new Vector3[segs + 1], nEdgR = new Vector3[segs + 1];
+            for (int i = 0; i <= segs; i++)
             {
-                float xBack = s * 2.2f, xMid = s * 2.4f, xEdge = s * .35f;
-                Vector3 b0 = V(xBack,14.5f,22), b1 = V(xBack,14.5f,152), b2 = V(xMid,14f,182);
-                Vector3 m0 = V(xMid,6f,22), m1 = V(xMid,8f,146), m2 = V(xMid,14f,182);
-                Vector3 e0 = V(xEdge,-7f,22), e1 = V(xEdge,-3f,144), e2 = V(xEdge,14f,182);
-                if (s > 0)
-                {
-                    blade.Face(Ink.Steel,b0,b1,m1,m0);
-                    blade.Face(Ink.Steel,b1,b2,m1);
-                    blade.Face(Ink.Nickel,m0,m1,e1,e0);
-                    blade.Face(Ink.White,m1,m2,e1);
-                }
-                else
-                {
-                    blade.Face(Ink.Steel,m0,m1,b1,b0);
-                    blade.Face(Ink.Steel,m1,b2,b1);
-                    blade.Face(Ink.Nickel,e0,e1,m1,m0);
-                    blade.Face(Ink.White,e1,m2,m1);
-                }
-                blade.Box(Ink.Cyan,s*2.48f,10.5f,88,.4f,2.2f,98);
+                float u = i / (float)segs;
+                float z = Mathf.Lerp(22f, 146f, u);
+                // 优雅微弯战术曲刃曲线
+                float spineY = 8.4f + Mathf.Sin(u * Mathf.PI) * 1.4f - Mathf.Pow(u, 2.2f) * 6.8f;
+                float ridgeY = 1.6f + Mathf.Sin(u * Mathf.PI) * 1.3f - u * .1f;
+                float edgeY = -8.6f + Mathf.Pow(u, 1.65f) * 10.2f;
+                float taper = Mathf.Pow(1f - u, .62f);
+                float halfBack = Mathf.Max(.14f, 1.50f * taper);
+                float halfMid = Mathf.Max(.16f, 1.85f * taper);
+                float halfEdge = Mathf.Max(.06f, .20f * taper);
+                topL[i] = V(-halfBack, spineY, z); topR[i] = V(halfBack, spineY, z);
+                midL[i] = V(-halfMid, ridgeY, z); midR[i] = V(halfMid, ridgeY, z);
+                edgL[i] = V(-halfEdge, edgeY, z); edgR[i] = V(halfEdge, edgeY, z);
+                // 解析平滑倾斜法线（让高光沿曲刃如流水般滚动）
+                nTopR[i] = V(.92f, .34f, .14f * u).normalized; nTopL[i] = V(-.92f, .34f, .14f * u).normalized;
+                nMidR[i] = V(.98f, -.08f, .16f * u).normalized; nMidL[i] = V(-.98f, -.08f, .16f * u).normalized;
+                nEdgR[i] = V(.86f, -.48f, .18f * u).normalized; nEdgL[i] = V(-.86f, -.48f, .18f * u).normalized;
             }
-            // 刀背闭合条与下刃口高光带
-            blade.Box(Ink.Steel,0,14.6f,87,4.4f,1.6f,130);
-            for (int i = 0; i < 3; i++)
-                blade.Box(Ink.Void,0,7f,54+i*30,5.2f,6.2f,15,1);
-            // 防夹手挡销（Zen pins）与双转轴销钉（Pivot pins）
+            for (int i = 0; i < segs; i++)
+            {
+                // 右侧上/下镜面坡面
+                blade.SmoothQuad(Ink.Steel, topR[i], topR[i + 1], midR[i + 1], midR[i],
+                    nTopR[i], nTopR[i + 1], nMidR[i + 1], nMidR[i]);
+                blade.SmoothQuad(i >= 5 ? Ink.White : Ink.Nickel, midR[i], midR[i + 1], edgR[i + 1], edgR[i],
+                    nMidR[i], nMidR[i + 1], nEdgR[i + 1], nEdgR[i]);
+                // 左侧上/下镜面坡面
+                blade.SmoothQuad(Ink.Steel, midL[i], midL[i + 1], topL[i + 1], topL[i],
+                    nMidL[i], nMidL[i + 1], nTopL[i + 1], nTopL[i]);
+                blade.SmoothQuad(i >= 5 ? Ink.White : Ink.Nickel, edgL[i], edgL[i + 1], midL[i + 1], midL[i],
+                    nEdgL[i], nEdgL[i + 1], nMidL[i + 1], nMidL[i]);
+                // 刀背圆弧脊线
+                blade.SmoothQuad(Ink.Nickel, topL[i], topR[i], topR[i + 1], topL[i + 1],
+                    V(-.3f, .95f, 0), V(.3f, .95f, 0), V(.3f, .95f, 0), V(-.3f, .95f, 0));
+            }
+            // 细长弧面血槽（两侧）
+            for (int s = -1; s <= 1; s += 2)
+                blade.Rod(Ink.Void, V(s * 1.65f, 4.6f, 34f), V(s * 1.48f, 5.1f, 92f), .75f, 8, .55f);
+            // 防夹手挡销与精密转轴销钉（SmoothTorus + SmoothRod）
+            blade.Rod(Ink.Steel, V(-5.3f, 0f, 20f), V(5.3f, 0f, 20f), 1.35f, 12);
             void PivotPin(float y, Ink ringColor)
             {
-                blade.Rod(Ink.Steel,V(-7.6f,y,14),V(7.6f,y,14),3.6f,10);
-                blade.Rod(ringColor,V(-8.2f,y,14),V(-7.2f,y,14),4.2f,10);
-                blade.Rod(ringColor,V(7.2f,y,14),V(8.2f,y,14),4.2f,10);
-                blade.Rod(Ink.Nickel,V(-8.8f,y,14),V(-8.0f,y,14),2.4f,6);
-                blade.Rod(Ink.Nickel,V(8.0f,y,14),V(8.8f,y,14),2.4f,6);
-                blade.Rod(Ink.Void,V(-9.1f,y,14),V(-8.7f,y,14),1.2f,6);
-                blade.Rod(Ink.Void,V(8.7f,y,14),V(9.1f,y,14),1.2f,6);
+                blade.Rod(Ink.Steel, V(-5.4f, y, 14), V(5.4f, y, 14), 2.5f, 16);
+                blade.SmoothTorus(ringColor, V(-5.45f, y, 14), Vector3.right, 2.75f, .55f, 16, 8);
+                blade.SmoothTorus(ringColor, V(5.45f, y, 14), Vector3.right, 2.75f, .55f, 16, 8);
+                blade.Rod(Ink.Nickel, V(-6.1f, y, 14), V(-5.5f, y, 14), 1.75f, 10);
+                blade.Rod(Ink.Nickel, V(5.5f, y, 14), V(6.1f, y, 14), 1.75f, 10);
             }
-            PivotPin(12.5f, Ink.Cyan);
-            PivotPin(-8.5f, Ink.Orange);
-            blade.Rod(Ink.Steel,V(-6.8f,2f,22),V(6.8f,2f,22),1.9f,8);
-            Bake(blade,gun.root,"BF-1 / blade",alloy);
+            PivotPin(7.2f, Ink.Cyan);
+            PivotPin(-7.2f, Ink.Orange);
+            Bake(blade, gun.root, "BF-1 / blade", alloy);
 
             var grip = new Part(1800);
-            AddGlove(grip,false);
-            gun.gripHand = Bake(grip,gun.root,"BF-1 / grip hand",fabric);
+            AddGlove(grip, false);
+            gun.gripHand = Bake(grip, gun.root, "BF-1 / grip hand", fabric);
 
-            // U 型双夹片镂空双柄（内净宽 6.2mm > 刀刃厚 4.8mm，闭合零穿模）
+            // 一体成型流线 CNC 倒角钛合金骨架双柄（单柄宽 11mm、厚 9mm，内净宽 5.0mm 零穿模）
             Transform MakeHandle(string label, float offsetY, Ink shell, Ink accent, bool hasLatch)
             {
-                Transform pivot = Node(gun.root,label);
-                pivot.localPosition = M(0,offsetY,14);
-                var hp = new Part(960);
+                Transform pivot = Node(gun.root, label);
+                pivot.localPosition = M(0, offsetY, 14);
+                var hp = new Part(1400);
                 float outerDir = offsetY > 0 ? 1f : -1f;
                 for (int s = -1; s <= 1; s += 2)
                 {
-                    float x = s * 5.4f;
-                    hp.Box(Ink.Navy,x,0,-60,4.6f,13.5f,132,1.6f,1.2f);
-                    hp.Box(shell,x+s*.9f,0,-62,3.1f,9.4f,112,1f,.6f);
-                    hp.Box(accent,x+s*1.8f,0,-108,1.8f,10.2f,18,.8f,.5f);
-                    // 4 组阶梯镂空配重窗
+                    float x = s * 3.6f;
+                    // 流线收腰骨架侧片（SmoothLoft）
+                    Vector3[] h0 = Part.Section(x, 0, 2, 2.3f, 8.8f, .9f);
+                    Vector3[] h1 = Part.Section(x, 0, -28, 2.3f, 9.2f, 1.0f);
+                    Vector3[] h2 = Part.Section(x, 0, -76, 2.4f, 9.8f, 1.05f);
+                    Vector3[] h3 = Part.Section(x, 0, -118, 2.6f, 10.6f, 1.1f);
+                    hp.SmoothLoft(Ink.Navy, new[] { h0, h1, h2, h3 });
+                    hp.BevelBox(shell, x + s * .55f, 0, -58, 1.3f, 5.8f, 102, .5f, .4f);
+                    hp.BevelBox(accent, x + s * 1.18f, 0, -94, .8f, 2.0f, 30, .3f, .2f);
+                    // 4 枚斜向减重窗
                     for (int i = 0; i < 4; i++)
-                    {
-                        float z = -22-i*21;
-                        hp.Box(Ink.Void,x+s*1.6f,0,z,2.4f,5.6f,12,.8f);
-                        hp.Box(Ink.Steel,x+s*1.2f,0,z-10.5f,3.2f,11.6f,3.8f,.6f);
-                    }
-                    hp.Box(Ink.Nickel,x,0,-124,4.8f,14,8,1f,.6f);
+                        hp.Stripe(Ink.Void, x + s * .95f, 0, -22 - i * 19, 1.2f, 3.6f, 9.2f, 3.2f);
+                    hp.Rod(Ink.Nickel, V(x - 1.1f, 0, -114), V(x + 1.1f, 0, -114), 1.4f, 10);
                 }
-                // 外脊封闭梁（刀刃从内侧 U 槽合拢）
-                hp.Box(Ink.Basalt,0,outerDir*6.0f,-60,15.2f,3.2f,128,1f,.8f);
-                hp.Box(accent,0,outerDir*7.7f,-98,8.4f,1.4f,34,.5f);
-                // 尾端 T 型锁扣 / 卡槽
+                // 外脊窄梁与圆润尾端
+                hp.BevelBox(Ink.Basalt, 0, outerDir * 3.9f, -58, 9.4f, 1.9f, 120, .8f, .6f);
+                hp.BevelBox(accent, 0, outerDir * 4.95f, -88, 4.4f, .85f, 32, .3f, .2f);
                 if (hasLatch)
                 {
-                    hp.Rod(Ink.Steel,V(-7.6f,0,-124),V(7.6f,0,-124),2.4f,8);
-                    hp.Box(Ink.Steel,0,-outerDir*4.5f,-131,5.8f,15,10,1f,.5f);
-                    hp.Rod(Ink.Orange,V(0,-outerDir*12f,-133),V(0,-outerDir*12f,-141),3.8f,10,3.2f);
+                    hp.Rod(Ink.Steel, V(-4.9f, 0, -116), V(4.9f, 0, -116), 1.4f, 12);
+                    hp.BevelBox(Ink.Steel, 0, -outerDir * 3.0f, -120, 3.4f, 10.5f, 6.2f, 1.0f, .5f);
+                    hp.SmoothLathe(Ink.Orange, V(0, -outerDir * 7.8f, -122), Vector3.back, 12,
+                        (0f, 2.4f), (3.5f, 2.6f), (6f, 1.8f));
                 }
                 else
                 {
-                    hp.Box(Ink.Steel,0,-outerDir*2.5f,-125,8.2f,5.2f,7,1f);
+                    hp.BevelBox(Ink.Steel, 0, -outerDir * 1.6f, -116, 5.2f, 3.2f, 5.0f, .9f, .5f);
                 }
-                Bake(hp,pivot,label+" mesh");
+                Bake(hp, pivot, label + " mesh");
                 return pivot;
             }
-            gun.safeHandle = MakeHandle("SafeHandle", 12.5f, Ink.Cream, Ink.Cyan, false);
-            gun.biteHandle = MakeHandle("BiteHandle", -8.5f, Ink.Blue, Ink.Orange, true);
-            gun.bolt = Node(gun.root,"MeleeDummyBolt");
-            gun.magazine = Node(gun.root,"MeleeDummyMag");
-            gun.muzzle = Node(gun.root,"Tip");
-            gun.muzzle.localPosition = M(0,14,182);
-            gun.flash = Node(gun.muzzle,"NoFlash");
+            gun.safeHandle = MakeHandle("SafeHandle", 7.2f, Ink.Cream, Ink.Cyan, false);
+            gun.biteHandle = MakeHandle("BiteHandle", -7.2f, Ink.Blue, Ink.Orange, true);
+            gun.bolt = Node(gun.root, "MeleeDummyBolt");
+            gun.magazine = Node(gun.root, "MeleeDummyMag");
+            gun.muzzle = Node(gun.root, "Tip");
+            gun.muzzle.localPosition = M(0, 1.5f, 146);
+            gun.flash = Node(gun.muzzle, "NoFlash");
             gun.flash.gameObject.SetActive(false);
-            gun.dot = Node(gun.root,"NoDot");
+            gun.dot = Node(gun.root, "NoDot");
+            gun.dot.gameObject.SetActive(false);
+            return gun;
+        }
+
+        // HE-1 战术破片手雷（索引 7）：24 段平滑卵形雷体（SmoothLathe）+ 立体破片带 + 弧形保险握片 + 20×8 段平滑金属拉环（SmoothTorus）
+        Rig BuildGrenade(Rig gun)
+        {
+            gun.isGrenade = true;
+            gun.hip = M(116, -118, 290);
+            gun.angles = V(-8f, -22f, 14f);
+            gun.eye = 280;
+            gun.rate = 30;
+            gun.kick = .35f;
+            gun.flame = 0f;
+            gun.wrist = M(22, -162, -78);
+
+            var body = new Part(3800);
+            // 24 段平滑旋转卵形破片雷体
+            body.SmoothLathe(Ink.Basalt, Vector3.zero, Vector3.up, 24,
+                (-54f, 8f), (-50f, 19f), (-42f, 28f), (-30f, 34f), (-16f, 37.5f),
+                (0f, 38.2f), (16f, 36.2f), (30f, 29f), (40f, 20f), (46f, 14f));
+            // 醒目高亮警示环与陶瓷涂装带（平滑嵌合雷体曲率）
+            body.SmoothLathe(Ink.Orange, Vector3.zero, Vector3.up, 24,
+                (-7f, 38.8f), (-4f, 39.2f), (2f, 39.2f), (5f, 38.6f));
+            body.SmoothLathe(Ink.Cream, Vector3.zero, Vector3.up, 24,
+                (11f, 37.6f), (15f, 37.0f), (19f, 35.8f));
+            // 精密纵向防滑破片棱条（平滑圆柱嵌入）
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI / 4f;
+                Vector3 d = V(Mathf.Cos(a) * 35.2f, 0, Mathf.Sin(a) * 35.2f);
+                body.Rod(Ink.Olive, d + V(0, -24, 0), d + V(0, 18, 0), 3.4f, 10, 3.0f);
+            }
+            // 顶部平滑阶梯金属引信座
+            body.SmoothLathe(Ink.Steel, Vector3.zero, Vector3.up, 20,
+                (44f, 14.5f), (50f, 15.2f), (58f, 14.5f), (62f, 12.2f));
+            body.SmoothLathe(Ink.Basalt, Vector3.zero, Vector3.up, 18,
+                (61f, 11.5f), (68f, 11.5f), (72f, 9.2f));
+            // 贴合雷体曲率的弧形安全保险握片（Spoon）
+            Vector3[] sp = {
+                V(0, 69, -4), V(0, 66, -24), V(0, 52, -36),
+                V(0, 30, -40), V(0, 4, -41.5f), V(0, -18, -39f)
+            };
+            for (int i = 0; i < sp.Length - 1; i++)
+                body.Rod(Ink.Navy, sp[i], sp[i + 1], 4.2f, 10, 4.2f, 2.1f);
+            body.BevelBox(Ink.Orange, 0, 40, -39.5f, 13.5f, 16, 2.4f, .8f, .5f);
+            // 20x8 段平滑金属拉环（SmoothTorus）
+            body.SmoothTorus(Ink.Nickel, V(17, 62, 4), V(0, 0, 1), 13.5f, 2.1f, 20, 8);
+            body.Rod(Ink.Nickel, V(6, 62, 0), V(16, 62, 4), 2.1f, 10);
+            Bake(body, gun.root, "HE-1 / grenade");
+
+            var grip = new Part(1800);
+            AddGlove(grip, false);
+            gun.gripHand = Bake(grip, gun.root, "HE-1 / grip hand", fabric);
+            gun.bolt = Node(gun.root, "GrenadeDummyBolt");
+            gun.magazine = Node(gun.root, "GrenadeDummyMag");
+            gun.muzzle = Node(gun.root, "ThrowOrigin");
+            gun.muzzle.localPosition = M(0, 68, 20);
+            gun.flash = Node(gun.muzzle, "NoFlash");
+            gun.flash.gameObject.SetActive(false);
+            gun.dot = Node(gun.root, "NoDot");
             gun.dot.gameObject.SetActive(false);
             return gun;
         }

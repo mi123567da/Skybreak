@@ -10,7 +10,7 @@ namespace Skybreak
     {
         const float RifleTip = .852f, ShotgunTip = .744f;
         const float CompactTip = .572f, MarksmanTip = 1.125f;
-        const float SniperTip = 1.32f, KnifeTip = .26f;
+        const float SniperTip = 1.32f, PistolTip = .36f, KnifeTip = .24f, GrenadeTip = .16f;
         const float Thigh = .45f, Shin = .445f, Arm = .305f, Forearm = .275f;
         const float HitPaintTime = .11f;
         const float Cycle = 2f * Mathf.PI;
@@ -29,10 +29,10 @@ namespace Skybreak
         Mesh digits;
         Material coating, factionCoating;
         WeaponModel equipped;
-        bool alive, protectedSpawn, distant, muzzleLit, pending, fresh;
+        bool alive, protectedSpawn, distant, muzzleLit, pending, fresh, crouching;
         int unit, faction, lastFrame, stretched;
         float pitch, spinePitch, fired, struck, flinchSide, lastSolve, lastSample;
-        float gait, speedMps, phase, strideLength, lift, flightTime;
+        float gait, speedMps, phase, strideLength, lift, flightTime, crouchBlend;
         Vector3 lastPosition, travel, restBreech;
         Quaternion bore;
         Foot leftFoot, rightFoot;
@@ -157,6 +157,7 @@ namespace Skybreak
             phase = Mathf.Repeat(unit * .618034f, 1f);
             leftFoot = rightFoot = default;
             gait = speedMps = lift = flightTime = 0f;
+            crouchBlend = crouching ? 1f : 0f;
             strideLength = 1.15f;
             spinePitch = pitch;
             flinchSide = (unit & 1) == 0 ? 1f : -1f;
@@ -168,9 +169,10 @@ namespace Skybreak
         }
 
         /// <summary>Call after moving the owner. Pitch is positive down, speed is normalized.</summary>
-        public void Pose(float pitch, float speed, bool alive, int weapon, bool shield)
+        public void Pose(float pitch, float speed, bool alive, int weapon, bool shield, bool crouch = false)
         {
             if (visual == null) Init(1);
+            crouching = crouch;
             if (!alive)
             {
                 if (this.alive)
@@ -315,6 +317,7 @@ namespace Skybreak
             else if (Mathf.Abs(vertical) < .5f) flightTime = 0f;
             float air = flightTime > .052f ? 1f : 0f;
             lift = Mathf.Lerp(lift, air, 1f - Mathf.Exp(-18f * dt));
+            crouchBlend = Mathf.Lerp(crouchBlend, crouching ? 1f : 0f, 1f - Mathf.Exp(-14f * dt));
             spinePitch = Mathf.Lerp(spinePitch, pitch, 1f - Mathf.Exp(-24f * dt));
         }
 
@@ -332,7 +335,8 @@ namespace Skybreak
 
             // Always update the muzzle. Sleep only the articulated mesh when out
             // of view, and stagger hidden actors' catch-up poses across frames.
-            bool idle = gait < .001f && lift < .001f && Mathf.Abs(spinePitch-pitch) < .01f;
+            bool crouchSettled = Mathf.Abs(crouchBlend - (crouching ? 1f : 0f)) < .01f;
+            bool idle = gait < .001f && lift < .001f && crouchSettled && Mathf.Abs(spinePitch-pitch) < .01f;
             bool solve = fresh || settling || (body.isVisible ? !idle || now-lastSolve >= .04f :
                          ((Time.frameCount + unit) & 7) == 0);
             float react = Mathf.Clamp01(1f - hitAge / .27f);
@@ -341,9 +345,10 @@ namespace Skybreak
             float wave = Mathf.Sin(phase * Cycle) * gait * (1f - lift);
             float bob = gait * (.015f * Mathf.Cos((phase + .065f) * Cycle * 2f) - .057f) - .036f * lift;
             float breath = .003f * (Mathf.Sin(now * 2.35f + unit) - 1f) * (1f - gait);
-            Vector3 hip = new Vector3(.021f * wave, .942f + bob, 0f);
+            // 下蹲时骨盆平滑下沉约 0.48m（0.942 -> 0.462），上半身前倾并保持双脚贴地屈膝
+            Vector3 hip = new Vector3(.021f * wave, Mathf.Lerp(.942f + bob, .462f + bob * .6f, crouchBlend), -.03f * crouchBlend);
             Vector3 waist = hip + new Vector3(.009f * twist, .108f + breath - .01f * stun, 0f);
-            Quaternion chest = Quaternion.Euler(4f + 5f * gait + spinePitch * .135f - 4.8f * stun,
+            Quaternion chest = Quaternion.Euler(4f + 5f * gait + 18f * crouchBlend + spinePitch * .135f - 4.8f * stun,
                                                 14f - 3f * wave + 4f * twist, -1.35f * wave - 4f * twist);
 
             // The barrel follows the supplied pitch exactly. Only the spine and
@@ -388,9 +393,9 @@ namespace Skybreak
             float stride = t <= contact ? 1f - 2f * t / contact : -Mathf.Cos(Mathf.PI * swing);
             float step = Mathf.Sin(Mathf.PI * swing) * gait * (1f - lift);
             float roll = step * (11f + 29f * Mathf.Cos(Mathf.PI * swing)) + lift * (11f + side * 4f);
-            Vector3 foot = new Vector3(side * (.161f - .036f * gait + .073f * lateral * gait),
-                .088f + step * (.193f - .056f * stride) + lift * (.105f + side * .045f),
-                -side * (.109f * (1f - gait) + .083f * lateral * gait + .09f * lift));
+            Vector3 foot = new Vector3(side * (.161f - .036f * gait + .073f * lateral * gait + .03f * crouchBlend),
+                .088f + step * (.193f - .056f * stride) * (1f - .45f * crouchBlend) + lift * (.105f + side * .045f),
+                -side * (.109f * (1f - gait) + .083f * lateral * gait + .09f * lift + .09f * crouchBlend));
             float drive = Mathf.Clamp01(speedMps / 1.65f) * (1f - lift);
             foot += travel * (stride * reach * drive);
             Quaternion facing = Quaternion.Euler(roll, side * 8f, 0f);
@@ -472,7 +477,7 @@ namespace Skybreak
             Signal, Fire, Amber, White, Teal, Mint, Ice, Sand
         }
 
-        enum Pattern { Carbine, Scatter, VX45, MR12, SR9, BF1 }
+        enum Pattern { Carbine, Scatter, VX45, MR12, SR9, P19, BF1, HE1 }
 
         // Held geometry, IK and the world-space muzzle use the same sockets at both LODs.
         // Construct the eight meshes once per team. Switching only rebinds the filter.
@@ -566,7 +571,9 @@ namespace Skybreak
                     new WeaponModel(Pattern.VX45, "VX-45", Ink.Teal, CompactTip, .379f, .014f, .074f, .029f, .44f),
                     new WeaponModel(Pattern.MR12, "MR-12", Ink.Sand, MarksmanTip, .442f, .034f, .165f, .022f, .19f),
                     new WeaponModel(Pattern.SR9, "SR-9", Ink.Slate, SniperTip, .465f, .052f, .21f, .028f, .92f),
-                    new WeaponModel(Pattern.BF1, "BF-1", Ink.Teal, KnifeTip, .24f, .01f, .04f, .01f, 0f)
+                    new WeaponModel(Pattern.P19, "P-19", Ink.Slate, PistolTip, .24f, .018f, .075f, .028f, .36f),
+                    new WeaponModel(Pattern.BF1, "BF-1", Ink.Teal, KnifeTip, .20f, .01f, .04f, .01f, 0f),
+                    new WeaponModel(Pattern.HE1, "HE-1", Ink.Orange, GrenadeTip, .18f, .008f, .03f, .01f, 0f)
                 };
                 flash = Forge.Ignition();
                 shield = Forge.Shield();
@@ -1192,13 +1199,43 @@ namespace Skybreak
             internal static Mesh Weapon(WeaponModel model, string name, bool distant)
             {
                 var f = new Forge(capacity: distant ? 480 : 2700);
+                if (model.kind == Pattern.P19)
+                {
+                    // 第三人称紧凑战术手枪（索引 5）：倒角斜切套筒 + 握把 + 枪管冠面
+                    f.Plate(Ink.Black, 0f, -.058f, .16f, .036f, .115f, .058f, 14f);
+                    f.Plate(Ink.Slate, 0f, -.018f, .225f, .042f, .044f, .21f);
+                    f.Plate(Ink.Ivory, 0f, .012f, .225f, .044f, .028f, .195f);
+                    f.Tube(Ink.Black, 0f, -.005f, .335f, .012f, .035f, 8);
+                    f.Box(Ink.Edge, 0f, -.045f, .275f, .032f, .018f, .075f);
+                    f.Plate(Ink.Rubber, .012f, -.068f, .17f, .088f, .092f, .095f);
+                    return f.Finish(name);
+                }
                 if (model.kind == Pattern.BF1)
                 {
-                    // 第三人称手持蝴蝶刀：双柄 + 镂空金属刀刃
-                    f.Box(Ink.Black, .012f, -.03f, .14f, .022f, .028f, .13f);
-                    f.Box(Ink.Teal, -.012f, -.03f, .14f, .022f, .028f, .13f);
-                    f.Box(Ink.Ivory, 0f, -.026f, .25f, .012f, .024f, .14f);
-                    f.Box(Ink.Rubber, 0f, -.035f, .15f, .095f, .085f, .095f);
+                    // 第三人称纤细流线蝴蝶刀（索引 6）
+                    f.Plate(Ink.Black, .008f, -.026f, .13f, .013f, .017f, .12f);
+                    f.Plate(Ink.Teal, -.008f, -.026f, .13f, .013f, .017f, .12f);
+                    f.Shell(Ink.Ivory, 0f, -.022f, .225f,
+                        new Slice(-.010f, .006f, .06f, -.03f),
+                        new Slice(.008f, .005f, .09f, .03f),
+                        new Slice(.018f, .002f, .03f, .06f));
+                    f.Tube(Ink.Orange, 0f, -.026f, .185f, .010f, .016f, 8, 0f, 90f);
+                    f.Plate(Ink.Rubber, 0f, -.035f, .14f, .085f, .080f, .088f);
+                    return f.Finish(name);
+                }
+                if (model.kind == Pattern.HE1)
+                {
+                    // 第三人称卵形破片手雷（索引 7）
+                    f.Shell(Ink.Black, 0f, -.022f, .18f,
+                        new Slice(-.052f, .048f, .048f),
+                        new Slice(-.024f, .088f, .088f),
+                        new Slice(.006f, .094f, .094f),
+                        new Slice(.034f, .078f, .078f),
+                        new Slice(.050f, .044f, .044f));
+                    f.Tube(Ink.Orange, 0f, -.018f, .18f, .051f, .018f, 10, 90f);
+                    f.Tube(Ink.Slate, 0f, .040f, .18f, .022f, .028f, 8, 90f);
+                    f.Box(Ink.Edge, 0f, .025f, .145f, .024f, .072f, .014f);
+                    f.Plate(Ink.Rubber, 0f, -.032f, .165f, .092f, .084f, .092f);
                     return f.Finish(name);
                 }
                 if (distant)

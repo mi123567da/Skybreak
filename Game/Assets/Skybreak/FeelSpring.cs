@@ -148,7 +148,9 @@ namespace Skybreak
             new WeaponKickProfile(-48f, 32f, 22f, 34f),  // 2: VX-45 冲锋枪（高频轻震）
             new WeaponKickProfile(-117f, 20f, 12f, 24f), // 3: MR-12 精确步枪（利落上抬）
             new WeaponKickProfile(-168f, 14f, 18f, 18f), // 4: SR-9  栓动狙击枪（沉稳重后坐）
-            new WeaponKickProfile(-24f, 28f, 18f, 26f)   // 5: BF-1  蝴蝶刀（轻快挥斩反馈）
+            new WeaponKickProfile(-54f, 28f, 14f, 28f),  // 5: P-19  战术手枪（利落轻跳）
+            new WeaponKickProfile(-24f, 28f, 18f, 26f),  // 6: BF-1  蝴蝶刀（轻快挥斩反馈）
+            new WeaponKickProfile(-32f, 20f, 12f, 22f)   // 7: HE-1  破片手雷（投掷前甩反馈）
         };
 
         // 确定性水平微侧偏方向序列，避免偏置单侧，且不消耗全局随机数。
@@ -178,10 +180,11 @@ namespace Skybreak
 
         public static readonly string[] OpticNames = { "默认倍镜", "1× 全息红点", "2× 战术镜", "4× 精确镜", "8× 狙击镜" };
 
-        // 六件武器开镜缩放系数（支持单枪自定义倍镜；默认 optic=0 保持原厂默认倍率，BF-1 近战无缩放）。
+        // 八件装备开镜缩放系数（支持主枪自定义倍镜；P-19 固定轻度机瞄缩放，BF-1 近战与 HE-1 手雷无缩放）。
         public static float WeaponZoomFactor(int gun, int optic = 0)
         {
-            if (gun == 5) return 0f;
+            if (gun >= 6) return 0f;
+            if (gun == 5) return 0.78f;
             if (optic == 1) return 0.85f;
             if (optic == 2) return 1.25f;
             if (optic == 3) return 1.65f;
@@ -218,11 +221,11 @@ namespace Skybreak
             return Profiles[gun];
         }
 
-        // 开火时施加按武器区分的瞬时视角上跳与微侧偏冲量。
-        public void PunchWeapon(int gun, float ad = 0f)
+        // 开火时施加按武器区分的瞬时视角上跳与微侧偏冲量（下蹲时稳定减震 25%）。
+        public void PunchWeapon(int gun, float ad = 0f, float crouch = 0f)
         {
             WeaponKickProfile profile = GetWeaponProfile(gun);
-            float adsScale = Lerp(1f, 0.75f, Clamp01(ad));
+            float adsScale = Lerp(1f, 0.75f, Clamp01(ad)) * Lerp(1f, 0.75f, Clamp01(crouch));
             float side = YawPattern[shotSequence++ % YawPattern.Length];
             pitch.AddImpulse(profile.PitchImpulse * adsScale, profile.PitchFrequency, 320f);
             yaw.AddImpulse(profile.YawImpulse * side * adsScale, profile.YawFrequency, 140f);

@@ -43,18 +43,19 @@ namespace Skybreak
     public class ImpactFX : Component
     {
         public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){}
-        public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){}
+        public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){} public void Explode(Vector3 p){}
     }
     public class OperatorRig : Component
     {
         public void Init(int id,int team=0){} public void SetFaction(int team,int visionMode=0){}
-        public void Pose(float a,float b,bool c,int d,bool e){}
+        public void Pose(float a,float b,bool c,int d,bool e,bool f=false){}
         public void Fire(){} public void Hit(){} public Vector3 Muzzle=>transform.position;
     }
     public class ViewGun : Component
     {
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
         public void Fire(){} public void Inspect(){} public void MeleeSwing(bool heavy){}
+        public void ThrowPrep(float c){} public void ThrowRelease(){}
         public void SetSkin(string key){} public void Showcase(int w,float yaw,float pitch,float zoom){}
         public Vector3 Muzzle=>transform.position;
     }
@@ -109,15 +110,23 @@ namespace UnityEngine
         public string tag;
         public bool enabled=true;
     }
-    public class MonoBehaviour:Component { protected static void Destroy(GameObject g)=>g.removed=true; }
+    public enum PrimitiveType { Sphere }
+    public struct Color32 { public byte r,g,b,a; public Color32(byte r,byte g,byte b,byte a){this.r=r;this.g=g;this.b=b;this.a=a;} }
+    public class Collider:Component { public static implicit operator bool(Collider c)=>c!=null; }
+    public class Material { public Color32 color; public static implicit operator bool(Material m)=>m!=null; }
+    public class Renderer:Component { public Material material; public static implicit operator bool(Renderer r)=>r!=null; }
+    public class MonoBehaviour:Component { protected static void Destroy(GameObject g)=>g.removed=true; protected static void Destroy(Component c){} }
     public class GameObject
     {
+        public string name;
         public int layer;
         public bool removed;
         public bool activeSelf=true;
         public Transform transform;
-        public GameObject(string name){ transform=new Transform{gameObject=this}; }
+        public GameObject(string name){ this.name=name; transform=new Transform{gameObject=this}; }
         public T AddComponent<T>() where T:Component,new()=>new T{gameObject=this};
+        public T GetComponent<T>() where T:Component=>null;
+        public static GameObject CreatePrimitive(PrimitiveType t)=>new GameObject("Primitive");
         public void SetActive(bool on)=>activeSelf=on;
     }
     public class Transform
@@ -125,6 +134,7 @@ namespace UnityEngine
         public GameObject gameObject;
         Vector3 value;
         public Vector3 position { get=>gameObject.removed?throw new Exception("Removed body read"):value;set=>this.value=value; }
+        public Vector3 localScale;
         public Quaternion rotation;
         public void SetParent(Transform t,bool keep){} public void LookAt(Vector3 t){}
         public void SetPositionAndRotation(Vector3 p,Quaternion r){position=p;rotation=r;}
@@ -147,7 +157,7 @@ namespace UnityEngine
         }
     }
     public enum QueryTriggerInteraction { Ignore }
-    public struct RaycastHit { public float distance; public Vector3 normal; }
+    public struct RaycastHit { public float distance; public Vector3 normal, point; }
     public static class Physics
     {
         public static float wall=float.PositiveInfinity;
@@ -155,7 +165,9 @@ namespace UnityEngine
         public static bool Linecast(Vector3 a,Vector3 b,int m,QueryTriggerInteraction q)=>false;
         public static bool Raycast(Vector3 p,Vector3 dir,float d,int m)=>false;
         public static bool Raycast(Vector3 p,Vector3 dir,out RaycastHit hit,float d,int m,QueryTriggerInteraction q)
-        { hit=new RaycastHit{distance=wall,normal=-dir}; return wall<d; }
+        { hit=new RaycastHit{distance=wall,normal=-dir,point=p+dir*wall}; return wall<d; }
+        public static bool SphereCast(Vector3 p,float r,Vector3 dir,out RaycastHit hit,float d,int m,QueryTriggerInteraction q)
+        { hit=default; return false; }
     }
     public static class Random { public static Vector2 testSpread; public static Vector2 insideUnitCircle=>testSpread; public static Vector3 insideUnitSphere=>default; }
     public static class Mathf
@@ -190,6 +202,7 @@ namespace UnityEngine
         public float x,y,z;
         public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
         public static Vector3 zero=>default;
+        public static Vector3 one=>new Vector3(1,1,1);
         public static Vector3 up=>new Vector3(0,1,0); public static Vector3 forward=>new Vector3(0,0,1);
         public float sqrMagnitude=>Dot(this,this); public float magnitude=>Mathf.Sqrt(sqrMagnitude);
         public Vector3 normalized=>magnitude>0?this*(1/magnitude):zero;
@@ -198,6 +211,7 @@ namespace UnityEngine
         public static Vector3 operator -(Vector3 a)=>a*(-1);
         public static Vector3 operator *(Vector3 a,float f)=>new Vector3(a.x*f,a.y*f,a.z*f);
         public static Vector3 operator *(float f,Vector3 a)=>a*f;
+        public static Vector3 Reflect(Vector3 v,Vector3 n)=>v-2f*Dot(v,n)*n;
         public static Vector3 operator /(Vector3 a,float f)=>new Vector3(a.x/f,a.y/f,a.z/f);
         public static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.y*b.y+a.z*b.z;
         public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;

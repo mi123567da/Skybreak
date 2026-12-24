@@ -824,12 +824,13 @@ namespace Skybreak
             // 4A: Direct Simulate() across all ranged weapons under extreme 15/30/144/240 Hz jitter
             for (int w = 0; w < Weapons; w++)
             {
-                if (IsMelee(w)) continue;
+                if (IsMelee(w) || IsGrenade(w)) continue;
                 var h = StressHost(bots: 0, goal: 100, seed: 400 + w);
                 var p = h.me;
                 p.Place(Vector3.zero);
                 p.grounded = true;
                 p.cool = 0;
+                if (IsPrimary(w)) p.primaryGun = w;
                 p.gun = w;
 
                 // Full magazine + automatic empty reload + first shot of next magazine
@@ -882,6 +883,7 @@ namespace Skybreak
                 pm.Place(Vector3.zero);
                 pm.grounded = true;
                 pm.cool = 0;
+                if (IsPrimary(w)) pm.primaryGun = w;
                 pm.gun = w;
                 pm.clip[w] = 1;
                 float manualTime = 0f;
@@ -996,8 +998,8 @@ namespace Skybreak
         {
             for (int w = 0; w < Weapons; w++)
             {
-                if (IsMelee(w)) continue;
-                int nextW = (w + 1) % Weapons;
+                if (IsMelee(w) || IsGrenade(w)) continue;
+                int nextW = IsPrimary(w) ? WeaponPistol : WeaponKnife;
 
                 // 5.1 Swap immediately when auto-reload starts after firing last round
                 {
@@ -1005,6 +1007,7 @@ namespace Skybreak
                     var p = h.me;
                     p.Place(Vector3.zero);
                     p.grounded = true;
+                    if (IsPrimary(w)) p.primaryGun = w;
                     p.gun = w;
                     p.clip[w] = 1;
                     p.cool = 0;
@@ -1031,6 +1034,7 @@ namespace Skybreak
                     var p = h.me;
                     p.Place(Vector3.zero);
                     p.grounded = true;
+                    if (IsPrimary(w)) p.primaryGun = w;
                     p.gun = w;
                     p.clip[w] = 0;
                     p.cool = 0;
@@ -1066,6 +1070,7 @@ namespace Skybreak
                     var p = h.me;
                     p.Place(Vector3.zero);
                     p.grounded = true;
+                    if (IsPrimary(w)) p.primaryGun = w;
                     p.gun = w;
                     p.clip[w] = 0;
                     p.stock[w] = 0;
@@ -1093,6 +1098,7 @@ namespace Skybreak
                     p.shield = 0;
 
                     // Put client on gun w with empty mag reloading
+                    if (IsPrimary(w)) p.primaryGun = w;
                     p.gun = w;
                     p.clip[w] = 0;
                     p.cool = 0;
@@ -1115,6 +1121,7 @@ namespace Skybreak
                         $"S5.4 {Models[w]} pre-death swap failed");
 
                     // Kill p with MR-12 headshot (108 dmg)
+                    h.me.primaryGun = 3;
                     h.me.gun = 3;
                     h.me.cool = 0;
                     h.Shoot(h.me);
@@ -1138,13 +1145,14 @@ namespace Skybreak
                         h.Update();
                     }
                     StressCheck(p.Alive && p.life == lifeBeforeDeath + 1 && p.shield > 2f && p.reload == 0 &&
-                                !p.held && !p.tap && p.clip.Select((v, idx) => v == Mag[idx]).All(ok => ok),
+                                !p.held && !p.tap && p.clip.Select((v, idx) => v == (IsGrenade(idx) ? 1 : Mag[idx])).All(ok => ok),
                         $"S5.4 {Models[w]} respawn state dirty");
 
                     // Late pre-respawn packet arrives right after respawn -> must be dropped by life check
+                    int spawnGun = p.gun;
                     h.wire.incoming.Enqueue((1, midDeathPacket));
                     h.NetworkTick();
-                    StressCheck(p.gun == nextW && p.clip[nextW] == Mag[nextW] && !p.command.attack,
+                    StressCheck(p.gun == spawnGun && p.clip[spawnGun] == Mag[spawnGun] && !p.command.attack,
                         $"S5.4 {Models[w]} pre-respawn packet affected new life");
 
                     h.SendSnapshot();
@@ -1152,18 +1160,44 @@ namespace Skybreak
                     StressCheck(c.me.life == p.life && c.selected == p.gun && c.predictedShot == 0 && c.me.motor.enabled,
                         $"S5.4 {Models[w]} client FreshLife mismatch");
 
-                    // Immediate post-respawn combo: rapid swap back to w + attack + reload via full client step
-                    StepClientWithIntent(c, new Intent { gun = w, attack = true, reload = true }, 1f / 60f);
-                    StressCheck(c.predictedShot <= 0, $"S5.4 {Models[w]} client predicted shot during gun swap");
-                    DeliverHost(c, h, 1);
-                    Time.unscaledTime += 1f / 60f;
-                    Time.deltaTime = 1f / 60f;
-                    h.Update();
-                    h.SendSnapshot();
-                    DeliverClient(h, c, 1);
-                    // Swap forces cool >= 0.28f so no instant shot can fire on tick 1 and shield remains > 0
-                    StressCheck(p.gun == w && p.clip[w] == Mag[w] && p.shield > 1.8f,
-                        $"S5.4 {Models[w]} immediate post-respawn swap bypassed cooldown");
+                    // Immediate post-respawn combo: rapid swap + attack + reload via full client step
+                    int comboTarget = IsPrimary(w) ? nextW : w;
+                    int comboBack = w;
+                    if (!IsPrimary(w))
+                    {
+                        StepClientWithIntent(c, new Intent { gun = comboTarget, attack = true, reload = true }, 1f / 60f);
+                        StressCheck(c.predictedShot <= 0, $"S5.4 {Models[w]} client predicted shot during gun swap");
+                        DeliverHost(c, h, 1);
+                        Time.unscaledTime += 1f / 60f;
+                        Time.deltaTime = 1f / 60f;
+                        h.Update();
+                        h.SendSnapshot();
+                        DeliverClient(h, c, 1);
+                        StressCheck(p.gun == w && p.clip[w] == Mag[w] && p.shield > 1.8f,
+                            $"S5.4 {Models[w]} immediate post-respawn swap bypassed cooldown");
+                    }
+                    else
+                    {
+                        StepClientWithIntent(c, new Intent { gun = nextW, attack = true, reload = true }, 1f / 60f);
+                        DeliverHost(c, h, 1);
+                        Time.unscaledTime += 1f / 60f;
+                        Time.deltaTime = 1f / 60f;
+                        h.Update();
+                        h.SendSnapshot();
+                        DeliverClient(h, c, 1);
+                        StressCheck(p.gun == nextW && p.shield > 1.8f,
+                            $"S5.4 {Models[w]} immediate post-respawn swap bypassed cooldown");
+                        StepClientWithIntent(c, new Intent { gun = comboBack, attack = true, reload = true }, 1f / 60f);
+                        StressCheck(c.predictedShot <= 0, $"S5.4 {Models[w]} client predicted shot during gun swap");
+                        DeliverHost(c, h, 1);
+                        Time.unscaledTime += 1f / 60f;
+                        Time.deltaTime = 1f / 60f;
+                        h.Update();
+                        h.SendSnapshot();
+                        DeliverClient(h, c, 1);
+                        StressCheck(p.gun == comboBack && p.clip[comboBack] == Mag[comboBack] && p.shield > 1.8f,
+                            $"S5.4 {Models[w]} immediate post-respawn swap-back bypassed cooldown");
+                    }
 
                     // Wait out 0.28s swap delay (releasing trigger while cooling for semi-auto MR-12) -> must fire cleanly and drop shield
                     for (int t = 0; t < 20; t++)
@@ -1191,6 +1225,7 @@ namespace Skybreak
                     var c = StressAttach(h, 1, "VOID" + w, 560);
                     var p = h.ByPeer(1);
                     int lifeBefore = p.life;
+                    if (IsPrimary(w)) p.primaryGun = w;
                     p.gun = w;
                     p.clip[w] = 0;
                     p.reload = 0.7f;
@@ -1201,7 +1236,7 @@ namespace Skybreak
                     Time.unscaledTime += 1f / 60f;
                     Time.deltaTime = 1f / 60f;
                     h.Update();
-                    StressCheck(p.life == lifeBefore + 1 && p.gun == w && p.clip[w] == Mag[w] && p.reload == 0 && !p.tap,
+                    StressCheck(p.life == lifeBefore + 1 && p.gun == p.primaryGun && p.clip[w] == Mag[w] && p.reload == 0 && !p.tap,
                         $"S5.5 {Models[w]} void fall respawn leaked swap/tap");
                     c.Home();
                     h.Home();
@@ -1304,8 +1339,9 @@ namespace Skybreak
             AssertRelayInvariants(h, "S6A-2 flood host", requireFull: true);
 
             // 6A-3: Interleaved out-of-order tap+swap in the same tick must never fire the wrong gun
+            pChaos.gun = pChaos.primaryGun;
             int tapGunA = pChaos.gun;
-            int tapGunB = (tapGunA + 1) % Weapons;
+            int tapGunB = WeaponPistol;
             int clipBeforeA = pChaos.clip[tapGunA];
             int clipBeforeB = pChaos.clip[tapGunB];
             pChaos.cool = 0;
@@ -1314,13 +1350,13 @@ namespace Skybreak
             {
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f);
-                w.Write((byte)tapGunA); w.Write(false); w.Write(false); w.Write(false); w.Write(true); w.Write(false);
+                w.Write((byte)tapGunA); w.Write(false); w.Write(false); w.Write(false); w.Write(true); w.Write(false); w.Write(false);
             });
             var releaseSwapB = BuildRawPacket(w =>
             {
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(15f); w.Write(0f);
-                w.Write((byte)tapGunB); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false);
+                w.Write((byte)tapGunB); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false);
             });
             h.wire.incoming.Enqueue((1, tapA));
             h.wire.incoming.Enqueue((1, releaseSwapB));
@@ -1337,14 +1373,14 @@ namespace Skybreak
             pChaos = h.ByPeer(1);
             StressCheck(pChaos.life == 3, "S6B expected life=3, got " + pChaos.life);
             int gunBeforeStale = pChaos.gun;
-            int staleOtherGun = (gunBeforeStale + 2) % Weapons;
-            int staleSwitchGun = (gunBeforeStale + 1) % Weapons;
+            int staleOtherGun = WeaponKnife;
+            int staleSwitchGun = WeaponPistol;
             var staleLife1Attack = BuildRawPacket(w =>
             {
                 w.Write((byte)Msg.Input);
                 w.Write(1); // stale life=1
                 w.Write(1f); w.Write(1f); w.Write(90f); w.Write(10f);
-                w.Write((byte)staleOtherGun); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(true);
+                w.Write((byte)staleOtherGun); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(false);
             });
 
             // Sync round 2 to clients
@@ -1374,13 +1410,13 @@ namespace Skybreak
 
             var hostilePayloads = new (string label, byte[] data)[]
             {
-                ("NaN axis", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(float.NaN); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Inf yaw", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(float.PositiveInfinity); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("NegInf pitch", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(float.NegativeInfinity); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Axis > 1.01", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(1.5f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Yaw > 10000", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(10001f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Pitch > 90", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(91f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
-                ("Gun >= Weapons", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)Weapons); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("NaN axis", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(float.NaN); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Inf yaw", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(float.PositiveInfinity); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("NegInf pitch", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(float.NegativeInfinity); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Axis > 1.01", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(1.5f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Yaw > 10000", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(10001f); w.Write(0f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Pitch > 90", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(91f); w.Write((byte)0); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })),
+                ("Gun >= Weapons", BuildRawPacket(w => { w.Write((byte)Msg.Input); w.Write(1); w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f); w.Write((byte)Weapons); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); })), 
                 ("Truncated Input", new byte[] { (byte)Msg.Input, 1, 0 }),
                 ("Forged Snapshot", new byte[] { (byte)Msg.Snapshot, 1, 2, 3 }),
                 ("Duplicate Hello", BuildRawPacket(w => { w.Write((byte)Msg.Hello); w.Write("ROGUE"); }))

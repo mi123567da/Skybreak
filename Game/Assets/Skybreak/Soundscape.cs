@@ -11,10 +11,11 @@ namespace Skybreak
         static readonly string[] Ids = {
             "click", "reload", "hit", "head", "kill", "down",
             "spawn", "victory", "hurt", "switch", "empty", "jump", "reload_done",
-            "bolt", "butterfly", "knife_slash", "knife_heavy", "knife_hit"
+            "bolt", "butterfly", "knife_slash", "knife_heavy", "knife_hit",
+            "pin", "throw", "explode"
         };
 
-        const int Takes = 3, Weapons = 6;
+        const int Takes = 3, Weapons = 8;
         const int WindFrames = 16 * Rate, ThemeFrames = 20 * Rate;
         const int MenuBlock = 16384, QuietBlock = 4096; // Stereo frames, not interleaved sample indices.
 
@@ -74,7 +75,7 @@ namespace Skybreak
             // copies keep long local reflections out of crowded positional channels.
             for (int gun = 0; gun < Weapons; gun++)
             {
-                string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : gun == 4 ? "SR-9" : gun == 5 ? "BF-1" : "Rifle";
+                string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : gun == 4 ? "SR-9" : gun == 5 ? "P-19" : gun == 6 ? "BF-1" : gun == 7 ? "HE-1" : "Rifle";
                 for (int v = 0; v < Takes; v++)
                 {
                     float[] pcm = Synth.Gun(gun, v);
@@ -250,11 +251,11 @@ namespace Skybreak
         {
             if (!mine)
             {
-                float gain = gun == 4 ? .30f : gun == 1 ? .25f : gun == 2 ? .142f : gun == 3 ? .153f : gun == 5 ? .14f : .2f;
+                float gain = gun == 4 ? .30f : gun == 1 ? .25f : gun == 2 ? .142f : gun == 3 ? .153f : gun == 5 ? .165f : gun >= 6 ? .14f : .2f;
                 return gap < .026 ? gain * .62f : gain;
             }
             if (gun == 2) return same && gap < .115 ? .275f : .347f;
-            float localGain = gun == 4 ? .62f : gun == 1 ? .54f : gun == 3 ? .433f : gun == 5 ? .28f : .46f;
+            float localGain = gun == 4 ? .62f : gun == 1 ? .54f : gun == 3 ? .433f : gun == 5 ? .38f : gun >= 6 ? .28f : .46f;
             return gap < .034 ? localGain * .83f : localGain;
         }
 
@@ -292,9 +293,10 @@ namespace Skybreak
                     gain = id == "head" ? .235f : .19f;
                     break;
                 case "click": case "empty": gain = .105f; break;
-                case "reload_done": case "bolt": case "butterfly": gain = .20f; break;
-                case "knife_slash": case "knife_heavy": gain = .22f; break;
+                case "reload_done": case "bolt": case "butterfly": case "pin": gain = .20f; break;
+                case "knife_slash": case "knife_heavy": case "throw": gain = .22f; break;
                 case "knife_hit": gain = .25f; break;
+                case "explode": gain = .44f; break;
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
@@ -434,7 +436,7 @@ namespace Skybreak
             // its buffer to taper distant reflections without allocating another.
             public static int FieldCut(int gun, float[] pcm)
             {
-                int end = gun == 4 ? 6200 : gun == 1 ? 5856 : gun == 2 ? 2544 : gun == 3 ? 5712 : gun == 5 ? 2100 : 4248;
+                int end = gun == 4 ? 6200 : gun == 1 ? 5856 : gun == 2 ? 2544 : gun == 3 ? 5712 : gun == 5 ? 3100 : gun >= 6 ? 2100 : 4248;
                 if (end > pcm.Length) end = pcm.Length;
                 int fade = gun == 2 ? 624 : 1152;
                 for (int i = 0; i < fade; i++)
@@ -507,6 +509,20 @@ namespace Skybreak
                 return s.Finish(.84f);
             }
 
+            static float[] Pistol(int take)
+            {
+                // P-19 战术半自动手枪：干脆利落的 9mm 枪口爆音 + 轻快套筒回膛声
+                var s = new Synth(.32, (uint)(164513 + 1789 * take));
+                double tune = 1 + (take - 1) * .034;
+                s.Dust(0, .034, 1300, 6400, 1.48f, .0006, 5.8);
+                s.Dust(.001, .085, 340, 3200, 1.82f, .001, 5.1);
+                s.Tone(.001, .048, 1080 * tune, 290, .42f, .0008, 5.5);
+                s.Tone(.002, .13, 248 * tune, 82 * tune, .82f, .002, 5.0);
+                s.Latch(.036, .26f, 1.28 * tune);
+                s.Dust(.045, .14, 380, 2200, .38f, .008, 4.4);
+                return s.Finish(.68f);
+            }
+
             static float[] Knife(int take)
             {
                 var s = new Synth(.18, (uint)(181301 + 911 * take));
@@ -520,7 +536,8 @@ namespace Skybreak
                 if (weapon == 2) return Compact(take);
                 if (weapon == 3) return Precision(take);
                 if (weapon == 4) return Sniper(take);
-                if (weapon == 5) return Knife(take);
+                if (weapon == 5) return Pistol(take);
+                if (weapon >= 6) return Knife(take);
                 bool heavy = weapon == 1;
                 var s = new Synth(heavy ? .88 : .55, (uint)(56017 + take * 2719));
                 double tune = 1 + (take - 1) * .032;
@@ -578,10 +595,10 @@ namespace Skybreak
 
             public static float[] Signal(string id)
             {
-                var s = new Synth(id == "victory" ? 2.7 : id == "down" ? 1.24 :
+                var s = new Synth(id == "victory" ? 2.7 : id == "down" ? 1.24 : id == "explode" ? 1.18 :
                     id == "spawn" || id == "reload" ? .92 : id == "bolt" ? .82 : id == "kill" ? .72 :
                     id == "head" || id == "hurt" || id == "jump" || id == "butterfly" ? .42 :
-                    id == "knife_heavy" ? .32 : .24, 27931);
+                    id == "knife_heavy" || id == "throw" ? .32 : .24, 27931);
                 switch (id)
                 {
                     case "click":
@@ -682,6 +699,21 @@ namespace Skybreak
                         s.Dust(0, .08, 520, 4800, 1.22f, .001, 5.2);
                         s.Tone(0, .11, 1480, 320, .42f, .001, 5.4);
                         s.Tone(.01, .14, 260, 74, .58f, .002, 4.8);
+                        break;
+                    case "pin":
+                        s.Latch(0, .85f, 1.52);
+                        s.Tone(.015, .06, 2680, 1720, .26f, .001, 6.0);
+                        break;
+                    case "throw":
+                        s.Dust(0, .24, 280, 2100, 1.12f, .025, 3.8);
+                        s.Tone(.01, .16, 420, 145, .24f, .01, 4.2);
+                        break;
+                    case "explode":
+                        s.Dust(0, .12, 160, 4800, 2.4f, .001, 5.2);
+                        s.Dust(.01, .52, 48, 1250, 3.1f, .005, 4.2);
+                        s.Tone(0, .48, 138, 34, 1.65f, .002, 4.5);
+                        s.Tone(.015, .36, 220, 52, .75f, .004, 4.8);
+                        s.Dust(.14, .92, 65, 820, 1.05f, .028, 3.5);
                         break;
                 }
                 return s.Finish();
