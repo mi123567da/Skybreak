@@ -30,7 +30,6 @@ namespace Skybreak
 
         readonly List<Object> owned = new List<Object>(64);
         readonly Rig[] rigs = new Rig[8];
-        readonly Mesh[] sharedOptics = new Mesh[4];
         Rig active;
         Transform mount, supportHand, leftArm, rightArm;
         Material metal, alloy, fabric, dotInk, flameInk;
@@ -79,7 +78,6 @@ namespace Skybreak
             mount.localScale = Vector3.one;
 
             BuildMaterials();
-            BuildSharedOptics();
             // Warm all eight models here: changing weapons or optics never builds a mesh during play.
             for (int i = 0; i < rigs.Length; i++)
             {
@@ -739,65 +737,73 @@ namespace Skybreak
             return mesh;
         }
 
-        void BuildSharedOptics()
+        readonly struct OpticPalette
         {
-            var p1 = new Part(2400); Holo1xOptic(p1); sharedOptics[0] = BakeMesh(p1, "Optic / Holo 1x");
-            var p2 = new Part(3200); Tactical2xOptic(p2); sharedOptics[1] = BakeMesh(p2, "Optic / Tactical 2x");
-            var p3 = new Part(4400); Scope(p3); p3.Box(Ink.Orange,0,46,16,14,10,14,2,1); p3.Box(Ink.Steel,46,0,16,10,14,14,2,1); sharedOptics[2] = BakeMesh(p3, "Optic / Precision 4x");
-            var p4 = new Part(5200); SniperScope(p4); sharedOptics[3] = BakeMesh(p4, "Optic / Sniper 8x");
+            public readonly Ink body, shell, trim, accent, glow;
+            public OpticPalette(Ink body, Ink shell, Ink trim, Ink accent, Ink glow)
+            { this.body = body; this.shell = shell; this.trim = trim; this.accent = accent; this.glow = glow; }
         }
 
-        // 1× 全息红点：宽视野方形装甲护罩（EOTech 风格）+ 底部快速锁紧导轨座 + 侧面亮度键。
-        static void Holo1xOptic(Part p)
+        static OpticPalette OpticPaletteOf(int weapon) => weapon switch
+        {
+            0 => new OpticPalette(Ink.Navy, Ink.Cream, Ink.Blue, Ink.Orange, Ink.Cyan),
+            1 => new OpticPalette(Ink.Basalt, Ink.Navy, Ink.Rust, Ink.Red, Ink.Cream),
+            2 => new OpticPalette(Ink.Navy, Ink.Jade, Ink.Tide, Ink.Mint, Ink.Orange),
+            3 => new OpticPalette(Ink.Walnut, Ink.Sand, Ink.Brass, Ink.Orange, Ink.Flax),
+            _ => new OpticPalette(Ink.Basalt, Ink.Navy, Ink.Blue, Ink.Steel, Ink.Orange)
+        };
+
+        // 1× 全息红点：宽视野方形装甲护罩（EOTech 风格）+ 底部快速锁紧导轨座 + 侧面亮度键（随枪械涂装协调配色）。
+        static void Holo1xOptic(Part p, OpticPalette pal)
         {
             p.Box(Ink.Basalt,0,-34,2,58,16,86,4,2);
-            p.Box(Ink.Navy,0,-27,6,64,12,52,3,2);
+            p.Box(pal.body,0,-27,6,64,12,52,3,2);
             p.Box(Ink.Gasket,0,-21,28,54,18,32,4,2);
             p.Box(Ink.Steel,-31,-27,6,4,8,22,1,1);
-            p.Box(Ink.Orange,0,-21,45,36,8,3,1,1);
+            p.Box(pal.accent,0,-21,45,36,8,3,1,1);
             Vector3[] Win(float e, float z) => Part.Section(0,0,z,54+2*e,38+2*e,6+e*.5f);
             Vector3[] r = Win(0,-10);
             void Rim(Ink c, float e, float z){ var n=Win(e,z); p.Band(c,r,n); r=n; }
             Rim(Ink.Lens,1.2f,-11);
             Rim(Ink.Void,3.2f,-11);
-            Rim(Ink.Basalt,7.5f,-9);
-            Rim(Ink.Navy,8.2f,6);
-            Rim(Ink.Cyan,7.8f,10);
-            Rim(Ink.Basalt,7.5f,22);
+            Rim(pal.body,7.5f,-9);
+            Rim(pal.shell,8.2f,6);
+            Rim(pal.glow,7.8f,10);
+            Rim(pal.trim,7.5f,22);
             Rim(Ink.Steel,2.5f,24);
             Rim(Ink.Gasket,0,22);
             Rim(Ink.Gasket,0,-10);
             for (int s = -1; s <= 1; s += 2)
             {
-                p.Box(Ink.Basalt,s*33,-8,4,8,24,38,3,1);
-                p.Box(Ink.Orange,s*37.5f,-12,-6,1.5f,5,8);
+                p.Box(pal.body,s*33,-8,4,8,24,38,3,1);
+                p.Box(pal.accent,s*37.5f,-12,-6,1.5f,5,8);
             }
         }
 
-        // 2× 战术镜：紧凑棱镜式镜筒（ACOG 风格）+ 顶部橙色导光光纤条 + 倾斜悬臂导轨座。
-        static void Tactical2xOptic(Part p)
+        // 2× 战术镜：紧凑棱镜式镜筒（ACOG 风格）+ 顶部导光光纤条 + 倾斜悬臂导轨座（随枪械涂装协调配色）。
+        static void Tactical2xOptic(Part p, OpticPalette pal)
         {
             p.Box(Ink.Basalt,0,-36,4,52,14,96,4,2);
-            p.Box(Ink.Navy,0,-25,2,42,16,66,3,2);
+            p.Box(pal.body,0,-25,2,42,16,66,3,2);
             p.Box(Ink.Steel,-25,-34,-18,6,8,16,2,1);
             p.Box(Ink.Steel,-25,-34,26,6,8,16,2,1);
             Vector3[] rim = Part.Circle(V(0,0,-34),Vector3.forward,26,32);
             void Ring(Ink ink, float rad, float z){ var n=Part.Circle(V(0,0,z),Vector3.forward,rad,32); p.Band(ink,rim,n); rim=n; }
             Ring(Ink.Lens,27,-35);
-            Ring(Ink.Basalt,32,-35);
-            Ring(Ink.Navy,35,-24);
-            Ring(Ink.Basalt,32,-10);
-            Ring(Ink.Navy,32,26);
-            Ring(Ink.Basalt,38,40);
-            Ring(Ink.Steel,39,58);
-            Ring(Ink.Basalt,38,68);
+            Ring(pal.body,32,-35);
+            Ring(pal.shell,35,-24);
+            Ring(pal.body,32,-10);
+            Ring(pal.trim,32,26);
+            Ring(pal.body,38,40);
+            Ring(pal.shell,39,58);
+            Ring(pal.body,38,68);
             Ring(Ink.Void,32,68);
             Ring(Ink.Lens,30,64);
             Ring(Ink.Void,28,12);
             Ring(Ink.Gasket,26,-34);
             // 顶部导光光纤与风偏旋钮
-            p.Box(Ink.Basalt,0,34,12,12,8,54,2,1);
-            p.Box(Ink.Orange,0,39,12,5,4,46,1.5f,1);
+            p.Box(pal.body,0,34,12,12,8,54,2,1);
+            p.Box(pal.accent,0,39,12,5,4,46,1.5f,1);
             p.Rod(Ink.Steel,V(31,0,10),V(39,0,10),7.5f,10);
             p.Rod(Ink.Gasket,V(0,31,-14),V(0,39,-14),7f,10);
         }
@@ -1263,16 +1269,22 @@ namespace Skybreak
                 LowerAction(grip);
             }
             Bake(frame,gun.root,"Receiver");
+            var pal = OpticPaletteOf(weapon);
             gun.opticModels = new Transform[5];
             var defOptic = new Part(3600);
             if (weapon == 2) CompactSight(defOptic);
-            else if (weapon == 3) Scope(defOptic);
-            else if (weapon == 4) SniperScope(defOptic);
+            else if (weapon == 3) Scope(defOptic, pal);
+            else if (weapon == 4) SniperScope(defOptic, pal);
             else Optic(defOptic, scatter);
             gun.opticModels[0] = Bake(defOptic, gun.root, "Optic / Default");
-            for (int oi = 0; oi < sharedOptics.Length; oi++)
+            for (int oi = 0; oi < 4; oi++)
             {
-                var opt = Attach(sharedOptics[oi], gun.root, "Optic / Custom " + (oi + 1), metal);
+                var cp = new Part(oi < 2 ? 3200 : 5200);
+                if (oi == 0) Holo1xOptic(cp, pal);
+                else if (oi == 1) Tactical2xOptic(cp, pal);
+                else if (oi == 2) { Scope(cp, pal); cp.Box(pal.accent,0,46,16,14,10,14,2,1); cp.Box(Ink.Steel,46,0,16,10,14,14,2,1); }
+                else SniperScope(cp, pal);
+                var opt = Bake(cp, gun.root, "Optic / Custom " + (oi + 1));
                 opt.gameObject.SetActive(false);
                 gun.opticModels[oi + 1] = opt;
             }
@@ -1413,7 +1425,7 @@ namespace Skybreak
         }
 
         // 高倍率战术狙击镜（SmoothLathe 平滑镜筒与扩口物镜遮光筒，光学中心 (0,0,z)，内腔通透半径 >= 32mm）
-        static void SniperScope(Part p)
+        static void SniperScope(Part p, OpticPalette pal)
         {
             Vector3[] rim = Part.Circle(V(0,0,-66),Vector3.forward,32,40);
             Vector3[] rimN = new Vector3[40];
@@ -1439,21 +1451,21 @@ namespace Skybreak
             Ring(Ink.Gasket,41.2f,-51,.1f);
             Ring(Ink.Gasket,39,-44,0f);
             // 目镜与快速变倍拨杆
-            Ring(Ink.Basalt,44,-43,.15f);
-            Ring(Ink.Navy,45,-36,0f);
-            Ring(Ink.Basalt,47,-34,.1f);
-            Ring(Ink.Steel,47,-18,0f);
-            Ring(Ink.Orange,42,-15,-.25f);
+            Ring(pal.body,44,-43,.15f);
+            Ring(pal.shell,45,-36,0f);
+            Ring(pal.body,47,-34,.1f);
+            Ring(pal.trim,47,-18,0f);
+            Ring(pal.accent,42,-15,-.25f);
             // 34mm 修长镜筒
-            Ring(Ink.Basalt,38,-12,0f);
-            Ring(Ink.Navy,38,84,0f);
+            Ring(pal.body,38,-12,0f);
+            Ring(pal.shell,38,84,0f);
             // 56mm 大口径平滑喇叭口物镜钟罩 + 遮光筒
-            Ring(Ink.Basalt,43,98,.28f);
-            Ring(Ink.Navy,48,112,.22f);
-            Ring(Ink.Navy,51.5f,122,.12f);
+            Ring(pal.body,43,98,.28f);
+            Ring(pal.shell,48,112,.22f);
+            Ring(pal.trim,51.5f,122,.12f);
             Ring(Ink.Steel,52.2f,128,0f);
-            Ring(Ink.Orange,52.8f,132,0f);
-            Ring(Ink.Basalt,52.2f,184,0f);
+            Ring(pal.accent,52.8f,132,0f);
+            Ring(pal.body,52.2f,184,0f);
             Ring(Ink.Gasket,48,186,-.3f);
             Ring(Ink.Void,45,180,0f);
             Ring(Ink.Lens,44,122,0f);
@@ -1463,7 +1475,7 @@ namespace Skybreak
 
             // 快速变倍拨杆（抛物拨片）
             p.Rod(Ink.Steel,V(31,32,-26),V(52,50,-26),4.2f,8);
-            p.Rod(Ink.Orange,V(50,48,-26),V(56,54,-26),5.2f,8,4.2f);
+            p.Rod(pal.accent,V(50,48,-26),V(56,54,-26),5.2f,8,4.2f);
             // 目镜刻度线
             for (int i = 0; i < 24; ++i)
             {
@@ -1473,44 +1485,44 @@ namespace Skybreak
                 Vector3 right = V(up.y,-up.x,0) * (cardinal ? 1.4f : .65f);
                 Vector3 pos = V(0,0,-44.2f) + up*43f;
                 Vector3 low = pos - up*(cardinal ? 3.8f : 2f);
-                p.Face(i == 0 ? Ink.Orange : cardinal ? Ink.Cream : Ink.Steel,
+                p.Face(i == 0 ? pal.accent : cardinal ? pal.glow : Ink.Steel,
                        low-right,pos-right,pos+right,low+right);
             }
             // 双高刚性一体化镜环支架与水平仪
             p.Box(Ink.Basalt,0,-49,33,56,14,136,4,2);
             p.Box(Ink.Basalt,0,-49-Riser,33,50,13,128,3,2);
-            p.Box(Ink.Steel,0,-52.5f-Riser,33,53,9,116,2,1);
+            p.Box(pal.trim,0,-52.5f-Riser,33,53,9,116,2,1);
             for (int i = 0; i < 2; ++i)
             {
                 float z = -6+78*i;
-                p.Box(Ink.Navy,0,-43,z,64,15,28,3,2);
-                p.Box(Ink.Steel,0,-49,z,70,13,32,2,1);
+                p.Box(pal.body,0,-43,z,64,15,28,3,2);
+                p.Box(pal.trim,0,-49,z,70,13,32,2,1);
                 p.Fastener(-35,-49,z,5);
-                p.Box(Ink.Navy,0,-49-Riser*.5f,z,42,Riser,22,3,1);
-                p.Box(Ink.Cream,0,-49-Riser*.5f,z,46,Riser-13,24,4,1);
+                p.Box(pal.body,0,-49-Riser*.5f,z,42,Riser,22,3,1);
+                p.Box(pal.shell,0,-49-Riser*.5f,z,46,Riser-13,24,4,1);
                 p.Fastener(-23,-49-Riser*.5f,z,4);
-                p.Box(i == 0 ? Ink.Orange : Ink.Cyan,0,-48-Riser*.5f,z-12.5f,12,2.2f,1);
+                p.Box(i == 0 ? pal.accent : pal.glow,0,-48-Riser*.5f,z-12.5f,12,2.2f,1);
             }
             p.Box(Ink.Gasket,-28,-43,-6,12,6,18,1);
-            p.Box(Ink.Mint,-29,-40,-6,8,2.2f,10);
+            p.Box(pal.glow,-29,-40,-6,8,2.2f,10);
 
             // 三向弹道调节塔（高仰角 / 左视差 / 右风偏）
-            p.Rod(Ink.Basalt,V(0,36,30),V(0,48,30),17,14);
+            p.Rod(pal.body,V(0,36,30),V(0,48,30),17,14);
             p.Rod(Ink.Nickel,V(0,47,30),V(0,52,30),18.5f,14);
-            p.Rod(Ink.Basalt,V(0,51,30),V(0,69,30),20,16);
-            p.Rod(Ink.Steel,V(0,68,30),V(0,73,30),18,16,15);
-            p.Box(Ink.Orange,0,60,9.5f,3.2f,10,2);
+            p.Rod(pal.body,V(0,51,30),V(0,69,30),20,16);
+            p.Rod(pal.trim,V(0,68,30),V(0,73,30),18,16,15);
+            p.Box(pal.accent,0,60,9.5f,3.2f,10,2);
 
-            p.Rod(Ink.Basalt,V(-36,0,30),V(-49,0,30),16,14);
+            p.Rod(pal.body,V(-36,0,30),V(-49,0,30),16,14);
             p.Rod(Ink.Nickel,V(-48,0,30),V(-53,0,30),17.5f,14);
-            p.Rod(Ink.Basalt,V(-52,0,30),V(-66,0,30),18.5f,14);
-            p.Rod(Ink.Orange,V(-65,0,30),V(-68,0,30),16,14,13);
-            p.Box(Ink.Cream,-59,0,11.3f,8,2.2f,2);
+            p.Rod(pal.body,V(-52,0,30),V(-66,0,30),18.5f,14);
+            p.Rod(pal.accent,V(-65,0,30),V(-68,0,30),16,14,13);
+            p.Box(pal.glow,-59,0,11.3f,8,2.2f,2);
 
-            p.Rod(Ink.Basalt,V(36,0,30),V(49,0,30),16,14);
+            p.Rod(pal.body,V(36,0,30),V(49,0,30),16,14);
             p.Rod(Ink.Nickel,V(48,0,30),V(53,0,30),17.5f,14);
-            p.Rod(Ink.Basalt,V(52,0,30),V(66,0,30),18.5f,14);
-            p.Rod(Ink.Steel,V(65,0,30),V(69,0,30),16,14,13);
+            p.Rod(pal.body,V(52,0,30),V(66,0,30),18.5f,14);
+            p.Rod(pal.trim,V(65,0,30),V(69,0,30),16,14,13);
         }
 
         // SR-9 直插 5 发重狙弹匣
@@ -2104,7 +2116,7 @@ namespace Skybreak
             p.Barrel(Ink.Basalt,-87,715,727,26,16);
         }
 
-        static void Scope(Part p)
+        static void Scope(Part p, OpticPalette pal)
         {
             // A hollow optic. All glass is implied by the inner lip. No lens quad or second camera.
             Vector3[] rim = Part.Circle(V(0,0,-40),Vector3.forward,32,40);
@@ -2118,19 +2130,19 @@ namespace Skybreak
             Ring(Ink.Glint,33.8f,-42);
             Ring(Ink.Basalt,35,-43);
             Ring(Ink.Void,38,-43);
-            Ring(Ink.Brass,39,-44);
-            Ring(Ink.Walnut,44,-44);
-            Ring(Ink.Sand,45,-43);
+            Ring(pal.trim,39,-44);
+            Ring(pal.body,44,-44);
+            Ring(pal.shell,45,-43);
             Ring(Ink.Basalt,47,-40);
             Ring(Ink.Basalt,47,-28);
-            Ring(Ink.Olive,44,-24);
+            Ring(pal.trim,44,-24);
             Ring(Ink.Basalt,44,-13);
-            Ring(Ink.Brass,41,-9);
+            Ring(pal.trim,41,-9);
             Ring(Ink.Gasket,41,44);
-            Ring(Ink.Walnut,46,56);
-            Ring(Ink.Sand,47,58);
-            Ring(Ink.Sand,47,78);
-            Ring(Ink.Brass,45,82);
+            Ring(pal.body,46,56);
+            Ring(pal.shell,47,58);
+            Ring(pal.shell,47,78);
+            Ring(pal.trim,45,82);
             Ring(Ink.Void,37,82);
             Ring(Ink.Lens,36,79);
             Ring(Ink.Void,34,9);
@@ -2144,24 +2156,24 @@ namespace Skybreak
                 Vector3 right = V(up.y,-up.x,0) * (cardinal ? 1.4f : .66f);
                 Vector3 pos = V(0,0,-44.42f) + up*43.3f;
                 Vector3 low = pos - up*(cardinal ? 3.6f : 1.8f);
-                p.Face(i == 0 ? Ink.Orange : cardinal ? Ink.Flax : Ink.Sand,
+                p.Face(i == 0 ? pal.accent : cardinal ? pal.glow : pal.shell,
                        low-right,pos-right,pos+right,low+right);
             }
             p.Box(Ink.Basalt,0,-50,16,55,15,124,4,2);
             p.Box(Ink.Basalt,0,-50-Riser,16,50,13,119,3,2);
-            p.Box(Ink.Brass,0,-52.7f-Riser,16,53,9,105,2,1);
+            p.Box(pal.trim,0,-52.7f-Riser,16,53,9,105,2,1);
             for (int i = 0; i < 2; i++)
             {
                 float z = -17+79*i;
-                p.Box(Ink.Brass,0,-44.5f,z,62,14,26,3,2);
-                p.Box(Ink.Walnut,0,-49.9f,z,69,13,31,2,1);
+                p.Box(pal.trim,0,-44.5f,z,62,14,26,3,2);
+                p.Box(pal.body,0,-49.9f,z,69,13,31,2,1);
                 p.Fastener(-34.5f,-49.9f,z,5);
-                p.Box(Ink.Walnut,0,-50-Riser*.5f,z,41,Riser,21,3,1);
-                p.Box(Ink.Sand,0,-49-Riser*.5f,z,45,Riser-13,23,4,1);
-                p.Box(Ink.Walnut,0,-48-Riser*.5f,z-11.3f,29,7,3,1);
+                p.Box(pal.body,0,-50-Riser*.5f,z,41,Riser,21,3,1);
+                p.Box(pal.shell,0,-49-Riser*.5f,z,45,Riser-13,23,4,1);
+                p.Box(pal.body,0,-48-Riser*.5f,z-11.3f,29,7,3,1);
                 p.Fastener(-22.5f,-50-Riser*.5f,z,4);
                 for (int k = -1; k <= 1; k++)
-                    p.Box(k == 0 ? Ink.Orange : Ink.Sand,8*k,-48-Riser*.5f,z-13,5,1.6f,.9f);
+                    p.Box(k == 0 ? pal.accent : pal.shell,8*k,-48-Riser*.5f,z-13,5,1.6f,.9f);
             }
             p.Rod(Ink.Walnut,V(0,36,17),V(0,48,17),17,14);
             p.Rod(Ink.Sand,V(0,47,17),V(0,53,17),18,14);

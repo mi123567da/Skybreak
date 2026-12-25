@@ -31,6 +31,35 @@ namespace Skybreak.Editor
             PlayerSettings.SplashScreen.show = false;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Standalone, ManagedStrippingLevel.Low);
+            const string IconPath = "Assets/Skybreak/Icons/SkybreakIcon.png";
+            if (File.Exists(IconPath))
+            {
+                AssetDatabase.ImportAsset(IconPath, ImportAssetOptions.ForceSynchronousImport);
+                var ti = AssetImporter.GetAtPath(IconPath) as TextureImporter;
+                if (ti != null)
+                {
+                    ti.textureType = TextureImporterType.Default;
+                    ti.npotScale = TextureImporterNPOTScale.None;
+                    ti.alphaIsTransparency = true;
+                    ti.mipmapEnabled = false;
+                    ti.isReadable = true;
+                    ti.maxTextureSize = 1024;
+                    ti.SaveAndReimport();
+                }
+                var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+                if (icon != null)
+                {
+                    PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { icon }, IconKind.Any);
+                    var sizes = PlayerSettings.GetIconSizes(NamedBuildTarget.Standalone, IconKind.Application);
+                    if (sizes != null && sizes.Length > 0)
+                    {
+                        var icons = new Texture2D[sizes.Length];
+                        for (int i = 0; i < icons.Length; i++) icons[i] = icon;
+                        PlayerSettings.SetIcons(NamedBuildTarget.Standalone, icons, IconKind.Application);
+                    }
+                    Debug.Log("[SKY] Applied game icon from " + IconPath);
+                }
+            }
             foreach (string old in new[]{"Assets/Readme.asset", "Assets/TutorialInfo", "Assets/Scenes/SampleScene.unity"})
                 if (File.Exists(old) || Directory.Exists(old)) AssetDatabase.DeleteAsset(old);
             if (!File.Exists(ScenePath)){
