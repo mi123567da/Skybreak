@@ -99,7 +99,7 @@ namespace Skybreak
             float nextY3=visionY+rowH+6f;
             if(hasWeaponSkin)nextY3+=rowH+6f;
             float boxY=nextY3+2f;
-            float boxH=compact?64f:70f;
+            float boxH=compact?76f:86f;
             float resetY3=boxY+boxH+8f;
             float resetH=compact?42f:44f;
             return resetY3+resetH;
