@@ -138,6 +138,7 @@ namespace Skybreak
         public const float LandingMaxSpeed = 15.0f;
         public const float LandingFrequency = 18.0f;
         public const float LandingMaxDip = 0.16f;
+        public const float ExplosionShakeRadius = 14.0f;
 
         const double HalfDegToRad = Math.PI / 360.0;
 
@@ -243,6 +244,22 @@ namespace Skybreak
             float strength = Clamp01((downwardSpeed - LandingSpeedThreshold) / (LandingMaxSpeed - LandingSpeedThreshold));
             float impulse = -(strength * LandingMaxDip * LandingFrequency * (float)Math.E);
             height.AddImpulse(impulse, LandingFrequency, 14f);
+            return true;
+        }
+
+        // 近距爆炸（默认半径 <= 14m）施加随距离平方衰减的轻微相机震屏脉冲。
+        // 所有输出经由 PitchOffset/YawOffset/HeightOffset 乘以 weaponMotion，当 weaponMotion == 0 时完全归零。
+        public bool AddExplosionShake(float distance, float radius = ExplosionShakeRadius)
+        {
+            if (!Finite(distance) || !Finite(radius) || radius <= 0f || distance >= radius)
+                return false;
+            float d = distance < 0f ? 0f : distance;
+            float ratio = 1f - d / radius;
+            float falloff = ratio * ratio;
+            float side = YawPattern[shotSequence++ % YawPattern.Length];
+            pitch.AddImpulse(-115f * falloff, 16f, 320f);
+            yaw.AddImpulse(68f * side * falloff, 17f, 140f);
+            height.AddImpulse(-2.6f * falloff, 15f, 14f);
             return true;
         }
 

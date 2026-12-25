@@ -920,6 +920,252 @@ namespace Skybreak
                     EasyTierBridge.CustomRelay=prev;
                 }
             });
+            Case("v0.6.0 gunfire sets 1.5s mapRevealUntil window on shooter", () =>
+            {
+                var r = Practice(1);
+                var shooter = r.me;
+                var target = r.roster.First(p => p != shooter);
+                shooter.Place(Vector3.zero);
+                shooter.yaw = 0f; shooter.pitch = 0f;
+                shooter.shield = 0f; shooter.gun = 0; shooter.cool = 0f; shooter.reload = 0f;
+                shooter.clip[0] = 30; shooter.held = false; shooter.mapRevealUntil = 0f;
+                target.Place(new Vector3(0f, 0f, 10f));
+                target.yaw = 180f; target.shield = 0f; target.hp = 100; target.mapRevealUntil = 0f;
+                Time.unscaledTime = 5.0f;
+
+                r.Simulate(shooter, new Intent { attack = true, gun = 0 }, 1f / 60f);
+                Check(shooter.mapRevealUntil > 0f, "gunfire did not arm mapRevealUntil on shooter");
+                Check(Math.Abs(shooter.mapRevealUntil - (5.0f + 1.5f)) < 1e-4f,
+                    "gunfire reveal window must be now+1.5s, got " + shooter.mapRevealUntil);
+                Check(target.mapRevealUntil == 0f, "victim mapRevealUntil must stay 0 when shot at");
+                Check(target.hp < 100, "shot did not resolve against the placed target");
+
+                Time.unscaledTime = 6.0f;
+                shooter.cool = 0f; shooter.held = false;
+                r.Simulate(shooter, new Intent { attack = true, gun = 0 }, 1f / 60f);
+                Check(Math.Abs(shooter.mapRevealUntil - (6.0f + 1.5f)) < 1e-4f,
+                    "re-firing must refresh the window to now+1.5s, got " + shooter.mapRevealUntil);
+                Check(Time.time <= shooter.mapRevealUntil, "reveal expired before 1.5s");
+                Time.unscaledTime = 7.5f + 0.001f;
+                Check(Time.time > shooter.mapRevealUntil, "reveal did not expire after 1.5s");
+            });
+            Case("v0.6.0 Wave 5 weapon recoil hierarchy preserves VX < AX < MR < SG < SR with increased punch", () =>
+            {
+                float Wave5PeakPitch(int gun, float ad = 0f, float crouch = 0f)
+                {
+                    var spring = new FeelSpring();
+                    spring.PunchWeapon(gun, ad, crouch);
+                    float peak = 0f;
+                    const float dt = 1f / 240f;
+                    for (int i = 0; i < 240; i++)
+                    {
+                        spring.Step(dt);
+                        float mag = -spring.PitchOffset(1f);
+                        if (mag > peak) peak = mag;
+                    }
+                    return peak;
+                }
+
+                float vx = Wave5PeakPitch(2);
+                float ax = Wave5PeakPitch(0);
+                float mr = Wave5PeakPitch(3);
+                float sg = Wave5PeakPitch(1);
+                float sr = Wave5PeakPitch(4);
+                Check(vx < ax && ax < mr && mr < sg && sg < sr,
+                    $"Wave 5 recoil hierarchy broken: VX={vx:F3} AX={ax:F3} MR={mr:F3} SG={sg:F3} SR={sr:F3}");
+
+                Check(vx > 0.56f, $"VX-45 punch not increased over Wave 4 baseline 0.552: {vx:F3}");
+                Check(ax > 0.96f, $"AX-30 punch not increased over Wave 4 baseline 0.950: {ax:F3}");
+                Check(mr > 2.16f, $"MR-12 punch not increased over Wave 4 baseline 2.152: {mr:F3}");
+                Check(sg > 3.39f, $"SG-7 punch not increased over Wave 4 baseline 3.386: {sg:F3}");
+                Check(sr > 4.42f, $"SR-9 punch not increased over Wave 4 baseline 4.414: {sr:F3}");
+
+                var pVx = FeelSpring.GetWeaponProfile(2);
+                var pAx = FeelSpring.GetWeaponProfile(0);
+                var pMr = FeelSpring.GetWeaponProfile(3);
+                var pSg = FeelSpring.GetWeaponProfile(1);
+                var pSr = FeelSpring.GetWeaponProfile(4);
+                Check(pVx.PitchImpulse == -72f && pVx.PitchFrequency == 27f && pVx.YawImpulse == 38f && pVx.YawFrequency == 26f, "VX-45 Wave 5 profile mismatch");
+                Check(pAx.PitchImpulse == -96f && pAx.PitchFrequency == 21f && pAx.YawImpulse == 30f && pAx.YawFrequency == 22f, "AX-30 Wave 5 profile mismatch");
+                Check(pMr.PitchImpulse == -152f && pMr.PitchFrequency == 18f && pMr.YawImpulse == 24f && pMr.YawFrequency == 20f, "MR-12 Wave 5 profile mismatch");
+                Check(pSg.PitchImpulse == -185f && pSg.PitchFrequency == 14f && pSg.YawImpulse == 48f && pSg.YawFrequency == 15f, "SG-7 Wave 5 profile mismatch");
+                Check(pSr.PitchImpulse == -215f && pSr.PitchFrequency == 13f && pSr.YawImpulse == 32f && pSr.YawFrequency == 16f, "SR-9 Wave 5 profile mismatch");
+
+                double e = Math.E;
+                Check(Math.Abs(vx - 72.0 / (27.0 * e)) < 0.02, $"VX-45 peak {vx:F3} != analytic {72.0 / (27.0 * e):F3}");
+                Check(Math.Abs(ax - 96.0 / (21.0 * e)) < 0.02, $"AX-30 peak {ax:F3} != analytic {96.0 / (21.0 * e):F3}");
+                Check(Math.Abs(mr - 152.0 / (18.0 * e)) < 0.02, $"MR-12 peak {mr:F3} != analytic {152.0 / (18.0 * e):F3}");
+                Check(Math.Abs(sg - 185.0 / (14.0 * e)) < 0.02, $"SG-7 peak {sg:F3} != analytic {185.0 / (14.0 * e):F3}");
+                Check(Math.Abs(sr - 215.0 / (13.0 * e)) < 0.02, $"SR-9 peak {sr:F3} != analytic {215.0 / (13.0 * e):F3}");
+
+                float srAds = Wave5PeakPitch(4, 1f, 0f);
+                float srCrouchAds = Wave5PeakPitch(4, 1f, 1f);
+                Check(Math.Abs(srAds - sr * 0.75f) < 0.02f, $"SR-9 ADS punch {srAds:F3} != 0.75x hip {sr:F3}");
+                Check(Math.Abs(srCrouchAds - sr * 0.5625f) < 0.02f, $"SR-9 ADS+crouch punch {srCrouchAds:F3} != 0.5625x hip {sr:F3}");
+            });
+            Case("v0.6.0 Wave 10 match combat stats accumulate accurately and reset on restart", () =>
+            {
+                var r = Practice(1);
+                var shooter = r.me;
+                var target = r.roster.First(p => p != shooter);
+                shooter.Place(Vector3.zero); shooter.yaw = 0f; shooter.pitch = 0f; shooter.shield = 0f;
+                shooter.primaryGun = 0; shooter.gun = 0; shooter.clip[0] = 30; shooter.cool = 0f; shooter.reload = 0f;
+                target.Place(new Vector3(0f, 0f, 5f)); target.yaw = 180f; target.shield = 0f; target.hp = 100;
+                UnityEngine.Random.testSpread = Vector2.zero;
+
+                // First shot hits head for 52 damage (not lethal yet)
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 1 && shooter.shotsHit == 1, $"expected 1/1 shot hit, got {shooter.shotsHit}/{shooter.shotsFired}");
+                Check(shooter.damageDealt == 52, $"expected 52 damageDealt, got {shooter.damageDealt}");
+                Check(shooter.headKills == 0 && shooter.bestStreak == 0, "non-lethal hit must not increment headKills or bestStreak");
+
+                // Second shot finishes with a headshot kill
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 2 && shooter.shotsHit == 2, $"expected 2/2 shot hit, got {shooter.shotsHit}/{shooter.shotsFired}");
+                Check(shooter.damageDealt == 104, $"expected 104 damageDealt, got {shooter.damageDealt}");
+                Check(shooter.headKills == 1 && shooter.bestStreak == 1, $"expected headKills=1 bestStreak=1, got {shooter.headKills}/{shooter.bestStreak}");
+
+                // Third shot misses into empty space
+                shooter.yaw = 90f;
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 3 && shooter.shotsHit == 2, $"expected 2/3 after miss, got {shooter.shotsHit}/{shooter.shotsFired}");
+
+                string summary = r.GetPodiumSummaryText();
+                Check(summary.Contains("命中率 67%"), $"expected 67% accuracy in summary: {summary}");
+                Check(summary.Contains("爆头率 100%"), $"expected 100% headshot rate in summary: {summary}");
+                Check(summary.Contains("最高连杀 1") && summary.Contains("总伤害 104"), $"unexpected summary text: {summary}");
+
+                // Restart cleanly resets all stats and cached summary
+                r.Restart();
+                Check(shooter.shotsFired == 0 && shooter.shotsHit == 0 && shooter.headKills == 0 && shooter.bestStreak == 0 && shooter.damageDealt == 0,
+                    "Restart must zero all combat stats");
+                string resetSummary = r.GetPodiumSummaryText();
+                Check(resetSummary == "命中率 0% · 爆头率 0% · 最高连杀 0 · 总伤害 0", $"unexpected reset summary: {resetSummary}");
+            });
+            Case("v0.6.0 Wave 10 weapon inspect triggers and cancels immediately on fire, ADS, reload, or swap", () =>
+            {
+                var r = Practice(1);
+                var p = r.me;
+                p.shield = 0f; p.reload = 0f; r.focusPhase = 0f; r.swapDelay = 0f; r.mouseGuard = 0f;
+                p.primaryGun = 0; p.gun = 0; r.selected = 0;
+
+                // Trigger inspect
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting && r.inspectRemain > 1.4f, "F-key inspect did not start for firearm");
+
+                // Interrupt on fire
+                r.fire.pressed = true;
+                r.ReadControls(p);
+                r.fire.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "fire did not cancel inspect immediately");
+
+                // Trigger again and interrupt on ADS
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before ADS test");
+                r.scope.pressed = true;
+                r.ReadControls(p);
+                r.scope.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "ADS did not cancel inspect immediately");
+
+                // Trigger again and interrupt on reload
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before reload test");
+                r.reload.pressed = true;
+                r.ReadControls(p);
+                r.reload.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "reload did not cancel inspect immediately");
+
+                // Trigger again and interrupt on weapon swap
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before swap test");
+                r.SelectWeapon(WeaponKnife);
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "weapon swap did not cancel inspect immediately");
+            });
+            Case("wave11 assist tracking awards teammate kill within 6s and >= 35 damage only", () =>
+            {
+                var r = Create("ASSIST-HOST");
+                r.preferredMode = 1;
+                r.Begin(false);
+                var ally = r.AddPilot(++r.nextId, "ALLY", true, -1, r.me.faction);
+                var enemy = r.roster.First(p => p.faction != r.me.faction);
+                r.Respawn(ally);
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.me.assists = 0;
+
+                // Case A: damage >= 35 within 6s -> counts assist and sets assistUntil
+                Time.unscaledTime = 10.0f;
+                enemy.hp = 100;
+                r.Damage(r.me, enemy, 20, HitZone.Chest, 0);
+                Time.unscaledTime = 12.0f;
+                r.Damage(r.me, enemy, 15, HitZone.Chest, 0);
+                Check(QualifiesForAssist(enemy, r.me.id, 12.0f), "35 cumulative damage within 6s should qualify");
+                Time.unscaledTime = 15.5f;
+                r.Damage(ally, enemy, 65, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected 1 assist for 35 dmg within 5.5s, got {r.me.assists}");
+                Check(r.assistUntil > Time.time, "assist banner timer should be armed");
+
+                // Case B: damage < 35 within 6s -> no assist
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.assistUntil = 0f;
+                Time.unscaledTime = 20.0f;
+                r.Damage(r.me, enemy, 34, HitZone.Chest, 0);
+                Check(!QualifiesForAssist(enemy, r.me.id, 20.5f), "34 damage should not qualify for assist");
+                Time.unscaledTime = 21.0f;
+                r.Damage(ally, enemy, 66, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected assist count unchanged for 34 dmg, got {r.me.assists}");
+                Check(r.assistUntil <= Time.time, "assist banner should not trigger for 34 dmg");
+
+                // Case C: damage >= 35 but older than 6s -> no assist
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.assistUntil = 0f;
+                Time.unscaledTime = 30.0f;
+                r.Damage(r.me, enemy, 50, HitZone.Chest, 0);
+                Time.unscaledTime = 36.1f;
+                Check(!QualifiesForAssist(enemy, r.me.id, 36.1f), "damage older than 6s should expire");
+                r.Damage(ally, enemy, 50, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected assist count unchanged after 6s window, got {r.me.assists}");
+                Check(r.assistUntil <= Time.time, "assist banner should not trigger after 6s expiry");
+            });
+            Case("wave11 shutdown triggers only when killing an enemy on streak >= 3", () =>
+            {
+                var r = Practice(1);
+                var enemy = r.roster.First(p => p != r.me);
+                r.me.shield = 0f;
+                enemy.shield = 0f;
+
+                Check(!IsShutdownStreak(2), "streak 2 must not trigger shutdown");
+                Check(IsShutdownStreak(3), "streak 3 must trigger shutdown");
+
+                // Streak < 3 -> no shutdown
+                Time.unscaledTime = 10.0f;
+                r.shutdownUntil = 0f;
+                enemy.hp = 100;
+                enemy.streak = 2;
+                r.Damage(r.me, enemy, 100, HitZone.Head, WeaponSniper);
+                Check(r.shutdownUntil <= Time.time, "killing streak=2 enemy must not trigger shutdown banner");
+
+                // Streak >= 3 -> triggers shutdown
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                Time.unscaledTime = 15.0f;
+                r.shutdownUntil = 0f;
+                enemy.hp = 100;
+                enemy.streak = 3;
+                r.Damage(r.me, enemy, 100, HitZone.Head, WeaponSniper);
+                Check(r.shutdownUntil > Time.time, "killing streak=3 enemy must trigger shutdown banner");
+                Check(r.shutdownVictim == enemy.name, "shutdownVictim mismatch");
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

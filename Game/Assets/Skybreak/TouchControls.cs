@@ -2,12 +2,14 @@ using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.EnhancedTouch;
+using EnhancedTouchApi = UnityEngine.InputSystem.EnhancedTouch.Touch;
 
 namespace Skybreak
 {
     /// <summary>
-    /// 手机 + 平板自适应多点触控控制器（基于 Unity New Input System 与 Screen.safeArea）。
-    /// 仅在移动端或检测到触摸屏时激活；PC 与托管测试环境下零开销、零警告。
+    /// 手机 + 平板自适应多点触控控制器（三层输入保险：EnhancedTouch -> Touchscreen -> Pointer）。
+    /// 支持未跟踪手指自动接管（防漏 Began 帧）、按住开火跟瞄/压枪、固定+浮动摇杆与安全区自适应。
     /// </summary>
     public static class TouchControls
     {
@@ -31,23 +33,38 @@ namespace Skybreak
             Application.isMobilePlatform || Touchscreen.current != null;
 #endif
 
-        static readonly Color InkCol = new Color32(9, 23, 35, 168);
-        static readonly Color InkStrong = new Color32(9, 23, 35, 210);
-        static readonly Color AcidCol = new Color32(203, 255, 71, 225);
-        static readonly Color AcidSoft = new Color32(203, 255, 71, 76);
-        static readonly Color PaperCol = new Color32(243, 248, 239, 238);
-        static readonly Color BorderSoft = new Color32(243, 248, 239, 96);
+        static readonly Color InkCol = new Color32(9, 23, 35, 172);
+        static readonly Color InkStrong = new Color32(9, 23, 35, 214);
+        static readonly Color AcidCol = new Color32(203, 255, 71, 232);
+        static readonly Color AcidSoft = new Color32(203, 255, 71, 88);
+        static readonly Color PaperCol = new Color32(243, 248, 239, 242);
+        static readonly Color BorderSoft = new Color32(243, 248, 239, 112);
+
+        const int MaxTrackedFingers = 16;
+        const int PointerFallbackId = 9001;
+        const float ButtonHitPad = 8f;
+        const float MoveDeadzone = 0.08f;
+        const float SprintThreshold = 0.84f;
+        const float FireDragDeadzone = 2f;
+
+        // 零 GC 预分配上一帧/当前帧活跃手指集合（防漏 Began 帧）
+        static readonly int[] prevActiveIds = new int[MaxTrackedFingers];
+        static readonly int[] curActiveIds = new int[MaxTrackedFingers];
+        static int prevActiveCount;
+        static int curActiveCount;
 
         // 独立触点 ID 跟踪（避免多指互相抢占）
         static int moveTouchId = -1;
         static Vector2 moveOrigin;
         static Vector2 moveCurrent;
+        static Vector2 idleStickCenter;
         static float moveRadius = 110f;
 
         static int lookTouchId = -1;
         static Vector2 lookPrev;
 
         static int fireRightTouchId = -1;
+        static Vector2 fireRightPrev;
         static int fireLeftTouchId = -1;
         static int tabTouchId = -1;
 
@@ -56,6 +73,13 @@ namespace Skybreak
         static bool swapQueued;
         static bool grenadeQueued;
         static bool pauseQueued;
+
+        // 瞬时视觉高亮计数（用于单次点击按键实时亮绿反馈）
+        static float jumpFlash;
+        static float reloadFlash;
+        static float swapFlash;
+        static float grenadeFlash;
+        static float pauseFlash;
 
         // 屏幕像素坐标系（左下角为原点）下的按键矩形缓存，与 InputSystem 坐标一致
         static Rect btnFireRight;
@@ -72,11 +96,23 @@ namespace Skybreak
         static float lastLayoutW = -1f;
         static float lastLayoutH = -1f;
         static Rect lastSafe;
+        static ScreenOrientation lastOrientation;
         static bool isTablet;
 
         static Texture2D circleTex;
         static Texture2D ringTex;
         static GUIStyle labelStyle;
+
+        public static void EnsureEnabled()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            if (!EnhancedTouchSupport.enabled)
+                EnhancedTouchSupport.Enable();
+#else
+            if (IsActive && !EnhancedTouchSupport.enabled)
+                EnhancedTouchSupport.Enable();
+#endif
+        }
 
         public static void Reset()
         {
@@ -85,6 +121,8 @@ namespace Skybreak
             fireRightTouchId = -1;
             fireLeftTouchId = -1;
             tabTouchId = -1;
+            prevActiveCount = 0;
+            curActiveCount = 0;
             Axis = Vector2.zero;
             LookDelta = Vector2.zero;
             Fire = false;
@@ -98,6 +136,7 @@ namespace Skybreak
             TabHeld = false;
             PausePressed = false;
             jumpQueued = reloadQueued = swapQueued = grenadeQueued = pauseQueued = false;
+            jumpFlash = reloadFlash = swapFlash = grenadeFlash = pauseFlash = 0f;
         }
 
         public static void ClearOneShots()
@@ -109,19 +148,41 @@ namespace Skybreak
             PausePressed = false;
         }
 
+        static bool WasTrackedLastFrame(int id)
+        {
+            for (int i = 0; i < prevActiveCount; i++)
+            {
+                if (prevActiveIds[i] == id) return true;
+            }
+            return false;
+        }
+
+        static void RecordActiveId(int id)
+        {
+            for (int i = 0; i < curActiveCount; i++)
+            {
+                if (curActiveIds[i] == id) return;
+            }
+            if (curActiveCount < MaxTrackedFingers)
+                curActiveIds[curActiveCount++] = id;
+        }
+
         static void EnsureLayout()
         {
             float sw = Screen.width;
             float sh = Screen.height;
             Rect safe = Screen.safeArea;
             if (safe.width <= 1f || safe.height <= 1f) safe = new Rect(0, 0, sw, sh);
+            var orient = Screen.orientation;
 
-            if (Mathf.Approximately(sw, lastLayoutW) && Mathf.Approximately(sh, lastLayoutH) && safe == lastSafe)
+            if (Mathf.Approximately(sw, lastLayoutW) && Mathf.Approximately(sh, lastLayoutH) &&
+                safe == lastSafe && orient == lastOrientation)
                 return;
 
             lastLayoutW = sw;
             lastLayoutH = sh;
             lastSafe = safe;
+            lastOrientation = orient;
 
             float aspect = sh > 0f ? sw / sh : 1.77f;
             isTablet = aspect < 1.85f;
@@ -131,6 +192,9 @@ namespace Skybreak
             float liftY = isTablet ? minDim * 0.055f : 0f;
 
             moveRadius = Mathf.Clamp(minDim * (isTablet ? 0.145f : 0.165f), 78f, 155f);
+            idleStickCenter = new Vector2(
+                safe.xMin + pad + moveRadius * 1.08f,
+                safe.yMin + pad + liftY + moveRadius * 1.02f);
 
             float fireSize = Mathf.Clamp(minDim * (isTablet ? 0.17f : 0.195f), 92f, 168f);
             float subSize = Mathf.Clamp(minDim * (isTablet ? 0.11f : 0.125f), 62f, 108f);
@@ -175,15 +239,15 @@ namespace Skybreak
 
             // 右侧中上部：切枪循环按钮
             btnSwap = new Rect(
-                safe.xMax - pad - subSize * 0.95f,
+                safe.xMax - pad - subSize * 1.05f,
                 safe.yMax - pad - subSize * 0.95f - topSize * 0.25f,
-                subSize * 0.95f, subSize * 0.72f);
+                subSize * 1.05f, subSize * 0.72f);
 
             // 切枪左侧：手雷快捷按钮
             btnGrenade = new Rect(
-                btnSwap.x - gap - subSize * 0.85f,
+                btnSwap.x - gap - subSize * 0.92f,
                 btnSwap.y,
-                subSize * 0.85f, btnSwap.height);
+                subSize * 0.92f, btnSwap.height);
 
             // 左上角安全区：暂停菜单按钮
             btnPause = new Rect(
@@ -191,27 +255,157 @@ namespace Skybreak
                 safe.yMax - pad - topSize,
                 topSize * 1.32f, topSize);
 
-            // 菜单右侧：战绩/地图（TAB）按住按钮
+            // 菜单右侧：地图/战绩（TAB）按住按钮
             btnTab = new Rect(
                 btnPause.xMax + gap,
                 btnPause.y,
                 topSize * 1.32f, topSize);
         }
 
+        static bool ContainsExpanded(Rect r, Vector2 p, float pad)
+        {
+            return p.x >= r.xMin - pad && p.x <= r.xMax + pad &&
+                   p.y >= r.yMin - pad && p.y <= r.yMax + pad;
+        }
+
         static bool HitAnyButton(Vector2 p, out int buttonId)
         {
-            if (btnPause.Contains(p)) { buttonId = 7; return true; }
-            if (btnTab.Contains(p)) { buttonId = 9; return true; }
-            if (btnSwap.Contains(p)) { buttonId = 6; return true; }
-            if (btnGrenade.Contains(p)) { buttonId = 8; return true; }
-            if (btnFireRight.Contains(p)) { buttonId = 0; return true; }
-            if (btnFireLeft.Contains(p)) { buttonId = 1; return true; }
-            if (btnScope.Contains(p)) { buttonId = 2; return true; }
-            if (btnJump.Contains(p)) { buttonId = 3; return true; }
-            if (btnCrouch.Contains(p)) { buttonId = 4; return true; }
-            if (btnReload.Contains(p)) { buttonId = 5; return true; }
+            if (ContainsExpanded(btnPause, p, ButtonHitPad)) { buttonId = 7; return true; }
+            if (ContainsExpanded(btnTab, p, ButtonHitPad)) { buttonId = 9; return true; }
+            if (ContainsExpanded(btnSwap, p, ButtonHitPad)) { buttonId = 6; return true; }
+            if (ContainsExpanded(btnGrenade, p, ButtonHitPad)) { buttonId = 8; return true; }
+            if (ContainsExpanded(btnFireRight, p, ButtonHitPad)) { buttonId = 0; return true; }
+            if (ContainsExpanded(btnFireLeft, p, ButtonHitPad)) { buttonId = 1; return true; }
+            if (ContainsExpanded(btnScope, p, ButtonHitPad)) { buttonId = 2; return true; }
+            if (ContainsExpanded(btnJump, p, ButtonHitPad)) { buttonId = 3; return true; }
+            if (ContainsExpanded(btnCrouch, p, ButtonHitPad)) { buttonId = 4; return true; }
+            if (ContainsExpanded(btnReload, p, ButtonHitPad)) { buttonId = 5; return true; }
             buttonId = -1;
             return false;
+        }
+
+        static void ProcessActiveFinger(
+            int id, Vector2 pos, Vector2 delta, bool isNewDown, float halfW,
+            ref bool moveSeen, ref bool lookSeen, ref bool fireRightSeen,
+            ref bool fireLeftSeen, ref bool tabSeen, ref Vector2 deltaSum)
+        {
+            RecordActiveId(id);
+
+            if (isNewDown)
+            {
+                if (HitAnyButton(pos, out int btn))
+                {
+                    switch (btn)
+                    {
+                        case 0:
+                            fireRightTouchId = id;
+                            fireRightPrev = pos;
+                            fireRightSeen = true;
+                            break;
+                        case 1:
+                            fireLeftTouchId = id;
+                            fireLeftSeen = true;
+                            break;
+                        case 2:
+                            Scope = !Scope;
+                            break;
+                        case 3:
+                            jumpQueued = true;
+                            jumpFlash = 0.14f;
+                            break;
+                        case 4:
+                            Crouch = !Crouch;
+                            break;
+                        case 5:
+                            reloadQueued = true;
+                            reloadFlash = 0.14f;
+                            break;
+                        case 6:
+                            swapQueued = true;
+                            swapFlash = 0.14f;
+                            break;
+                        case 7:
+                            pauseQueued = true;
+                            pauseFlash = 0.14f;
+                            break;
+                        case 8:
+                            grenadeQueued = true;
+                            grenadeFlash = 0.14f;
+                            break;
+                        case 9:
+                            tabTouchId = id;
+                            tabSeen = true;
+                            break;
+                    }
+                    return;
+                }
+
+                // 左半屏空白处生成浮动摇杆
+                if (pos.x < halfW && moveTouchId < 0)
+                {
+                    moveTouchId = id;
+                    moveOrigin = pos;
+                    moveCurrent = pos;
+                    moveSeen = true;
+                    return;
+                }
+
+                // 右半屏空白处划屏瞄准
+                if (pos.x >= halfW && lookTouchId < 0)
+                {
+                    lookTouchId = id;
+                    lookPrev = pos;
+                    lookSeen = true;
+                    return;
+                }
+            }
+
+            if (id == fireRightTouchId)
+            {
+                fireRightSeen = true;
+                Vector2 move = pos - fireRightPrev;
+                if (move.sqrMagnitude > FireDragDeadzone * FireDragDeadzone)
+                {
+                    deltaSum += move;
+                    fireRightPrev = pos;
+                }
+                else if (delta.sqrMagnitude > FireDragDeadzone * FireDragDeadzone)
+                {
+                    deltaSum += delta;
+                    fireRightPrev = pos;
+                }
+            }
+            else if (id == fireLeftTouchId)
+            {
+                fireLeftSeen = true;
+            }
+            else if (id == tabTouchId)
+            {
+                tabSeen = true;
+            }
+            else if (id == moveTouchId)
+            {
+                moveCurrent = pos;
+                moveSeen = true;
+            }
+            else if (id == lookTouchId)
+            {
+                Vector2 move = pos - lookPrev;
+                if (move.sqrMagnitude < 0.0001f && delta.sqrMagnitude > 0.0001f)
+                    move = delta;
+                deltaSum += move;
+                lookPrev = pos;
+                lookSeen = true;
+            }
+        }
+
+        static void ReleaseFinger(int id)
+        {
+            if (id == fireRightTouchId) fireRightTouchId = -1;
+            if (id == fireLeftTouchId) fireLeftTouchId = -1;
+            if (id == tabTouchId) tabTouchId = -1;
+            if (id == moveTouchId) moveTouchId = -1;
+            if (id == lookTouchId) lookTouchId = -1;
         }
 
         public static void Sample(bool active)
@@ -222,22 +416,15 @@ namespace Skybreak
                 return;
             }
 
+            EnsureEnabled();
             EnsureLayout();
-            var ts = Touchscreen.current;
-            if (ts == null)
-            {
-                Axis = Vector2.zero;
-                LookDelta = Vector2.zero;
-                Fire = false;
-                Sprint = false;
-                JumpPressed = jumpQueued; jumpQueued = false;
-                ReloadPressed = reloadQueued; reloadQueued = false;
-                SwapPressed = swapQueued; swapQueued = false;
-                GrenadePressed = grenadeQueued; grenadeQueued = false;
-                TabHeld = false;
-                PausePressed = pauseQueued; pauseQueued = false;
-                return;
-            }
+
+            float dt = Time.unscaledDeltaTime;
+            if (jumpFlash > 0f) jumpFlash = Mathf.Max(0f, jumpFlash - dt);
+            if (reloadFlash > 0f) reloadFlash = Mathf.Max(0f, reloadFlash - dt);
+            if (swapFlash > 0f) swapFlash = Mathf.Max(0f, swapFlash - dt);
+            if (grenadeFlash > 0f) grenadeFlash = Mathf.Max(0f, grenadeFlash - dt);
+            if (pauseFlash > 0f) pauseFlash = Mathf.Max(0f, pauseFlash - dt);
 
             bool moveSeen = false;
             bool lookSeen = false;
@@ -245,84 +432,95 @@ namespace Skybreak
             bool fireLeftSeen = false;
             bool tabSeen = false;
             Vector2 deltaSum = Vector2.zero;
-
-            var touches = ts.touches;
             float halfW = Screen.width * 0.5f;
 
-            for (int i = 0; i < touches.Count; i++)
+            curActiveCount = 0;
+            bool anyTouchSampled = false;
+
+            // 第一通道：Unity EnhancedTouch（主通道）
+            if (EnhancedTouchSupport.enabled)
             {
-                TouchControl t = touches[i];
-                var phase = t.phase.ReadValue();
-                if (phase == UnityEngine.InputSystem.TouchPhase.None) continue;
-
-                int id = t.touchId.ReadValue();
-                Vector2 pos = t.position.ReadValue();
-
-                if (phase == UnityEngine.InputSystem.TouchPhase.Began)
+                var activeTouches = EnhancedTouchApi.activeTouches;
+                int count = activeTouches.Count;
+                if (count > 0)
                 {
-                    if (HitAnyButton(pos, out int btn))
+                    anyTouchSampled = true;
+                    for (int i = 0; i < count; i++)
                     {
-                        switch (btn)
+                        var t = activeTouches[i];
+                        var phase = t.phase;
+                        int id = t.finger != null ? t.finger.index : i;
+                        if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                            phase == UnityEngine.InputSystem.TouchPhase.Canceled ||
+                            phase == UnityEngine.InputSystem.TouchPhase.None)
                         {
-                            case 0: fireRightTouchId = id; fireRightSeen = true; break;
-                            case 1: fireLeftTouchId = id; fireLeftSeen = true; break;
-                            case 2: Scope = !Scope; break;
-                            case 3: jumpQueued = true; break;
-                            case 4: Crouch = !Crouch; break;
-                            case 5: reloadQueued = true; break;
-                            case 6: swapQueued = true; break;
-                            case 7: pauseQueued = true; break;
-                            case 8: grenadeQueued = true; break;
-                            case 9: tabTouchId = id; tabSeen = true; break;
+                            ReleaseFinger(id);
+                            continue;
                         }
-                        continue;
-                    }
 
-                    // 左半屏生成浮动摇杆
-                    if (pos.x < halfW && moveTouchId < 0)
-                    {
-                        moveTouchId = id;
-                        moveOrigin = pos;
-                        moveCurrent = pos;
-                        moveSeen = true;
-                        continue;
+                        bool isNewDown = t.began || phase == UnityEngine.InputSystem.TouchPhase.Began || !WasTrackedLastFrame(id);
+                        ProcessActiveFinger(
+                            id, t.screenPosition, t.delta, isNewDown, halfW,
+                            ref moveSeen, ref lookSeen, ref fireRightSeen,
+                            ref fireLeftSeen, ref tabSeen, ref deltaSum);
                     }
-
-                    // 右半屏划屏瞄准
-                    if (pos.x >= halfW && lookTouchId < 0)
-                    {
-                        lookTouchId = id;
-                        lookPrev = pos;
-                        lookSeen = true;
-                        continue;
-                    }
-                }
-                else if (phase == UnityEngine.InputSystem.TouchPhase.Moved || phase == UnityEngine.InputSystem.TouchPhase.Stationary)
-                {
-                    if (id == fireRightTouchId) fireRightSeen = true;
-                    else if (id == fireLeftTouchId) fireLeftSeen = true;
-                    else if (id == tabTouchId) tabSeen = true;
-                    else if (id == moveTouchId)
-                    {
-                        moveCurrent = pos;
-                        moveSeen = true;
-                    }
-                    else if (id == lookTouchId)
-                    {
-                        deltaSum += pos - lookPrev;
-                        lookPrev = pos;
-                        lookSeen = true;
-                    }
-                }
-                else if (phase == UnityEngine.InputSystem.TouchPhase.Ended || phase == UnityEngine.InputSystem.TouchPhase.Canceled)
-                {
-                    if (id == fireRightTouchId) fireRightTouchId = -1;
-                    if (id == fireLeftTouchId) fireLeftTouchId = -1;
-                    if (id == tabTouchId) tabTouchId = -1;
-                    if (id == moveTouchId) moveTouchId = -1;
-                    if (id == lookTouchId) lookTouchId = -1;
                 }
             }
+
+            // 第二通道兜底：Touchscreen.current 原始触点
+            if (!anyTouchSampled)
+            {
+                var ts = Touchscreen.current;
+                if (ts != null)
+                {
+                    var touches = ts.touches;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        TouchControl t = touches[i];
+                        var phase = t.phase.ReadValue();
+                        bool pressed = t.press.isPressed || t.isInProgress;
+                        int rawId = t.touchId.ReadValue();
+                        int id = rawId > 0 ? (1000 + rawId) : (1000 + i);
+
+                        if (!pressed || phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                            phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                        {
+                            ReleaseFinger(id);
+                            continue;
+                        }
+
+                        anyTouchSampled = true;
+                        Vector2 pos = t.position.ReadValue();
+                        Vector2 delta = t.delta.ReadValue();
+                        bool isNewDown = phase == UnityEngine.InputSystem.TouchPhase.Began || !WasTrackedLastFrame(id);
+                        ProcessActiveFinger(
+                            id, pos, delta, isNewDown, halfW,
+                            ref moveSeen, ref lookSeen, ref fireRightSeen,
+                            ref fireLeftSeen, ref tabSeen, ref deltaSum);
+                    }
+                }
+            }
+
+            // 第三通道兜底：Pointer.current 主指针（兼容部分安卓模拟触摸或平板触控笔）
+            if (!anyTouchSampled)
+            {
+                var ptr = Pointer.current;
+                if (ptr != null && ptr.press.isPressed)
+                {
+                    Vector2 pos = ptr.position.ReadValue();
+                    Vector2 delta = ptr.delta.ReadValue();
+                    bool isNewDown = ptr.press.wasPressedThisFrame || !WasTrackedLastFrame(PointerFallbackId);
+                    ProcessActiveFinger(
+                        PointerFallbackId, pos, delta, isNewDown, halfW,
+                        ref moveSeen, ref lookSeen, ref fireRightSeen,
+                        ref fireLeftSeen, ref tabSeen, ref deltaSum);
+                }
+            }
+
+            // 交换帧间活跃手指集合
+            prevActiveCount = curActiveCount;
+            for (int i = 0; i < curActiveCount; i++)
+                prevActiveIds[i] = curActiveIds[i];
 
             if (!fireRightSeen) fireRightTouchId = -1;
             if (!fireLeftSeen) fireLeftTouchId = -1;
@@ -333,8 +531,18 @@ namespace Skybreak
             if (moveSeen && moveTouchId >= 0)
             {
                 Vector2 raw = (moveCurrent - moveOrigin) / moveRadius;
-                Axis = Vector2.ClampMagnitude(raw, 1f);
-                Sprint = !Crouch && Axis.y > 0.82f;
+                float mag = raw.magnitude;
+                if (mag < MoveDeadzone)
+                {
+                    Axis = Vector2.zero;
+                    Sprint = false;
+                }
+                else
+                {
+                    float scaled = Mathf.Clamp01((mag - MoveDeadzone) / (1f - MoveDeadzone));
+                    Axis = (raw / mag) * scaled;
+                    Sprint = !Crouch && Axis.y > SprintThreshold;
+                }
             }
             else
             {
@@ -343,11 +551,13 @@ namespace Skybreak
                 Sprint = false;
             }
 
-            if (lookSeen && lookTouchId >= 0)
+            if ((lookSeen && lookTouchId >= 0) || (fireRightSeen && fireRightTouchId >= 0))
             {
-                float norm = Screen.dpi > 40f ? (160f / Screen.dpi) : (720f / Mathf.Max(480f, Mathf.Min(Screen.width, Screen.height)));
-                // 转换为与鼠标像素 delta 相当的灵敏度区间
-                LookDelta = deltaSum * (norm * 1.45f);
+                // DPI 与屏幕短边归一化：划过 1/3 屏约转 90°–120°
+                float screenRef = Mathf.Max(480f, Screen.width * 0.333f);
+                float dpiScale = Screen.dpi > 40f ? (160f / Screen.dpi) : (320f / screenRef);
+                float targetGain = Mathf.Clamp((105f / 0.105f) / screenRef, 0.9f, 3.8f);
+                LookDelta = deltaSum * Mathf.Lerp(dpiScale * 1.65f, targetGain, 0.35f);
             }
             else
             {
@@ -413,7 +623,7 @@ namespace Skybreak
             GUI.DrawTexture(r, ringTex);
             GUI.color = Color.white;
 
-            labelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(r.height * (text.Length > 2 ? 0.24f : 0.34f)), 13, 30);
+            labelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(r.height * (text.Length >= 2 ? 0.27f : 0.34f)), 13, 28);
             labelStyle.normal.textColor = active ? AcidCol : PaperCol;
             GUI.Label(r, text, labelStyle);
         }
@@ -432,7 +642,7 @@ namespace Skybreak
             GUI.DrawTexture(new Rect(r.xMax - 2f, r.y, 2f, r.height), Texture2D.whiteTexture);
             GUI.color = Color.white;
 
-            labelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(r.height * 0.34f), 13, 26);
+            labelStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(r.height * 0.33f), 13, 26);
             labelStyle.normal.textColor = active ? AcidCol : PaperCol;
             GUI.Label(r, text, labelStyle);
         }
@@ -444,7 +654,7 @@ namespace Skybreak
             EnsureVisuals();
             if (cjkFont != null && labelStyle.font != cjkFont) labelStyle.font = cjkFont;
 
-            // 浮动摇杆（仅触摸左半屏时显示；未触摸时显示微弱提示圆环）
+            // 固定 + 浮动左摇杆：未触摸时显示清晰半透明底盘与摇杆头
             if (moveTouchId >= 0)
             {
                 Rect baseR = ToGui(new Rect(moveOrigin.x - moveRadius, moveOrigin.y - moveRadius, moveRadius * 2f, moveRadius * 2f));
@@ -462,27 +672,30 @@ namespace Skybreak
             }
             else
             {
-                Rect safe = Screen.safeArea;
-                if (safe.width <= 1f || safe.height <= 1f) safe = new Rect(0, 0, Screen.width, Screen.height);
-                float hintR = moveRadius * 0.72f;
-                float pad = isTablet ? 70f : 48f;
-                Vector2 center = new Vector2(safe.xMin + pad + hintR, safe.yMin + pad + hintR);
-                Rect baseR = ToGui(new Rect(center.x - hintR, center.y - hintR, hintR * 2f, hintR * 2f));
-                GUI.color = new Color(BorderSoft.r, BorderSoft.g, BorderSoft.b, 0.22f);
+                float r = moveRadius * 0.88f;
+                Rect baseR = ToGui(new Rect(idleStickCenter.x - r, idleStickCenter.y - r, r * 2f, r * 2f));
+                GUI.color = new Color(InkCol.r, InkCol.g, InkCol.b, 0.42f);
+                GUI.DrawTexture(baseR, circleTex);
+                GUI.color = new Color(BorderSoft.r, BorderSoft.g, BorderSoft.b, 0.48f);
                 GUI.DrawTexture(baseR, ringTex);
+
+                float knob = r * 0.36f;
+                Rect knobR = ToGui(new Rect(idleStickCenter.x - knob, idleStickCenter.y - knob, knob * 2f, knob * 2f));
+                GUI.color = new Color(PaperCol.r, PaperCol.g, PaperCol.b, 0.52f);
+                GUI.DrawTexture(knobR, circleTex);
                 GUI.color = Color.white;
             }
 
-            DrawCircleBtn(btnFireRight, "FIRE", Fire, true);
-            DrawCircleBtn(btnFireLeft, "开火", fireLeftTouchId >= 0);
-            DrawCircleBtn(btnScope, "ADS", Scope);
-            DrawCircleBtn(btnJump, "跳", false);
+            DrawCircleBtn(btnFireRight, "开火", fireRightTouchId >= 0 || Fire, true);
+            DrawCircleBtn(btnFireLeft, "左火", fireLeftTouchId >= 0);
+            DrawCircleBtn(btnScope, "开镜", Scope);
+            DrawCircleBtn(btnJump, "跳", jumpFlash > 0f);
             DrawCircleBtn(btnCrouch, "蹲", Crouch);
-            DrawCircleBtn(btnReload, "R", false);
-            DrawRectBtn(btnSwap, "换枪", false);
-            DrawRectBtn(btnGrenade, "雷", false);
-            DrawRectBtn(btnPause, "菜单", false);
-            DrawRectBtn(btnTab, "战绩", TabHeld);
+            DrawCircleBtn(btnReload, "换弹", reloadFlash > 0f);
+            DrawRectBtn(btnSwap, "换枪", swapFlash > 0f);
+            DrawRectBtn(btnGrenade, "手雷", grenadeFlash > 0f);
+            DrawRectBtn(btnPause, "菜单", pauseFlash > 0f);
+            DrawRectBtn(btnTab, "地图", TabHeld);
         }
     }
 }

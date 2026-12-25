@@ -274,6 +274,7 @@ namespace Skybreak
         {
             effects.Explode(pos);
             sound.Explode(pos);
+            if(me!=null)feel.AddExplosionShake(Vector3.Distance(me.Eye,pos));
             if(hosting){
                 eventBuffer.Begin(Msg.Explode);
                 eventBuffer.Write(pos);
@@ -448,6 +449,7 @@ namespace Skybreak
                 var pos=ReadVec(r);
                 effects.Explode(pos);
                 sound.Explode(pos);
+                if(me!=null)feel.AddExplosionShake(Vector3.Distance(me.Eye,pos));
             }
             else if(msg==Msg.GrenadeThrow){
                 var pos=ReadVec(r);var vel=ReadVec(r);float fuse=ReadRange(r,0.05f,GrenadeFuse+0.5f);

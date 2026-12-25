@@ -22,6 +22,8 @@ namespace Skybreak
         static readonly string[] GrenadeCountLabels={"x0","x1","x2"};
         static readonly string[] DeathPickLabels={"1 AX-30","2 SG-7","3 VX-45","4 MR-12","5 SR-9"};
         static readonly string[] GrenadeDistLabels={"1m","2m","3m","4m","5m","6m","7m"};
+        static readonly Color FeedHeadColor=new Color32(255,118,56,255);
+        static readonly Color MvpGold=new Color32(255,206,68,255);
         readonly string[] slots=new string[Weapons];
         int lastSec=-1,lastGoal=-1,lastTenths=-1;
         string clockLabel,goalLabel,spawnLabel;
@@ -29,15 +31,16 @@ namespace Skybreak
         {
             float x=W*.5f,y=H*.5f;
             bool end=phase==Phase.Podium;
-            if(end || scores.IsPressed()
+            if(end || scores.IsPressed() || mapOpen
 #if UNITY_ANDROID || UNITY_IOS
                 || TouchControls.TabHeld
 #endif
             ){Board(end);return;}
             if(!batching)return;
             float hurt=Mathf.Clamp01(damageFx*2);
+            float lowHpPulse=me.hp<=30?(.10f+.08f*(0.5f+0.5f*Mathf.Sin(Time.unscaledTime*6.5f))):0f;
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
-                HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),true);
+                HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,lowHpPulse)),true);
             DrawDamageIndicators(x,y);
             DrawGrenadeWarnings(x,y);
             Color dark=A(Ink,.85f);
@@ -87,18 +90,19 @@ namespace Skybreak
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
                 if(Time.time-f.time>5)continue;
+                Color fBorder=f.head?FeedHeadColor:Acid;
                 if(scale<.55f){
-                    Box(W-349,py,315,32,A(Ink,f.local?.94f:.82f));
-                    if(f.local)Box(W-350,py,3,32,Acid);
-                    string summary=f.a+"  "+(f.head?"爆头":"›")+"  "+f.b;
-                    Txt(summary,W-344,py,309,32,15,f.head?Rust:f.local?Acid:Paper,0,1,true);
+                    Box(W-384,py,350,32,A(Ink,f.local?.94f:.82f));
+                    if(f.local || f.head)Box(W-385,py,3,32,fBorder);
+                    string summary=f.a+"  "+(f.tag??"")+"  "+f.b;
+                    Txt(summary,W-378,py,340,32,14,f.head?FeedHeadColor:f.local?Acid:Paper,0,1,true);
                     continue;
                 }
-                Box(W-349,py,315,32,A(Ink,f.local?.9f:.63f));
-                if(f.local)Box(W-350,py,3,32,Acid);
-                Txt(f.a,W-344,py,128,32,15,f.a==me.name?Acid:Paper,2,1);
-                Txt(f.head?"爆头":"››",W-215,py,47,32,15,f.head?Rust:Muted,1,1);
-                Txt(f.b,W-161,py,121,32,15,f.b==me.name?Rust:Paper,0,1);
+                Box(W-430,py,396,32,A(Ink,f.local?.9f:.66f));
+                if(f.local || f.head)Box(W-431,py,3,32,fBorder);
+                Txt(f.a,W-424,py,96,32,14,f.a==me.name?Acid:Paper,2,1);
+                Txt(f.tag??"",W-323,py,186,32,13,f.head?FeedHeadColor:f.pierce?Acid:Muted,1,1,f.head||f.pierce);
+                Txt(f.b,W-132,py,92,32,14,f.b==me.name?Rust:Paper,0,1);
             }
             if(InTeamIntro){
                 Color tc=TeamColor(me.faction);
@@ -143,7 +147,11 @@ namespace Skybreak
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
+#if UNITY_ANDROID || UNITY_IOS
+            if(scale>=.55f)DrawTacticalRadar(168f,by-(me.crouch?350f:328f),118f);
+#else
             if(scale>=.55f)DrawTacticalRadar(36,by-(me.crouch?170:148),132);
+#endif
             if(me.crouch){
                 Box(36,by-27,76,23,A(Ink,.88f));
                 Box(36,by-27,76,2,Ice);
@@ -223,8 +231,10 @@ namespace Skybreak
             }
             if(!melee && !utility && (me.reload>0 || empty)){
                 if(me.reload>0){
-                    Txt("换弹中",0,y+70,W,34,16,Paper,1,1,true);
-                    Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
+                    float ratio=Mathf.Clamp01(1f-me.reload/Mathf.Max(.1f,ReloadTime[gunIndex]));
+                    Txt("换弹中",x-58,y+34,116,16,11,Paper,1,1,true);
+                    Box(x-58,y+52,116,5,dark);
+                    Box(x-58,y+52,116*ratio,5,Acid);
                 }else{
                     float pulse=.72f+.28f*Mathf.Sin(Time.unscaledTime*10f);
                     Box(x-76,y+72,152,28,A(Ink,.84f*pulse));
@@ -239,13 +249,40 @@ namespace Skybreak
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
+            float assistRem=assistUntil-Time.time;
+            if(assistRem>0f){
+                float a=Mathf.Clamp01(assistRem*3f);
+                Box(x-118,y+234,236,30,A(Ink,.80f*a));
+                Box(x-118,y+234,3,30,A(Ice,a));
+                Txt("助攻 · ASSIST",x-118,y+234,236,30,15,A(Ice,a),1,1,true);
+            }
             float pierceRem=pierceUntil-Time.time;
+            float shutdownRem=shutdownUntil-Time.time;
             if(pierceRem>0f && pierceCount>=2){
                 float a=Mathf.Clamp01(pierceRem*2.5f);
                 string pText=pierceCount>=5?"一穿"+pierceCount+" · 贯通全灭！":pierceCount==4?"穿甲四杀 · 势不可挡":pierceCount==3?"穿甲三杀 · 贯通连破":"穿甲双杀 · 一箭双雕";
                 Box(x-164,116,328,38,A(Ink,.88f*a));
                 Box(x-164,116,328,3,A(Rust,a));
                 Txt(pText,x-164,116,328,38,19,A(Acid,a),1,2,true);
+            }else if(shutdownRem>0f){
+                float a=Mathf.Clamp01(shutdownRem*2.4f);
+                float pop=shutdownRem>1.95f?1f+(shutdownRem-1.95f)*0.55f:1f;
+                Color sGold=new Color32(255,196,64,255);
+                float bw=344f*pop, bh=38f;
+                Box(x-bw*.5f,116,bw,bh,A(Ink,.90f*a));
+                Box(x-bw*.5f,116,bw,3,A(sGold,a));
+                Txt("终结连杀 · SHUTDOWN",x-bw*.5f,116,bw,bh,19,A(sGold,a),1,2,true);
+            }else if(streakBannerUntil>Time.time && streakBannerCount>=2){
+                float sRem=streakBannerUntil-Time.time;
+                float a=Mathf.Clamp01(sRem*2.8f);
+                float pop=sRem>1.55f?1f+(sRem-1.55f)*0.55f:1f;
+                int tier=streakBannerCount>=6?6:streakBannerCount;
+                string sText=tier>=6?"超神 · UNSTOPPABLE":tier==5?"五杀 · RAMPAGE":tier==4?"四杀 · QUADRA KILL":tier==3?"三杀 · TRIPLE KILL":"双杀 · DOUBLE KILL";
+                Color sAccent=tier>=6?new Color32(255,196,64,255):tier>=4?Rust:Acid;
+                float bw=328f*pop, bh=38f;
+                Box(x-bw*.5f,116,bw,bh,A(Ink,.88f*a));
+                Box(x-bw*.5f,116,bw,3,A(sAccent,a));
+                Txt(sText,x-bw*.5f,116,bw,bh,tier>=5?20:19,A(tier>=6?sAccent:Paper,a),1,2,true);
             }
             DrawKillStreakBanner(x,y);
             Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
@@ -435,6 +472,7 @@ namespace Skybreak
             int mvpId=ordered.Count>0?ordered[0].id:-1;
             if(tdm){
                 float rowY=top+168;
+                float rowH=end?33:36, rowStep=end?35:38, maxRowY=end?top+482:top+530;
                 for(int team=0;team<2;team++){
                     Color tc=TeamColor(team);
                     Box(left+25,rowY,rowW,26,A(tc,.22f));
@@ -445,28 +483,48 @@ namespace Skybreak
                     foreach(var p in ordered){
                         if(p.faction!=team)continue;
                         var c=p==me?Acid:Paper;
-                        Box(left+25,rowY,rowW,36,A(Paper,p==me?.13f:.038f));
-                        Txt((++teamRank).ToString("00"),left+37,rowY,80,36,18,c,0,1);
-                        string tag=(p.id==mvpId?"  [MVP]":"")+(p==me?"  /  你":p.bot?"  ·  AI":"");
-                        Txt(p.name+tag,left+131,rowY,killCol-145,36,18,c,0,1);
-                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,36,20,c,0,1);
-                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,36,20,c,0,1);
-                        rowY+=38;
-                        if(rowY>top+530)break;
+                        Box(left+25,rowY,rowW,rowH,A(Paper,p==me?.13f:.038f));
+                        Txt((++teamRank).ToString("00"),left+37,rowY,80,rowH,18,c,0,1);
+                        bool isMvp=end && p.id==mvpId;
+                        string tag=p==me?"  /  你":p.bot?"  ·  AI":"";
+                        Txt(p.name+tag,left+131,rowY,killCol-(isMvp?218:145),rowH,18,c,0,1);
+                        if(isMvp){
+                            float mx=left+killCol-74;
+                            Box(mx,rowY+5,64,rowH-10,A(MvpGold,.18f));
+                            Box(mx,rowY+5,3,rowH-10,MvpGold);
+                            Txt("[MVP]",mx,rowY+5,64,rowH-10,13,MvpGold,1,2,true);
+                        }
+                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,rowH,20,c,0,1);
+                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,rowH,20,c,0,1);
+                        rowY+=rowStep;
+                        if(rowY>maxRowY)break;
                     }
                     rowY+=6;
                 }
             }else{
                 int rank=0;
+                float rowH=end?39:44, rowStep=end?42:47;
                 foreach(var p in ordered){
-                    float row=top+170+rank*47;var c=p==me?Acid:Paper;
-                    Box(left+25,row,rowW,44,A(Paper,p==me?.13f:.038f));
-                    Txt((++rank).ToString("00"),left+37,row,80,44,20,c,0,1);
-                    Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,killCol-145,44,20,c,0,1);
-                    Txt(p.kills.ToString(),left+killCol+4,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,44,22,c,0,1);
+                    float row=top+170+rank*rowStep;var c=p==me?Acid:Paper;
+                    Box(left+25,row,rowW,rowH,A(Paper,p==me?.13f:.038f));
+                    Txt((++rank).ToString("00"),left+37,row,80,rowH,20,c,0,1);
+                    bool isMvp=end && p.id==mvpId;
+                    string tag=p==me?"    /    你":p.bot?"    ·    AI":"";
+                    Txt(p.name+tag,left+131,row,killCol-(isMvp?224:145),rowH,20,c,0,1);
+                    if(isMvp){
+                        float mx=left+killCol-78;
+                        Box(mx,row+7,68,rowH-14,A(MvpGold,.18f));
+                        Box(mx,row+7,3,rowH-14,MvpGold);
+                        Txt("[MVP]",mx,row+7,68,rowH-14,14,MvpGold,1,2,true);
+                    }
+                    Txt(p.kills.ToString(),left+killCol+4,row,108,rowH,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,rowH,22,c,0,1);
                 }
             }
             if(end){
+                float sy=top+514;
+                Box(left+25,sy,rowW,34,A(Paper,.065f));
+                Box(left+25,sy,3,34,MvpGold);
+                Txt(GetPodiumSummaryText(),left+38,sy,rowW-24,34,15,Paper,1,1,true);
                 float x=left+25,y=top+558;
                 bool over=ExitHovered();
                 Box(x,y,220,47,A(Paper,over?.22f:.078f));
@@ -488,7 +546,7 @@ namespace Skybreak
                     }
                 }
             }
-            else Txt("松开 TAB 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
+            else Txt("松开 TAB 或按 M / ESC 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
         }
 
         struct MapSpan { public float minX, maxX, minZ, maxZ; public byte kind; }

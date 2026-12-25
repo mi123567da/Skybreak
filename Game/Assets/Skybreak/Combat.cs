@@ -16,10 +16,13 @@ namespace Skybreak
 
     public sealed partial class Relay
     {
-        struct Elim { public string a, b; public int weapon; public HitZone zone; public bool head, local; public float time; }
+        struct Elim { public string a, b, tag; public int weapon; public HitZone zone; public bool head, local, pierce; public float time; }
+        static readonly string[] FeedWeaponTags = { "[AX-30]", "[SG-7]", "[VX-45]", "[MR-12]", "[SR-9]", "[P-19]", "[BF-1]", "[HE-1]" };
         readonly List<Elim> feed = new List<Elim>(6);
-        float predictedShot, aimBloom, pierceUntil;
-        int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount;
+        float predictedShot, aimBloom, pierceUntil, streakBannerUntil, assistUntil, shutdownUntil;
+        int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount, streakBannerCount;
+        string assistVictim = "", shutdownVictim = "";
+        bool lastKillShutdown;
         const float VxFalloffStart = 10f, VxFalloffSpan = 16f;
         const float SgFalloffStart = 10f, SgFalloffSpan = 12f;
         const float PistolFalloffStart = 18f, PistolFalloffSpan = 22f;
@@ -29,7 +32,17 @@ namespace Skybreak
         const float MeleeSlashDelay = .42f, MeleeThrustDelay = .68f;
         const int MeleeSlashDamage = 50, MeleeThrustDamage = 75, MeleeBackstabDamage = 120;
         const float GrenadeFuse = 2.0f, GrenadeRadius = 6.5f;
+        internal const float GrenadeGravity = 20f;
+        internal const float GrenadeStartOffset = 0.48f;
+        internal const float GrenadeThrowSpeed = 18.5f, GrenadeLobSpeed = 10.5f;
+        internal const float GrenadeThrowLift = 3.8f, GrenadeLobLift = 2.4f;
+        internal const float GrenadeMinSpeedScale = 0.84f, GrenadeMaxSpeedScale = 1.24f;
+        internal const float GrenadeMinLiftScale = 0.92f, GrenadeMaxLiftScale = 1.12f;
+        internal const float GrenadeMoveInherit = 0.25f;
         const int GrenadeMaxDamage = 105, GrenadeMinDamage = 22;
+        internal const float AssistWindow = 6f;
+        internal const int AssistMinDamage = 35;
+        internal const int ShutdownMinStreak = 3;
         internal const float MaxLagComp = 0.20f;
         struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; public TrailRenderer trail; }
         readonly List<Grenade> grenades = new List<Grenade>(8);
@@ -192,9 +205,16 @@ namespace Skybreak
                 Vector3 moveGoal = skill.tacticalRetreat
                     ? BotTactics.ResolveGoal(p.id, p.Pos, brain.goal, enemy.Pos, p.hp, brain.sees, p.sinceHurt, now, desired, out retreat)
                     : brain.goal;
+                bool lowHpPeek = skill.tacticalRetreat && p.hp < BotTactics.LowHpEvadeThreshold && p.sinceHurt < BotTactics.LowHpEvadeWindow;
+                if (lowHpPeek)
+                {
+                    evade = Mathf.Max(evade, skill.evadeBoost) * 1.22f;
+                    retreat = true;
+                }
                 if (matchDifficulty >= 2 && !retreat && p.grounded && p.gun != WeaponKnife && distance > 11f && distance < 40f && now < brain.burst)
                     input.crouch = true;
-                stride = retreat || distance > desired + 3 || p.reload > 0 ? nav.Steer(p.id, p.Pos, moveGoal) + flank * (retreat ? .12f : now < brain.evadeUntil ? .78f : .28f) :
+                float flankWeight = retreat ? (lowHpPeek ? .48f : .12f) : now < brain.evadeUntil ? .78f : .28f;
+                stride = retreat || distance > desired + 3 || p.reload > 0 ? nav.Steer(p.id, p.Pos, moveGoal) + flank * flankWeight :
                     (distance < desired * .54f ? -delta.normalized * .6f : Vector3.zero) + flank * evade;
                 stride = BotTactics.ClampStride(p.Pos, stride, flank, ref brain.sign);
             }
@@ -259,7 +279,7 @@ namespace Skybreak
                 {
                     predictedShot = Delay[WeaponGrenade];
                     gun.ThrowRelease();
-                    sound.Cue("throw");
+                    sound.Cue("nade_throw");
                 }
                 return;
             }
@@ -270,13 +290,20 @@ namespace Skybreak
                 predictedShot = Delay[p.gun]; Kick(p, false);
             }
         }
+        static bool IsLowAmmo(int weapon, int clip)
+        {
+            if (IsMelee(weapon) || IsGrenade(weapon) || clip <= 0) return false;
+            int mag = Mag[weapon];
+            int threshold = mag <= 5 ? 1 : Mathf.FloorToInt(mag * 0.25f);
+            return clip <= threshold;
+        }
         void Kick(Pilot p, bool heavyMelee = false)
         {
             if (IsMelee(p.gun))
             {
                 feel.PunchWeapon(p.gun, 0f, p.crouchBlend);
                 gun.MeleeSwing(heavyMelee);
-                sound.Cue(heavyMelee ? "knife_heavy" : "knife_slash");
+                sound.Cue(heavyMelee ? "knife_heavy" : "knife_swing");
                 return;
             }
             float factor = p.gun == 0 ? 1 : p.gun == 1 ? 2.15f : p.gun == 2 ? .85f : p.gun == WeaponSniper ? 2.4f : p.gun == WeaponPistol ? 1.15f : 1.55f;
@@ -285,6 +312,8 @@ namespace Skybreak
             gun.Fire();
             sound.Shot(p.Eye, p.gun, true);
             if (p.gun == WeaponSniper) sound.Cue("bolt");
+            int remAmmo = client ? p.clip[p.gun] - 1 : p.clip[p.gun];
+            if (IsLowAmmo(p.gun, remAmmo)) sound.Cue("low_ammo");
         }
         // Carry only the portion of this frame past an active deadline.
         // Idle time must not accumulate into a burst when fire is pressed again.
@@ -327,10 +356,11 @@ namespace Skybreak
             if (reqGun != p.gun)
             {
                 p.gun = reqGun;
+                if (p == me) CancelInspect();
                 // 切回大狙等慢射速武器时严格继承该武器剩余冷却，杜绝 Q 切枪卡连发漏洞；切蝴蝶刀则仅需流畅拔刀时间
                 p.cool = Mathf.Max(.28f, p.weaponCool[p.gun]);
                 p.reload = 0;
-                if (p == me) sound.Cue(IsMelee(p.gun) ? "butterfly" : IsGrenade(p.gun) ? "pin" : "switch");
+                if (p == me) sound.Cue(IsMelee(p.gun) ? "knife_draw" : IsGrenade(p.gun) ? "pin" : "switch");
             }
             int w = p.gun;
             if (IsMelee(w))
@@ -357,8 +387,10 @@ namespace Skybreak
                 ThrowGrenade(p, lob);
                 if (p == me)
                 {
+                    CancelInspect();
+                    feel.PunchWeapon(WeaponGrenade, 0f);
                     gun.ThrowRelease();
-                    sound.Cue("throw");
+                    sound.Cue("nade_throw");
                     if (p.clip[w] <= 0) SelectWeapon(p.primaryGun);
                 }
                 else if (p.clip[w] <= 0)
@@ -623,13 +655,24 @@ namespace Skybreak
             grenades.Add(new Grenade { owner = owner, pos = start, vel = velocity, fuse = fuse, visual = vis, trail = trail });
         }
 
+        internal static Vector3 ComputeGrenadeStart(Vector3 eye, Vector3 aim) => eye + aim * GrenadeStartOffset;
+
+        internal static Vector3 ComputeGrenadeVelocity(Vector3 aim, Vector3 move, bool lob, float charge)
+        {
+            float c = Mathf.Clamp01(charge);
+            float speedScale = Mathf.Lerp(GrenadeMinSpeedScale, GrenadeMaxSpeedScale, c);
+            float liftScale = Mathf.Lerp(GrenadeMinLiftScale, GrenadeMaxLiftScale, c);
+            return aim * ((lob ? GrenadeLobSpeed : GrenadeThrowSpeed) * speedScale)
+                + Vector3.up * ((lob ? GrenadeLobLift : GrenadeThrowLift) * liftScale)
+                + move * GrenadeMoveInherit;
+        }
+
         void ThrowGrenade(Pilot p, bool lob)
         {
             float charge = p == me ? lastThrowCharge : 0.5f;
             if (p == me) lastThrowCharge = 0f;
-            float speedScale = Mathf.Lerp(0.84f, 1.24f, Mathf.Clamp01(charge));
-            Vector3 start = p.Eye + p.Aim * 0.48f;
-            Vector3 velocity = p.Aim * ((lob ? 10.5f : 18.5f) * speedScale) + Vector3.up * ((lob ? 2.4f : 3.8f) * Mathf.Lerp(0.92f, 1.12f, Mathf.Clamp01(charge))) + p.move * 0.25f;
+            Vector3 start = ComputeGrenadeStart(p.Eye, p.Aim);
+            Vector3 velocity = ComputeGrenadeVelocity(p.Aim, p.move, lob, charge);
             SpawnGrenade(p, start, velocity, GrenadeFuse);
             if (hosting) EmitGrenadeThrow(start, velocity, GrenadeFuse);
         }
@@ -645,12 +688,11 @@ namespace Skybreak
         void TickGrenades(float dt)
         {
             if (grenades.Count == 0) return;
-            const float gAcc = 20f;
             for (int i = grenades.Count - 1; i >= 0; i--)
             {
                 var g = grenades[i];
                 g.fuse -= dt;
-                g.vel.y -= gAcc * dt;
+                g.vel.y -= GrenadeGravity * dt;
                 Vector3 step = g.vel * dt;
                 float len = step.magnitude;
                 if (len > .001f && Physics.Raycast(g.pos, step / len, out var hit, len + .08f, 1, QueryTriggerInteraction.Ignore))
@@ -728,8 +770,8 @@ namespace Skybreak
                 bestDist = dist;
                 target = other;
             }
-            if (p == me && !client) Kick(p, heavy);
-            else if (p != me) { p.rig?.Fire(); sound.Cue(heavy ? "knife_heavy" : "knife_slash"); }
+            if (p == me && !client) { CancelInspect(); Kick(p, heavy); }
+            else if (p != me) { p.rig?.Fire(); sound.Cue(heavy ? "knife_heavy" : "knife_swing"); }
             if (shieldHit && target == null) { combatFeedback.RecordHit(HitKind.Shielded, 0); return; }
             if (target == null) return;
 
@@ -754,6 +796,7 @@ namespace Skybreak
         void Shoot(Pilot p)
         {
             p.mapRevealUntil = Time.time + 1.5f;
+            p.shotsFired++;
             var origin = p.Eye; int w = p.gun;
             // Resolve the first ray from the press without changing the pilot's
             // latest pose. Damage can publish the final snapshot inside Shoot.
@@ -830,33 +873,123 @@ namespace Skybreak
                 }
             }
             if (shieldHit) combatFeedback.RecordHit(HitKind.Shielded, 0);
+            bool anyEnemyHit = false;
             int killsBefore = p.kills;
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
-                if (hits[k] > 0) Damage(p, roster[k], hits[k], hitZones[k], w);
+                if (hits[k] > 0) { anyEnemyHit = true; Damage(p, roster[k], hits[k], hitZones[k], w); }
+            if (anyEnemyHit) p.shotsHit++;
             int shotKills = p.kills - killsBefore;
             if (w == WeaponSniper && p == me && shotKills >= 2)
             {
                 pierceCount = shotKills;
                 pierceUntil = Time.time + 2.4f;
+                sound.Cue("pierce_multi");
+            }
+            if (w == WeaponSniper && shotKills >= 2)
+            {
+                for (int i = 0; i < feed.Count && i < shotKills; i++)
+                {
+                    var e = feed[i];
+                    if (e.weapon == WeaponSniper && e.a == p.name && !e.pierce)
+                    {
+                        e.pierce = true;
+                        e.tag = e.zone == HitZone.Head ? "[SR-9 穿甲] [爆头]" : "[SR-9 穿甲]";
+                        feed[i] = e;
+                    }
+                }
+            }
+        }
+
+        internal static bool IsShutdownStreak(int victimStreak) => victimStreak >= ShutdownMinStreak;
+
+        void RecordAssistDamage(Pilot victim, Pilot attacker, int amount, float now)
+        {
+            if (victim == null || attacker == null || victim == attacker || amount <= 0 || IsTeammate(attacker, victim)) return;
+            var ledger = victim.assistLedger;
+            int freeSlot = -1, oldestSlot = 0;
+            float oldestTime = float.MaxValue;
+            for (int i = 0; i < ledger.Length; i++)
+            {
+                if (ledger[i].attackerId == attacker.id)
+                {
+                    if (now - ledger[i].lastHitTime <= AssistWindow)
+                        ledger[i].damage += amount;
+                    else
+                        ledger[i].damage = amount;
+                    ledger[i].lastHitTime = now;
+                    return;
+                }
+                if (ledger[i].attackerId == 0 || now - ledger[i].lastHitTime > AssistWindow)
+                {
+                    if (freeSlot < 0) freeSlot = i;
+                }
+                if (ledger[i].lastHitTime < oldestTime)
+                {
+                    oldestTime = ledger[i].lastHitTime;
+                    oldestSlot = i;
+                }
+            }
+            int slot = freeSlot >= 0 ? freeSlot : oldestSlot;
+            ledger[slot] = new AssistEntry { attackerId = attacker.id, damage = amount, lastHitTime = now };
+        }
+
+        static bool QualifiesForAssist(Pilot victim, int attackerId, float now)
+        {
+            if (victim == null || attackerId <= 0) return false;
+            var ledger = victim.assistLedger;
+            for (int i = 0; i < ledger.Length; i++)
+            {
+                var entry = ledger[i];
+                if (entry.attackerId == attackerId)
+                    return now - entry.lastHitTime <= AssistWindow && entry.damage >= AssistMinDamage;
+            }
+            return false;
+        }
+
+        void ProcessAssistsOnKill(Pilot killer, Pilot victim, float now)
+        {
+            if (killer == null || victim == null) return;
+            var ledger = victim.assistLedger;
+            for (int i = 0; i < ledger.Length; i++)
+            {
+                var entry = ledger[i];
+                if (entry.attackerId <= 0 || entry.attackerId == killer.id) continue;
+                if (now - entry.lastHitTime > AssistWindow || entry.damage < AssistMinDamage) continue;
+                Pilot assister = ById(entry.attackerId);
+                if (assister == null || assister == victim || !IsTeammate(killer, assister)) continue;
+                assister.assists++;
+                if (assister == me)
+                {
+                    assistVictim = victim.name;
+                    assistUntil = now + 1.55f;
+                }
             }
         }
 
         void Damage(Pilot a, Pilot b, int amount, HitZone zone, int weapon)
         {
             if (IsTeammate(a, b)) return;
+            float now = Time.time;
             bool head = zone == HitZone.Head || zone == HitZone.Backstab;
             b.hp = Mathf.Max(0, b.hp - amount); b.sinceHurt = 0;
+            if (a != b) a.damageDealt += amount;
+            RecordAssistDamage(b, a, amount, now);
             if (b.Alive) AlertBot(b, a, head);
             if (!b.Alive)
             {
+                lastKillShutdown = IsShutdownStreak(b.streak);
                 a.kills++; b.deaths++; a.streak++; b.streak = 0;
+                if (a.streak > a.bestStreak) a.bestStreak = a.streak;
+                if (head) a.headKills++;
                 if (matchMode == 1 && (uint)a.faction < 2) teamScore[a.faction]++;
+                ProcessAssistsOnKill(a, b, now);
                 b.motor.enabled = false; b.respawn = 2.5f; b.reload = 0;
                 if (!IsMelee(a.gun) && !IsGrenade(a.gun))
                     a.stock[a.gun] = Mathf.Min(Mag[a.gun] * 5, a.stock[a.gun] + Mag[a.gun]);
                 a.clip[WeaponGrenade] = Mathf.Min(Mag[WeaponGrenade], a.clip[WeaponGrenade] + 1);
             }
             EmitHit(a, b, amount, weapon, zone, !b.Alive);
+            if (!b.Alive) { b.ClearAssists(); lastKillShutdown = false; }
             if (hosting) { RecordDamage(a, b, amount, head, !b.Alive); if (!b.Alive) RecordKill(a, b, head); }
             if (campaignStage >= 0 && b == me && !b.Alive)
             {
@@ -892,6 +1025,8 @@ namespace Skybreak
         void ShowHit(Pilot a, Pilot b, int damage, int weapon, HitZone zone, bool died)
         {
             contacts++;
+            float now = Time.time;
+            if (client) RecordAssistDamage(b, a, damage, now);
             bool head = zone == HitZone.Head || zone == HitZone.Backstab;
             if (b == me)
             {
@@ -901,6 +1036,7 @@ namespace Skybreak
                 damageFx = .52f; sound.Cue(died ? "down" : "hurt");
                 if (died)
                 {
+                    CancelInspect();
                     killerId = a.id;
                     killer = a.name;
                     killerWeapon = Mathf.Clamp(weapon, 0, Weapons - 1);
@@ -910,6 +1046,11 @@ namespace Skybreak
                     killcamYaw = me.yaw;
                     killcamPitch = me.pitch;
                     killcamZoom = 0f;
+                    mapOpen = false;
+                    streakBannerUntil = 0f;
+                    streakBannerCount = 0;
+                    shutdownUntil = 0f;
+                    assistUntil = 0f;
                     combatFeedback.OnDeath();
                 }
             }
@@ -918,13 +1059,34 @@ namespace Skybreak
             {
                 lastDamage = damage; hitFx = died ? .32f : .17f; headFx = head; killFx = died;
                 combatFeedback.RecordHit(died ? HitKind.Kill : (head ? HitKind.Headshot : HitKind.Normal), damage, head);
-                sound.Cue(weapon == WeaponKnife ? (zone == HitZone.Backstab ? "head" : "knife_hit") : (died ? "kill" : (head ? "head" : "hit")));
-                if (died) { fragFx = 1.65f; fragLabel = b.name; combatFeedback.RegisterKill(b.name, head); }
+                sound.Cue(weapon == WeaponKnife ? "knife_hit" : (died ? "kill" : (head ? "head" : "hit")));
+                if (died)
+                {
+                    fragFx = 1.65f; fragLabel = b.name; combatFeedback.RegisterKill(b.name, head);
+                    bool shutdown = client ? IsShutdownStreak(b.streak) : lastKillShutdown;
+                    if (shutdown) { shutdownVictim = b.name; shutdownUntil = now + 2.2f; }
+                    int streak = Mathf.Max(me.streak, combatFeedback.Streak);
+                    if (streak >= 2) { streakBannerCount = streak; streakBannerUntil = now + 1.8f; sound.Cue("streak_up"); }
+                }
+            }
+            else if (client && died && b != me && me != null && IsTeammate(me, a) && QualifiesForAssist(b, me.id, now))
+            {
+                me.assists++;
+                assistVictim = b.name;
+                assistUntil = now + 1.55f;
+            }
+            if (head)
+            {
+                Vector3 n = a.Eye - b.Eye;
+                effects.HeadImpact(b.Eye, n.sqrMagnitude > .0001f ? n.normalized : Vector3.up, weapon);
             }
             if (!died) return;
+            if (client) { b.ClearAssists(); a.streak++; b.streak = 0; }
             totalKills++;
             effects.Eliminate(b.Pos);
-            feed.Insert(0, new Elim { a = a.name, b = b.name, weapon = weapon, zone = zone, head = head, local = a == me || b == me, time = Time.time });
+            string wTag = (uint)weapon < (uint)FeedWeaponTags.Length ? FeedWeaponTags[weapon] : "[武器]";
+            string fTag = zone == HitZone.Backstab ? wTag + " [背刺]" : zone == HitZone.Head ? wTag + " [爆头]" : wTag;
+            feed.Insert(0, new Elim { a = a.name, b = b.name, tag = fTag, weapon = weapon, zone = zone, head = head, local = a == me || b == me, time = Time.time });
             if (feed.Count > 4) feed.RemoveAt(feed.Count - 1);
             Debug.Log("[Skybreak] Elimination " + a.id + " > " + b.id + " w=" + weapon + " zone=" + zone);
         }

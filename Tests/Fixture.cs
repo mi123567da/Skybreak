@@ -45,6 +45,11 @@ namespace Skybreak
     {
         public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){}
         public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){} public void Explode(Vector3 p){}
+        public void HeadImpact(Vector3 p,Vector3 n,int w){}
+    }
+    public class GrenadeArc : Component
+    {
+        public void Init(){} public void Hide(){} public void UpdatePreview(bool show,Vector3 start,Vector3 velocity){}
     }
     public class OperatorRig : Component
     {
@@ -55,7 +60,7 @@ namespace Skybreak
     public class ViewGun : Component
     {
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
-        public void Fire(){} public void Inspect(){} public void MeleeSwing(bool heavy){}
+        public void Fire(){} public void Inspect(){} public void CancelInspect(){} public void MeleeSwing(bool heavy){}
         public void ThrowPrep(float c){} public void ThrowRelease(){}
         public void SetSkin(string key){} public void SetOptic(int w,int o){} public void Showcase(int w,float yaw,float pitch,float zoom){}
         public Vector3 Muzzle=>transform.position;
@@ -271,7 +276,9 @@ namespace UnityEngine.InputSystem
         public Keyboard digit3Key=>this;
         public Keyboard digit4Key=>this;
         public Keyboard digit5Key=>this;
+        public Keyboard fKey=>this;
         public Keyboard spaceKey=>this;
+        public Keyboard mKey=>this;
         public bool isPressed;
         public bool wasPressedThisFrame;
     }

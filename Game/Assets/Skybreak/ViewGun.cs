@@ -125,6 +125,7 @@ namespace Skybreak
         public void Fire()
         {
             if (active == null) return;
+            inspectTime = 1f;
             if (active.isGrenade) { ThrowRelease(); return; }
             shotTime = 0f;
             shotFrame = Time.frameCount;
@@ -135,11 +136,13 @@ namespace Skybreak
         public void ThrowPrep(float charge01)
         {
             throwCharge = Mathf.Clamp01(charge01);
+            if (throwCharge > 0f) inspectTime = 1f;
             if (active != null && active.isGrenade) settledAim = false;
         }
 
         public void ThrowRelease()
         {
+            inspectTime = 1f;
             throwReleaseTime = 0f;
             throwCharge = 0f;
             settledAim = false;
@@ -147,9 +150,16 @@ namespace Skybreak
 
         public void Inspect()
         {
-            if (active == null || !active.isMelee) return;
+            if (active == null) return;
             inspectTime = 0f;
             meleeTime = 1f;
+            settledAim = false;
+        }
+
+        public void CancelInspect()
+        {
+            if (inspectTime >= 1f) return;
+            inspectTime = 1f;
             settledAim = false;
         }
 
@@ -316,7 +326,8 @@ namespace Skybreak
             float free = 1f - aim;
             float dash = run * (1f - work);
             swapTime = Mathf.Min(1f, swapTime + dt);
-            if (inspectTime < 1f) inspectTime = Mathf.Min(1f, inspectTime + dt / 1.35f);
+            if ((aim > .05f || t > 0f || motion == 0f) && inspectTime < 1f) inspectTime = 1f;
+            if (inspectTime < 1f) inspectTime = Mathf.Min(1f, inspectTime + dt / (melee ? 1.35f : 1.45f));
             if (meleeTime < 1f) meleeTime = Mathf.Min(1f, meleeTime + dt * (meleeHeavy ? 1.75f : 2.5f));
             if (throwReleaseTime < 1f) throwReleaseTime = Mathf.Min(1f, throwReleaseTime + dt * 2.2f);
             float dip = melee ? 0f : Ease(0f, .075f, swapTime) * (1f - Ease(.075f, .23f, swapTime));
@@ -470,8 +481,25 @@ namespace Skybreak
                     }
                 }
             }
+            if (!melee && !grenade && inspectTime < 1f)
+            {
+                // 通用热兵器检视（约 1.45s）：微拉近抬起向左倾斜展示涂装 -> 顺滑翻转向右展示另一侧 -> 柔和回正
+                float u = inspectTime;
+                float env = Ease(0f, .18f, u) * (1f - Ease(.82f, 1f, u));
+                float leftShow = Ease(0f, .24f, u) * (1f - Ease(.38f, .56f, u));
+                float rightShow = Ease(.34f, .58f, u) * (1f - Ease(.78f, 1f, u));
+                drift += M(-24f * leftShow + 30f * rightShow, 34f * env, -42f * env);
+                tilt += V(-8f * env - 6f * rightShow, -26f * leftShow + 34f * rightShow, -28f * leftShow + 24f * rightShow);
+            }
             if (grenade)
             {
+                if (inspectTime < 1f)
+                {
+                    float u = inspectTime;
+                    float env = Ease(0f, .20f, u) * (1f - Ease(.80f, 1f, u));
+                    drift += M(-18f * env, 26f * env, -22f * env);
+                    tilt += V(-10f * env, -24f * Mathf.Sin(u * Mathf.PI * 2f) * env, 28f * Mathf.Sin(u * Mathf.PI) * env);
+                }
                 if (swapTime < .45f)
                 {
                     float bob = Mathf.Sin((swapTime / .45f) * Mathf.PI);

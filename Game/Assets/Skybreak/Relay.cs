@@ -98,12 +98,15 @@ namespace Skybreak
 
         internal struct PoseSample { public float time; public Vector3 pos; public float yaw, crouchBlend; }
         internal const int HistoryCapacity = 16;
+        internal struct AssistEntry { public int attackerId, damage; public float lastHitTime; }
         sealed class Pilot
         {
-            public int id, peer, life, kills, deaths, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
+            public int id, peer, life, kills, deaths, assists, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
+            public int shotsFired, shotsHit, headKills, bestStreak, damageDealt;
             public int[] clip = new int[Weapons], stock = new int[Weapons];
             public float[] weaponCool = new float[Weapons];
             public readonly PoseSample[] history = new PoseSample[HistoryCapacity];
+            public readonly AssistEntry[] assistLedger = new AssistEntry[Capacity];
             public int historyHead, historyCount;
             public float lastHistoryTime = -1f, rttEstimate;
             public bool held, heldAlt;
@@ -122,6 +125,7 @@ namespace Skybreak
             public Vector3 Eye => Pos + Vector3.up * Mathf.Lerp(StandEye, CrouchEye, crouchBlend);
             public Vector3 Aim => Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
             public bool Alive => hp > 0;
+            public void ClearAssists() => Array.Clear(assistLedger, 0, assistLedger.Length);
             public void Place(Vector3 at)
             {
                 motor.enabled = false; body.position = at; targetPos = at;
@@ -137,7 +141,7 @@ namespace Skybreak
         Pilot me;
         Phase phase;
         Panel panel;
-        bool pause, hosting, client, firstRunIntro;
+        bool pause, hosting, client, firstRunIntro, mapOpen;
         int firstRunStep;
         bool playing => phase == Phase.Match || phase == Phase.Podium;
         int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
@@ -159,7 +163,41 @@ namespace Skybreak
         HitZone killerZone = HitZone.Chest;
         float killerDist, killcamYaw, killcamPitch, killcamZoom;
         Vector3 killerLastPos;
-        float remaining, ad, swapDelay, lastNet, packetTimer, mouseGuard;
+        float remaining, ad, swapDelay, lastNet, packetTimer, mouseGuard, inspectRemain;
+        const float GunInspectDuration = 1.45f, KnifeInspectDuration = 1.35f;
+        internal bool IsInspecting => inspectRemain > 0f;
+        void CancelInspect()
+        {
+            if (inspectRemain <= 0f) return;
+            inspectRemain = 0f;
+            gun?.CancelInspect();
+        }
+        int cachedSummaryKills = -1, cachedSummaryShots = -1, cachedSummaryHits = -1, cachedSummaryHead = -1, cachedSummaryStreak = -1, cachedSummaryDmg = -1;
+        string cachedMatchSummary = "";
+        void ResetPodiumSummaryCache()
+        {
+            cachedSummaryKills = -1;
+            cachedMatchSummary = "";
+        }
+        internal string GetPodiumSummaryText()
+        {
+            if (me == null) return "命中率 0% · 爆头率 0% · 最高连杀 0 · 总伤害 0";
+            if (cachedSummaryKills == me.kills && cachedSummaryShots == me.shotsFired &&
+                cachedSummaryHits == me.shotsHit && cachedSummaryHead == me.headKills &&
+                cachedSummaryStreak == me.bestStreak && cachedSummaryDmg == me.damageDealt &&
+                !string.IsNullOrEmpty(cachedMatchSummary))
+                return cachedMatchSummary;
+            int acc = me.shotsFired > 0 ? Mathf.Clamp(Mathf.RoundToInt(me.shotsHit * 100f / me.shotsFired), 0, 100) : 0;
+            int hs = me.kills > 0 ? Mathf.Clamp(Mathf.RoundToInt(me.headKills * 100f / me.kills), 0, 100) : 0;
+            cachedSummaryKills = me.kills;
+            cachedSummaryShots = me.shotsFired;
+            cachedSummaryHits = me.shotsHit;
+            cachedSummaryHead = me.headKills;
+            cachedSummaryStreak = me.bestStreak;
+            cachedSummaryDmg = me.damageDealt;
+            cachedMatchSummary = "命中率 " + acc + "% · 爆头率 " + hs + "% · 最高连杀 " + me.bestStreak + " · 总伤害 " + me.damageDealt;
+            return cachedMatchSummary;
+        }
         float adsMultiplier = .70f, zoomAmount = 15, weaponMotion = .4f, flashLevel = .32f;
         internal float FlashLevel => flashLevel;
         float focusPhase, respawnFade;
@@ -170,6 +208,7 @@ namespace Skybreak
         ViewGun gun;
         Soundscape sound;
         ImpactFX effects;
+        GrenadeArc grenadeArc;
         ArenaNav nav;
         Vector3[] starts;
         Transform map;
@@ -189,7 +228,13 @@ namespace Skybreak
             {
                 Application.targetFrameRate = 60;
                 Screen.sleepTimeout = SleepTimeout.NeverSleep;
+                Screen.autorotateToLandscapeLeft = true;
+                Screen.autorotateToLandscapeRight = true;
+                Screen.autorotateToPortrait = false;
+                Screen.autorotateToPortraitUpsideDown = false;
+                Screen.orientation = ScreenOrientation.AutoRotation;
             }
+            TouchControls.EnsureEnabled();
 #endif
             ConfigureVideo();
             LoadAccessibilitySettings();
@@ -240,6 +285,7 @@ namespace Skybreak
             var holder = new GameObject("Loadout"); holder.transform.SetParent(view.transform, false);
             gun = holder.AddComponent<ViewGun>(); ApplyWeaponSkin(); gun.Init(view);
             effects = gameObject.AddComponent<ImpactFX>(); effects.Init();
+            grenadeArc = gameObject.AddComponent<GrenadeArc>(); grenadeArc.Init();
             sound = gameObject.AddComponent<Soundscape>(); sound.Init(); ApplyAudioSettings();
             Bind();
             ConfigureCameras();
@@ -317,6 +363,7 @@ namespace Skybreak
         void Pause(bool on)
         {
             pause = on; mouseTurn = Vector2.zero;
+            if (on) { mapOpen = false; CancelInspect(); grenadeArc?.Hide(); }
             sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
             grenadeCharge = 0f; gun?.ThrowPrep(0f);
             if (on && me != null)
@@ -390,15 +437,18 @@ namespace Skybreak
             Disconnect();
             foreach (var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
             roster.Clear(); me = null; feed.Clear(); combatFeedback.ResetAll();
-            ClearGrenades(); effects.ClearAll();
+            ClearGrenades(); effects.ClearAll(); grenadeArc?.Hide();
             teamScore[0] = teamScore[1] = 0;
             if (client || campaignStage >= 0) goal = 12;
             campaignStage = -1;
             matchMode = preferredMode;
             SelectStage(choice);
-            phase = Phase.Home; panel = Panel.Main; pause = false; client = hosting = false;
+            phase = Phase.Home; panel = Panel.Main; pause = false; mapOpen = false; client = hosting = false;
+            streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = grenadeCharging = false;
             grenadeCharge = lastThrowCharge = 0f; gun?.ThrowPrep(0f);
+            CancelInspect();
             killerId = -1;
             ResetMenuRebind();
             mouseTurn = Vector2.zero; feel.Reset();
@@ -561,6 +611,7 @@ namespace Skybreak
             }
             p.gun = p.primaryGun;
             p.shield = 2.1f; p.respawn = p.reload = p.fall = p.sinceHurt = p.streak = 0;
+            p.ClearAssists();
             p.cool = .28f; p.move = Vector3.zero; p.pace = 0; p.sprint = p.focus = false;
             if (p == me && p.life == 1 && round == 1 && starts.Length >= 7 && !useTeamZone) pos = starts[6];
             p.Place(pos + Vector3.up * .08f);
@@ -575,8 +626,12 @@ namespace Skybreak
         {
             selected = p.gun; lastWeapon = selected == WeaponKnife ? p.primaryGun : WeaponKnife;
             ad = focusPhase = swapDelay = damageFx = hitFx = fragFx = 0;
-            killer = ""; killerId = -1;
+            killer = ""; killerId = -1; mapOpen = false;
+            streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
+            grenadeArc?.Hide();
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = crouchToggled = false;
+            CancelInspect();
             combatFeedback.ResetAll();
             respawnFade = p.life > 1 ? .22f : 0;
             predictedShot = aimBloom = 0; p.jump.Reset(); feel.Reset(); ResetInputClock();
@@ -585,10 +640,19 @@ namespace Skybreak
         void Restart()
         {
             phase = Phase.Match; remaining = RoundLength; winner = ""; round++; feed.Clear(); combatFeedback.ResetAll();
+            mapOpen = false; streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
             teamScore[0] = teamScore[1] = 0;
             teamIntro = (matchMode == 1 && !testing) ? TeamIntroSeconds : 0f;
-            ClearGrenades(); effects.ClearAll();
-            foreach (var p in roster) p.hp = p.kills = p.deaths = 0;
+            ClearGrenades(); effects.ClearAll(); grenadeArc?.Hide();
+            foreach (var p in roster)
+            {
+                p.hp = p.kills = p.deaths = p.assists = 0;
+                p.shotsFired = p.shotsHit = p.headKills = p.bestStreak = p.damageDealt = 0;
+                p.ClearAssists();
+            }
+            CancelInspect();
+            ResetPodiumSummaryCache();
             RecordRoundStart();
             foreach (var p in roster) Respawn(p);
             RefreshTeamVisuals();
@@ -626,7 +690,7 @@ namespace Skybreak
                     campaignLastStars = 0;
                     winner = tie ? "平局（未通关）" : "挑战失败";
                 }
-                phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+                phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
                 CursorMode(false); sound.Cue(cleared ? "victory" : "down");
                 RecordRoundEnd();
                 Debug.Log("[Skybreak] Campaign " + campaignStage + " cleared=" + cleared + " winner=" + winner);
@@ -638,7 +702,7 @@ namespace Skybreak
                 bool teamTie = teamScore[0] == teamScore[1];
                 int winTeam = teamScore[0] > teamScore[1] ? 0 : 1;
                 winner = teamTie ? "平局" : (winTeam == 0 ? "蓝队获胜" : "橙队获胜");
-                phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+                phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
                 CursorMode(false); if (!teamTie && me != null) sound.Cue(me.faction == winTeam ? "victory" : "down");
                 RecordRoundEnd();
                 Debug.Log("[Skybreak] TDM Round " + round + " blue=" + teamScore[0] + " orange=" + teamScore[1]);
@@ -646,7 +710,7 @@ namespace Skybreak
                 return;
             }
             winner = tie ? "平局" : first.name;
-            phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+            phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
             CursorMode(false); if (!tie) sound.Cue(first == me ? "victory" : "down");
             RecordRoundEnd();
             Debug.Log("[Skybreak] Round " + round + " winnerSlot=" + first.id + " kills=" + first.kills);
@@ -663,6 +727,7 @@ namespace Skybreak
                 if (IsGrenade(next) && me.clip[WeaponGrenade] <= 0) return;
             }
             if (next == selected) return;
+            CancelInspect();
             lastWeapon = selected;
             selected = next;
             sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
@@ -695,13 +760,17 @@ namespace Skybreak
         {
             var c = new Intent { yaw = p.yaw, pitch = p.pitch, gun = selected };
             mouseTurn = Vector2.zero;
-            if (pause || !p.Alive || Time.unscaledTime < mouseGuard) {
+            if (pause || !p.Alive)
+            {
                 sniperReleaseArmed = false;
 #if UNITY_ANDROID || UNITY_IOS
                 TouchControls.Reset();
 #endif
                 return c;
             }
+#if !UNITY_ANDROID && !UNITY_IOS
+            if (Time.unscaledTime < mouseGuard) { sniperReleaseArmed = false; return c; }
+#endif
             if (driver) return Drive(p);
 #if UNITY_ANDROID || UNITY_IOS
             TouchControls.Sample(true);
@@ -774,17 +843,15 @@ namespace Skybreak
                     swapDelay = .12f;
                 }
             }
-            if (inspect.WasPressedThisFrame() && selected == WeaponKnife && p.gun == WeaponKnife)
-            {
-                gun.Inspect();
-                sound.Cue("butterfly");
-            }
-            float lookScale = look.activeControl?.device is Gamepad ? 210f * Dt : sensitivity;
             float currentFov = FeelSpring.AdsFov(baseFov, zoomAmount, ad, p.gun, WeaponOpticOf(p.gun));
             float adsScale = FeelSpring.AdsSensitivityScale(baseFov, currentFov, adsMultiplier, ad);
-            mouseTurn = look.ReadValue<Vector2>() * lookScale * adsScale;
 #if UNITY_ANDROID || UNITY_IOS
+            bool lookFromGamepad = look.activeControl?.device is Gamepad;
+            mouseTurn = lookFromGamepad ? look.ReadValue<Vector2>() * (210f * Dt) * adsScale : Vector2.zero;
             if (TouchControls.IsActive) mouseTurn += TouchControls.LookDelta * sensitivity * adsScale;
+#else
+            float lookScale = look.activeControl?.device is Gamepad ? 210f * Dt : sensitivity;
+            mouseTurn = look.ReadValue<Vector2>() * lookScale * adsScale;
 #endif
             c.yaw = Mathf.Repeat(p.yaw + mouseTurn.x, 360);
             c.pitch = Mathf.Clamp(p.pitch - mouseTurn.y, -85, 85);
@@ -809,13 +876,16 @@ namespace Skybreak
 #if UNITY_ANDROID || UNITY_IOS
             c.crouch |= TouchControls.Crouch;
 #endif
+#if UNITY_ANDROID || UNITY_IOS
+            bool fireFromGamepad = fire.activeControl?.device is Gamepad;
+            bool scopeFromGamepad = scope.activeControl?.device is Gamepad;
+            bool rawFire = (fireFromGamepad && (fire.IsPressed() || fire.WasPressedThisFrame())) || TouchControls.Fire;
+            bool rawScope = (scopeFromGamepad && scope.IsPressed()) || TouchControls.Scope;
+            bool rawReload = reload.WasPressedThisFrame() || TouchControls.ReloadPressed;
+#else
             bool rawFire = fire.IsPressed() || fire.WasPressedThisFrame();
             bool rawScope = scope.IsPressed();
             bool rawReload = reload.WasPressedThisFrame();
-#if UNITY_ANDROID || UNITY_IOS
-            rawFire |= TouchControls.Fire;
-            rawScope |= TouchControls.Scope;
-            rawReload |= TouchControls.ReloadPressed;
 #endif
             c.reload = !IsMelee(c.gun) && !IsGrenade(c.gun) && rawReload;
 
@@ -898,6 +968,17 @@ namespace Skybreak
                 || TouchControls.Sprint
 #endif
                 ) && c.axis.y > 0 && (IsMelee(c.gun) || IsGrenade(c.gun) || (!c.focus && !c.attack));
+            // 武器检视触发与即刻打断：开火/开镜/换弹/蓄雷均立即归零检视，绝不延迟射击
+            if (c.attack || c.focus || c.reload || rawFire || rawScope || rawReload || p.reload > 0f || grenadeCharging)
+            {
+                CancelInspect();
+            }
+            else if (inspect.WasPressedThisFrame() && swapDelay <= 0f && focusPhase <= .05f)
+            {
+                inspectRemain = IsMelee(p.gun) ? KnifeInspectDuration : GunInspectDuration;
+                gun.Inspect();
+                if (IsMelee(p.gun)) sound.Cue("butterfly");
+            }
             return c;
         }
         void Update()
@@ -927,10 +1008,17 @@ namespace Skybreak
                 ConsumeRebindEscape(ref consumed);
                 if (!consumed)
                 {
-                    if (phase == Phase.Match && panel == Panel.Main) Pause(!pause);
+                    if (phase == Phase.Match && mapOpen) { mapOpen = false; sound?.Cue("click"); }
+                    else if (phase == Phase.Match && panel == Panel.Main) Pause(!pause);
                     else if (panel != Panel.Main) { if (panel == Panel.Settings) Save(); ResetMenuRebind(); panel = Panel.Main; }
                     else if (phase != Phase.Home) Home();
                 }
+            }
+            if (phase == Phase.Match && !pause && me != null && me.Alive && !InTeamIntro &&
+                Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame)
+            {
+                mapOpen = !mapOpen;
+                sound?.Cue("click");
             }
             if (phase == Phase.Home && (panel == Panel.Main || panel == Panel.Maps) && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed != true) Begin(false);
             if (wire != null) NetworkTick();
@@ -949,6 +1037,7 @@ namespace Skybreak
             }
             float dt = Dt;
             respawnFade = Mathf.Max(0, respawnFade - dt);
+            if (inspectRemain > 0f) inspectRemain = Mathf.Max(0f, inspectRemain - dt);
             swapDelay -= dt; aimBloom = Mathf.Max(0, aimBloom - dt * 3); damageFx -= dt; fragFx -= dt; hitFx -= dt; readyNotice -= dt; combatFeedback.Tick(dt);
             if (!InTeamIntro) remaining = Mathf.Max(0, remaining - Time.deltaTime);
             if (phase == Phase.Podium)
@@ -966,6 +1055,15 @@ namespace Skybreak
                 {
                     var kb = Keyboard.current;
                     int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+#if UNITY_ANDROID || UNITY_IOS
+                    TouchControls.Sample(true);
+                    if (TouchControls.PausePressed) { Pause(true); return; }
+                    if (pick < 0 && TouchControls.SwapPressed && swapDelay <= 0)
+                    {
+                        pick = (me.primaryGun + 1) % PrimaryCount;
+                        swapDelay = .12f;
+                    }
+#endif
                     if (pick < 0 && swapDelay <= 0)
                     {
                         float scroll = wheel.ReadValue<float>();
@@ -998,6 +1096,15 @@ namespace Skybreak
             {
                 var kb = Keyboard.current;
                 int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+#if UNITY_ANDROID || UNITY_IOS
+                TouchControls.Sample(true);
+                if (TouchControls.PausePressed) { Pause(true); return; }
+                if (pick < 0 && TouchControls.SwapPressed && swapDelay <= 0)
+                {
+                    pick = (preferredPrimary + 1) % PrimaryCount;
+                    swapDelay = .12f;
+                }
+#endif
                 if (pick < 0 && swapDelay <= 0)
                 {
                     float scroll = wheel.ReadValue<float>();
@@ -1166,10 +1273,11 @@ namespace Skybreak
                     p.steps = p.crouch ? Mathf.Lerp(.70f, .44f, p.pace) : Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me, p.crouch);
                 }
             }
-            if (ShowingArmoryPreview) { UpdateArmoryPreview(); return; }
+            if (ShowingArmoryPreview) { grenadeArc?.Hide(); UpdateArmoryPreview(); return; }
             SetArmoryBackdrop(false);
             if (InTeamIntro && me != null)
             {
+                grenadeArc?.Hide();
                 gun.gameObject.SetActive(false); gunCam.enabled = false;
                 if (me.rig == null)
                 {
@@ -1193,6 +1301,7 @@ namespace Skybreak
             gun.gameObject.SetActive(me.Alive); gunCam.enabled = me.Alive;
             if (!me.Alive)
             {
+                grenadeArc?.Hide();
                 // 死亡后视角平滑阻尼拉向击杀者并轻微推焦，始终保持水平无滚转（服从极简动态设置）
                 if (killerId > 0)
                 {
@@ -1234,6 +1343,22 @@ namespace Skybreak
             gun.SetOptic(me.gun, WeaponOpticOf(me.gun));
             float progress = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
             gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint);
+            if (grenadeArc != null)
+            {
+                bool showArc = !pause && IsGrenade(me.gun) && me.clip[WeaponGrenade] > 0;
+                if (showArc)
+                {
+                    bool lob = grenadeCharging && grenadeLob;
+                    float charge = grenadeCharging ? grenadeCharge : 0.5f;
+                    Vector3 arcStart = ComputeGrenadeStart(me.Eye, me.Aim);
+                    Vector3 arcVel = ComputeGrenadeVelocity(me.Aim, me.move, lob, charge);
+                    grenadeArc.UpdatePreview(true, arcStart, arcVel);
+                }
+                else
+                {
+                    grenadeArc.Hide();
+                }
+            }
         }
     }
 }
