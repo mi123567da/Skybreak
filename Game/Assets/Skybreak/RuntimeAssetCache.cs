@@ -95,10 +95,13 @@ namespace Skybreak
 
         // Preload one asset at a time from a coroutine. The caller decides the
         // memory budget, and only one next-stage prefab is ever requested here.
+        static readonly Dictionary<string, int> generations = new Dictionary<string, int>();
+
         internal static IEnumerator Preload<T>(string path, bool required, string owner) where T : Object
         {
             string key = Key<T>(path);
             PrunePending(key);
+            int gen = generations.TryGetValue(key, out var g) ? g : 0;
             if (assets.TryGetValue(key, out var cached) && cached)
             {
                 if (pending.TryGetValue(key, out var done) && (done == null || done.isDone))
@@ -139,6 +142,9 @@ namespace Skybreak
             if (pending.TryGetValue(key, out var current) && current == request)
                 pending.Remove(key);
 
+            int curGen = generations.TryGetValue(key, out var latestGen) ? latestGen : 0;
+            if (curGen != gen) yield break;
+
             var asset = request.asset as T;
             if (asset)
             {
@@ -159,7 +165,10 @@ namespace Skybreak
         // It prevents a later lookup from returning an unloaded native object.
         internal static void Forget<T>(string path) where T : Object
         {
-            assets.Remove(Key<T>(path));
+            string key = Key<T>(path);
+            assets.Remove(key);
+            pending.Remove(key);
+            generations[key] = (generations.TryGetValue(key, out var g) ? g : 0) + 1;
             PrunePending();
         }
 
@@ -170,7 +179,7 @@ namespace Skybreak
             foreach (var pair in pending)
             {
                 if (pair.Key == skipKey) continue;
-                if (pair.Value == null || pair.Value.isDone)
+                if (pair.Value == null)
                 {
                     if (stale == null) stale = new List<string>(pending.Count);
                     stale.Add(pair.Key);

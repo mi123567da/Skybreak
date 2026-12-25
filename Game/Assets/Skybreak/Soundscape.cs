@@ -240,13 +240,15 @@ namespace Skybreak
                     return;
                 }
             }
+            bool inFirefight = !menu && AudioSettings.dspTime - Math.Max(lastPlayer, lastField) < .35;
             if (wind != null)
             {
-                if (!menu && AudioSettings.dspTime - Math.Max(lastPlayer, lastField) < .35) return;
-                UploadBlock(air, ref wind, menu ? MenuBlock : QuietBlock);
-                if (wind != null) return;
+                if (!inFirefight) UploadBlock(air, ref wind, menu ? MenuBlock : QuietBlock);
             }
-            else if (theme != null && menu) UploadBlock(score, ref theme, MenuBlock);
+            else if (theme != null)
+            {
+                if (!inFirefight) UploadBlock(score, ref theme, menu ? MenuBlock : QuietBlock);
+            }
 
             float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
             float ambScale = Mathf.Clamp01(AmbientLevel) * (AudioProfile == 1 ? .62f : AudioProfile == 2 ? 1.15f : 1f);
