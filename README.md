@@ -4,7 +4,7 @@
 
 [下载 v0.6.0（Releases）](https://github.com/mi123567da/Skybreak/releases/tag/v0.6.0) · [键位与联机说明](Tools/Play.txt)
 
-![中继站实机菜单](docs/menu.png)
+![中继站实机主菜单](docs/menu.jpg)
 
 ## 下载和运行
 
@@ -32,7 +32,9 @@
 | 穹顶花园 · EDEN 31 | 树庭、花池矮墙、环廊 |
 | 深层仓库 · VAULT 05 | 金库门、保险柜阵列、两侧翼廊 |
 
-![五张地图画面](docs/maps.jpg)
+![锻造厂 AX-30 开镜实战](docs/combat-ax30.jpg)
+
+![临港码头 SR-9 栓动狙击开镜](docs/combat-sr9.jpg)
 
 ## 武器和键位
 
@@ -50,9 +52,7 @@
 
 主界面和设置页左侧都能直接选主枪、配涂装和倍镜；「舒适」设置里可以单独调 FOV、晃动和闪光亮度，晕 3D 可以直接开「极简动态」。
 
-![第一人称武器视角参考](docs/weapons.jpg)
-
-*注：上面几张截图拍自早期版本，实际游戏内已包含狙击枪、蝴蝶刀、手雷和新版左置菜单。*
+![深层仓库 SG-7 霰弹枪近距离交火](docs/combat-sg7.jpg)
 
 ## 局域网 / 跨网联机
 
