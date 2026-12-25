@@ -45,6 +45,94 @@ namespace Skybreak
         }
     }
 
+    // 战术滑铲轻量状态机（纯值类型零 GC）：冲刺中按下蹲触发 0.48s 高速滑铲，1.15s 冷却，起跳可瞬断衔接滑跳。
+    public struct SlideAssist
+    {
+        public const float Duration = 0.48f;
+        public const float CooldownDuration = 1.15f;
+        public const float MinTriggerSpeed = 6.2f;
+        public const float StartSpeed = 11.2f;
+        public const float EndSpeed = 3.85f;
+
+        float remaining;
+        float cooldown;
+        float dirX;
+        float dirZ;
+        bool wasCrouch;
+
+        public bool Active => remaining > 0f;
+        public float Remaining => remaining;
+        public float Cooldown => cooldown;
+        public float DirX => dirX;
+        public float DirZ => dirZ;
+        public float Progress => remaining > 0f ? FeelSpring.Clamp01(1f - remaining / Duration) : 0f;
+
+        public void Reset()
+        {
+            remaining = 0f;
+            cooldown = 0f;
+            dirX = 0f;
+            dirZ = 0f;
+            wasCrouch = false;
+        }
+
+        public void Cancel()
+        {
+            remaining = 0f;
+        }
+
+        public bool Step(bool grounded, bool crouchPressed, bool jumpTriggered, float moveX, float moveZ, float dt, out float speed)
+        {
+            float step = FeelSpring.SafeDt(dt);
+            if (cooldown > 0f) cooldown = Math.Max(0f, cooldown - step);
+
+            if (jumpTriggered && remaining > 0f)
+            {
+                remaining = 0f;
+                wasCrouch = crouchPressed;
+                speed = 0f;
+                return false;
+            }
+
+            bool started = false;
+            if (remaining <= 0f)
+            {
+                float hSpeed = (float)Math.Sqrt(moveX * moveX + moveZ * moveZ);
+                if (grounded && crouchPressed && !wasCrouch && cooldown <= 0f && hSpeed >= MinTriggerSpeed)
+                {
+                    dirX = moveX / hSpeed;
+                    dirZ = moveZ / hSpeed;
+                    remaining = Duration;
+                    cooldown = CooldownDuration;
+                    started = true;
+                }
+            }
+            else
+            {
+                if (!grounded || (!crouchPressed && remaining < Duration * 0.65f))
+                {
+                    remaining = 0f;
+                }
+                else
+                {
+                    remaining = Math.Max(0f, remaining - step);
+                }
+            }
+
+            wasCrouch = crouchPressed;
+            if (remaining > 0f)
+            {
+                float t = FeelSpring.Clamp01(remaining / Duration);
+                speed = EndSpeed + (StartSpeed - EndSpeed) * (t * t);
+            }
+            else
+            {
+                speed = 0f;
+            }
+            return started;
+        }
+    }
+
     // 按武器区分的视角冲击参数（角频率决定刚度 k = w^2 与临界阻尼 c = 2w）。
     public readonly struct WeaponKickProfile
     {
@@ -261,6 +349,13 @@ namespace Skybreak
             yaw.AddImpulse(68f * side * falloff, 17f, 140f);
             height.AddImpulse(-2.6f * falloff, 15f, 14f);
             return true;
+        }
+
+        // 战术滑铲入地瞬间施加柔和下沉与俯仰微倾冲量（受 weaponMotion 控制，极简动态下归零）。
+        public void AddSlideKick()
+        {
+            height.AddImpulse(-1.45f, 16f, 14f);
+            pitch.AddImpulse(22f, 18f, 120f);
         }
 
         public void Step(float dt)

@@ -116,6 +116,7 @@ namespace Skybreak
             BindExtendedCue("streak_up", "kill");
             BindExtendedCue("pierce_multi", "head");
             BindExtendedCue("low_ammo", "empty");
+            BindExtendedCue("slide", "jump");
         }
 
         void BindExtendedCue(string id, string fallbackId)
@@ -372,11 +373,12 @@ namespace Skybreak
                 case "streak_up": gain = .22f; break;
                 case "pierce_multi": gain = .25f; break;
                 case "low_ammo": gain = .11f; break;
+                case "slide": gain = .20f; break;
                 case "explode": gain = .44f; break;
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
-            bool isCombatSfx = id == "reload" || id == "reload_done" || id == "bolt" || id == "butterfly" || id == "knife_draw" || id == "pin" || id == "knife_slash" || id == "knife_swing" || id == "knife_heavy" || id == "knife_hit" || id == "throw" || id == "nade_throw" || id == "explode" || id == "jump" || id == "switch" || id == "empty";
+            bool isCombatSfx = id == "reload" || id == "reload_done" || id == "bolt" || id == "butterfly" || id == "knife_draw" || id == "pin" || id == "knife_slash" || id == "knife_swing" || id == "knife_heavy" || id == "knife_hit" || id == "throw" || id == "nade_throw" || id == "explode" || id == "jump" || id == "slide" || id == "switch" || id == "empty";
             float bus = isCombatSfx ? Mathf.Clamp01(SfxLevel) : Mathf.Clamp01(CueLevel);
             gain *= bus;
             if (gain <= .001f) return;

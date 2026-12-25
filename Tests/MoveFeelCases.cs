@@ -421,6 +421,48 @@ namespace Skybreak
                     "explosion shake did not settle cleanly");
             });
 
+            FeelCase("slide triggers from sprint crouch and decays smoothly", () =>
+            {
+                SlideAssist s = default;
+                bool started = s.Step(true, true, false, 0f, 8.5f, 0.016f, out float v0);
+                Assert(started && s.Active && v0 > 10.5f && v0 <= SlideAssist.StartSpeed + 1e-4f,
+                    "slide did not start with burst speed, v0=" + v0);
+                float prev = v0;
+                for (int i = 0; i < 20; i++)
+                {
+                    s.Step(true, true, false, 0f, prev, 0.016f, out float v);
+                    Assert(v <= prev + 1e-4f, "slide speed did not decay monotonically");
+                    prev = v;
+                }
+                for (int i = 0; i < 20; i++) s.Step(true, true, false, 0f, prev, 0.016f, out _);
+                Assert(!s.Active, "slide did not finish after duration");
+            });
+
+            FeelCase("slide respects cooldown and cancels cleanly on jump", () =>
+            {
+                SlideAssist s = default;
+                Assert(s.Step(true, true, false, 8.5f, 0f, 0.016f, out _), "initial slide should trigger");
+                Assert(s.Active, "slide should be active");
+                s.Step(true, true, true, 8.5f, 0f, 0.016f, out float afterJump);
+                Assert(!s.Active && afterJump == 0f, "jump should cancel active slide immediately");
+                s.Step(true, false, false, 8.5f, 0f, 0.016f, out _);
+                bool duringCooldown = s.Step(true, true, false, 8.5f, 0f, 0.016f, out _);
+                Assert(!duringCooldown && !s.Active, "slide should not re-trigger during cooldown");
+                for (int i = 0; i < 80; i++) s.Step(true, false, false, 8.5f, 0f, 0.02f, out _);
+                Assert(s.Step(true, true, false, 8.5f, 0f, 0.016f, out _), "slide should trigger again after cooldown");
+            });
+
+            FeelCase("slide kick respects zero weaponMotion accessibility", () =>
+            {
+                var spring = new FeelSpring();
+                spring.AddSlideKick();
+                spring.Step(0.03f);
+                Assert(spring.HeightOffset(1f) < -0.01f && spring.PitchOffset(1f) > 0.1f,
+                    "slide kick should produce subtle dip and pitch tilt at full motion");
+                Assert(spring.HeightOffset(0f) == 0f && spring.PitchOffset(0f) == 0f,
+                    "slide kick must zero out when weaponMotion == 0");
+            });
+
             Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
             return feelFailed == 0 ? 0 : 1;
         }

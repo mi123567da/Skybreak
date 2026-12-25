@@ -117,6 +117,7 @@ namespace Skybreak
             public bool tap, bot, sprint, crouch, focus, grounded, received;
             public Intent command, press;
             public JumpAssist jump;
+            public SlideAssist slide;
             public CharacterController motor;
             public OperatorRig rig;
             public Brain brain;
@@ -561,7 +562,7 @@ namespace Skybreak
                 value += nearestEnemy + (useTeamZone ? Mathf.Min(nearestAlly, 10f) * 0.15f : 0f);
                 if (value > best) { pos = candidate; best = value; }
             }
-            p.held = p.heldAlt = p.tap = p.grounded = false; p.jump.Reset(); p.life++; p.hp = 100;
+            p.held = p.heldAlt = p.tap = p.grounded = false; p.jump.Reset(); p.slide.Reset(); p.life++; p.hp = 100;
             p.crouch = false; p.crouchBlend = 0f;
             p.motor.height = StandHeight; p.motor.center = new Vector3(0, StandHeight * .5f, 0);
             for (int w = 0; w < Weapons; w++)
@@ -616,7 +617,7 @@ namespace Skybreak
             CancelInspect();
             combatFeedback.ResetAll();
             respawnFade = p.life > 1 ? .22f : 0;
-            predictedShot = aimBloom = 0; p.jump.Reset(); feel.Reset(); ResetInputClock();
+            predictedShot = aimBloom = 0; p.jump.Reset(); p.slide.Reset(); feel.Reset(); ResetInputClock();
             mouseGuard = Time.unscaledTime + .16f; sound.Cue("spawn");
         }
         void Restart()
@@ -1077,7 +1078,14 @@ namespace Skybreak
         void Move(Pilot p, Intent input, float dt)
         {
             bool melee = IsMelee(p.gun), utility = IsGrenade(p.gun);
-            bool wantCrouch = input.crouch;
+            bool jumped = p.jump.Step(p.grounded, input.jump, dt);
+            bool startedSlide = p.slide.Step(p.grounded, input.crouch, jumped, p.move.x, p.move.z, dt, out float slideSpeed);
+            if (startedSlide && p == me)
+            {
+                sound.Cue("slide");
+                feel.AddSlideKick();
+            }
+            bool wantCrouch = input.crouch || p.slide.Active;
             if (!wantCrouch && p.crouch)
             {
                 // 起身头顶净空检测：防止在矮掩体下方起身穿模
@@ -1097,19 +1105,32 @@ namespace Skybreak
             float speed = p.crouch ? 3.25f : p.sprint ? 8.5f : p.focus ? 3.6f : 5.95f;
             // 持蝴蝶刀或手雷小幅提升移速（+10%），人类与 AI 同等适用，零数值偏袒
             if (melee || utility) speed *= 1.10f;
-            var target = Quaternion.Euler(0, p.yaw, 0) * new Vector3(input.axis.x, 0, input.axis.y) * speed;
+            Vector3 target;
+            float acceleration;
+            if (p.slide.Active)
+            {
+                Vector3 slideDir = new Vector3(p.slide.DirX, 0f, p.slide.DirZ);
+                Vector3 steer = Quaternion.Euler(0, p.yaw, 0) * new Vector3(input.axis.x, 0, 0) * 1.45f;
+                target = slideDir * slideSpeed + steer;
+                acceleration = 65f;
+            }
+            else
+            {
+                target = Quaternion.Euler(0, p.yaw, 0) * new Vector3(input.axis.x, 0, input.axis.y) * speed;
+                acceleration = p.grounded ? 46f : 19f;
+            }
             // Integrate the accelerating segment, then coast if target speed was
             // reached partway through the frame. Keep a single controller sweep.
             var initial = p.move;
             var delta = target - initial;
-            float gap = delta.magnitude, acceleration = p.grounded ? 46f : 19f;
+            float gap = delta.magnitude;
             float ramp = Mathf.Min(dt, gap / acceleration);
             p.move = gap > acceleration * dt ? initial + delta * (acceleration * dt / gap) : target;
             var travel = p.move * dt + (initial - p.move) * (.5f * ramp);
             p.pace = p.move.magnitude / 8.5f;
             bool wasGrounded = p.grounded;
             if (p.grounded && p.fall < 0) p.fall = -2.6f;
-            if (p.jump.Step(p.grounded, input.jump, dt)) { p.fall = 7.25f; if (p == me) sound.Cue("jump"); }
+            if (jumped) { p.fall = 7.25f; if (p == me) sound.Cue("jump"); }
             const float gravity = 23f;
             travel.y += (p.fall - .5f * gravity * dt) * dt;
             p.fall -= gravity * dt;
