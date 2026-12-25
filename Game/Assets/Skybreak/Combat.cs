@@ -21,6 +21,8 @@ namespace Skybreak
         float predictedShot, aimBloom;
         int shotsSeen, ownShots, contacts, totalKills, lastDamage;
         const float VxFalloffStart = 10f, VxFalloffSpan = 16f;
+        const float SgFalloffStart = 10f, SgFalloffSpan = 12f;
+        const float PistolFalloffStart = 18f, PistolFalloffSpan = 22f;
         const float HumanSightRange = 95f;
         const float HumanFovCos = 0.64f; // 约 100° 水平可视角，与玩家默认 68° 垂直 FOV (16:9) 一致
         const float MeleeSlashRange = 2.45f, MeleeThrustRange = 2.65f;
@@ -52,17 +54,17 @@ namespace Skybreak
             if (zone == HitZone.None) return 0;
             switch (weapon)
             {
-                case 0: // AX-30
-                    switch (zone) { case HitZone.Head: return 48; case HitZone.Chest: return 24; case HitZone.Abdomen: return 23; case HitZone.Thigh: return 20; default: return 18; }
-                case 1: // SG-7 (单颗弹丸 x9)
+                case 0: // AX-30：2 枪爆头击杀（52×2=104），胸部 5 枪
+                    switch (zone) { case HitZone.Head: return 52; case HitZone.Chest: return 24; case HitZone.Abdomen: return 23; case HitZone.Thigh: return 20; default: return 18; }
+                case 1: // SG-7 (单颗弹丸 x9，10m 起距衰减)
                     switch (zone) { case HitZone.Head: return 25; case HitZone.Chest: return 17; case HitZone.Abdomen: return 16; case HitZone.Thigh: return 14; default: return 13; }
-                case 2: // VX-45
+                case 2: // VX-45 (10m 起距衰减)
                     switch (zone) { case HitZone.Head: return 25; case HitZone.Chest: return 15; case HitZone.Abdomen: return 14; case HitZone.Thigh: return 13; default: return 11; }
                 case 3: // MR-12
                     switch (zone) { case HitZone.Head: return 108; case HitZone.Chest: return 56; case HitZone.Abdomen: return 53; case HitZone.Thigh: return 48; default: return 42; }
-                case WeaponSniper: // SR-9 拉栓大狙：头/胸/腹一枪致死，大腿 82，四肢 68
-                    switch (zone) { case HitZone.Head: return 180; case HitZone.Chest: return 115; case HitZone.Abdomen: return 105; case HitZone.Thigh: return 82; default: return 68; }
-                case WeaponPistol: // P-19 战术半自动手枪
+                case WeaponSniper: // SR-9 穿甲大狙：全部位一枪致死，直线穿透多名敌人
+                    switch (zone) { case HitZone.Head: return 180; case HitZone.Chest: return 115; case HitZone.Abdomen: return 105; case HitZone.Thigh: return 105; default: return 100; }
+                case WeaponPistol: // P-19 战术半自动手枪（18m 起距衰减）
                     switch (zone) { case HitZone.Head: return 62; case HitZone.Chest: return 32; case HitZone.Abdomen: return 28; case HitZone.Thigh: return 22; default: return 18; }
                 case WeaponKnife: // BF-1 蝴蝶刀
                     return zone == HitZone.Backstab ? MeleeBackstabDamage : MeleeSlashDamage;
@@ -772,33 +774,59 @@ namespace Skybreak
                 var ang = Random.insideUnitCircle * spread;
                 if (i == 0 && w == 1) ang = Vector2.zero;
                 var ray = Quaternion.Euler(aim.pitch + ang.y, aim.yaw + ang.x, 0) * Vector3.forward;
-                float distance = 95; Vector3 normal = Vector3.zero;
+                float wallDist = 95; Vector3 normal = Vector3.zero;
                 if (Physics.Raycast(origin, ray, out var hit, 95, 1, QueryTriggerInteraction.Ignore))
                 {
-                    distance = hit.distance; normal = hit.normal;
+                    wallDist = hit.distance; normal = hit.normal;
                 }
-                int index = -1; HitZone bestZone = HitZone.None;
+                float distance = wallDist;
                 bool useRewind = !client && p.peer >= 0 && !p.bot && p.rttEstimate > 0.005f;
                 float rewindTime = useRewind ? Time.time - Mathf.Clamp(p.rttEstimate * 0.5f, 0f, MaxLagComp) : Time.time;
-                for (int k = 0; k < roster.Count; k++)
+                if (w == WeaponSniper)
                 {
-                    var other = roster[k];
-                    if (other == p || !other.Alive || other.shield > 0 || IsTeammate(p, other)) continue;
-                    Vector3 tPos = other.Pos; float tYaw = other.yaw; float tCrouch = other.crouchBlend;
-                    if (useRewind) SamplePoseAt(other, rewindTime, Time.time, out tPos, out tYaw, out tCrouch);
-                    if (!TestHitZones(origin, ray, tPos, tYaw, distance, out float d, out HitZone z, tCrouch)) continue;
-                    distance = d; index = k; bestZone = z; normal = -ray;
+                    // SR-9 穿甲穿透：单发子弹沿射线贯穿墙体前所有直线上敌方目标
+                    bool anyHit = false;
+                    for (int k = 0; k < roster.Count; k++)
+                    {
+                        var other = roster[k];
+                        if (other == p || !other.Alive || other.shield > 0 || IsTeammate(p, other)) continue;
+                        Vector3 tPos = other.Pos; float tYaw = other.yaw; float tCrouch = other.crouchBlend;
+                        if (useRewind) SamplePoseAt(other, rewindTime, Time.time, out tPos, out tYaw, out tCrouch);
+                        if (!TestHitZones(origin, ray, tPos, tYaw, wallDist, out _, out HitZone z, tCrouch)) continue;
+                        anyHit = true;
+                        hits[k] += ZoneDamage(w, z);
+                        if ((byte)z > (byte)hitZones[k]) hitZones[k] = z;
+                    }
+                    if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, wallDist, p)) shieldHit = true;
+                    EmitShot(p, origin + wallDist * ray, anyHit ? -ray : normal, anyHit, i == 0);
                 }
-                if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, distance, p)) shieldHit = true;
-                if (index >= 0)
+                else
                 {
-                    int raw = ZoneDamage(w, bestZone);
-                    if (w == 2 && distance > VxFalloffStart)
-                        raw = Mathf.RoundToInt(raw * Mathf.Lerp(1, .62f, (distance - VxFalloffStart) / VxFalloffSpan));
-                    hits[index] += raw;
-                    if ((byte)bestZone > (byte)hitZones[index]) hitZones[index] = bestZone;
+                    int index = -1; HitZone bestZone = HitZone.None;
+                    for (int k = 0; k < roster.Count; k++)
+                    {
+                        var other = roster[k];
+                        if (other == p || !other.Alive || other.shield > 0 || IsTeammate(p, other)) continue;
+                        Vector3 tPos = other.Pos; float tYaw = other.yaw; float tCrouch = other.crouchBlend;
+                        if (useRewind) SamplePoseAt(other, rewindTime, Time.time, out tPos, out tYaw, out tCrouch);
+                        if (!TestHitZones(origin, ray, tPos, tYaw, distance, out float d, out HitZone z, tCrouch)) continue;
+                        distance = d; index = k; bestZone = z; normal = -ray;
+                    }
+                    if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, distance, p)) shieldHit = true;
+                    if (index >= 0)
+                    {
+                        int raw = ZoneDamage(w, bestZone);
+                        if (w == 2 && distance > VxFalloffStart)
+                            raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .62f, (distance - VxFalloffStart) / VxFalloffSpan));
+                        else if (w == 1 && distance > SgFalloffStart)
+                            raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .45f, (distance - SgFalloffStart) / SgFalloffSpan));
+                        else if (w == WeaponPistol && distance > PistolFalloffStart)
+                            raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .65f, (distance - PistolFalloffStart) / PistolFalloffSpan));
+                        hits[index] += raw;
+                        if ((byte)bestZone > (byte)hitZones[index]) hitZones[index] = bestZone;
+                    }
+                    if (w == 0 || i < 4 || index >= 0) EmitShot(p, origin + distance * ray, normal, index >= 0, i == 0);
                 }
-                if (w == 0 || w == WeaponSniper || i < 4 || index >= 0) EmitShot(p, origin + distance * ray, normal, index >= 0, i == 0);
             }
             if (shieldHit) combatFeedback.RecordHit(HitKind.Shielded, 0);
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)

@@ -328,7 +328,7 @@ namespace Skybreak
                 h.Shoot(h.me);Check(p.hp==100,"spawn shield bypass");
                 p.shield=0;Physics.wall=3;
                 h.Shoot(h.me);Check(p.hp==100,"shot passed wall");
-                Physics.wall=float.PositiveInfinity;h.Shoot(h.me);Check(p.hp==52,"expected 48 head damage");
+                Physics.wall=float.PositiveInfinity;h.Shoot(h.me);Check(p.hp==48,"expected 52 head damage");
             });
             Case("first visible frame uses the new spawn after podium",()=>{
                 var h=Host(2);
@@ -803,14 +803,29 @@ namespace Skybreak
                 Check(ZoneDamage(WeaponSniper,HitZone.Head)==180,"SR-9 head must be 180");
                 Check(ZoneDamage(WeaponSniper,HitZone.Chest)==115,"SR-9 chest must be 115");
                 Check(ZoneDamage(WeaponSniper,HitZone.Abdomen)==105,"SR-9 abdomen must be 105");
-                Check(ZoneDamage(WeaponSniper,HitZone.Thigh)==82,"SR-9 thigh must be 82");
-                Check(ZoneDamage(WeaponSniper,HitZone.Limbs)==68,"SR-9 limbs must be 68");
+                Check(ZoneDamage(WeaponSniper,HitZone.Thigh)==105,"SR-9 thigh must be 105");
+                Check(ZoneDamage(WeaponSniper,HitZone.Limbs)==100,"SR-9 limbs must be 100");
                 var r=Create("TDM");r.preferredMode=1;r.practiceBots=3;r.Begin(false);
                 var mate=r.roster.FirstOrDefault(p=>p!=r.me && p.faction==r.me.faction);
                 Check(mate!=null,"TDM mode must assign at least one teammate");
                 mate.shield=0;int beforeHp=mate.hp;
                 r.Damage(r.me,mate,115,HitZone.Chest,WeaponSniper);
                 Check(mate.hp==beforeHp,"TDM friendly fire must deal 0 damage");
+            });
+            Case("v0.6.0 SR-9 sniper penetrates 5 lined-up enemies in a single shot",()=>{
+                var r=Create("PEN");r.preferredMode=0;r.practiceBots=5;r.ffaFreeSwitch=1;r.Begin(false);
+                r.me.Place(Vector3.zero);r.me.yaw=0;r.me.pitch=0;r.me.shield=0;r.me.gun=WeaponSniper;r.me.primaryGun=WeaponSniper;r.me.focus=true;r.me.cool=0;
+                var enemies=r.roster.Where(p=>p!=r.me).Take(5).ToArray();
+                Check(enemies.Length==5,"expected 5 enemies for penetration test");
+                for(int i=0;i<enemies.Length;i++){
+                    enemies[i].Place(new Vector3(0,0,8f+i*4f));
+                    enemies[i].yaw=180f;enemies[i].shield=0;enemies[i].hp=100;
+                }
+                int killsBefore=r.me.kills;
+                r.Shoot(r.me);
+                int dead=enemies.Count(e=>!e.Alive);
+                Check(dead==5,"SR-9 must penetrate and kill all 5 lined-up enemies, dead="+dead);
+                Check(r.me.kills-killsBefore==5,"SR-9 collateral must award 5 kills, got "+(r.me.kills-killsBefore));
             });
             Case("v0.6.0 200ms lag compensation rewinds remote hit and clamps beyond 200ms",()=>{
                 var h=Host(0);var c=Attach(h,Create("REM"),1);

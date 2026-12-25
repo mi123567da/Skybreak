@@ -258,20 +258,47 @@ namespace Skybreak
             // Subtle frame border so the live 3D weapon camera shines unobstructed in the center.
             Box(x,y,w,3,Acid);
             Box(x,y,w,64,A(Ink,.72f));
-            Box(x,y+h-76,w,76,A(Ink,.76f));
+            Box(x,y+h-114,w,114,A(Ink,.80f));
             Box(x,y,2,h,A(Paper,.14f));
             Box(x+w-2,y,2,h,A(Paper,.14f));
             string primaryTag=IsPrimary(pw)&&pw==preferredPrimary?"   [当前主枪]":"";
             Txt(Models[pw]+"   ·   "+Classes[pw]+primaryTag,x+18,y+8,w-150,28,22,Paper,0,2);
             Txt("涂装："+WeaponSkinLabelOf(pw)+"   |   倍镜："+WeaponOpticLabelOf(pw),x+18,y+36,w-140,22,14,Ice,0,1);
             if(Button("重置视角","",x+w-128,y+12,114,38)){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
+            DrawArmoryStatBars(pw,x+18,y+h-106,w-36);
             string stats=IsMelee(pw)
                 ?"伤害：轻击 50  ·  重击 75  ·  背刺 120   |   持刀移速 +10%"
                 :IsGrenade(pw)
                 ?"破片伤害：中心 105 · 半径 6.5m · 2.0s 引信   |   0 友伤 · 击杀 +1 颗"
+                :pw==WeaponSniper
+                ?"穿甲穿透：一枪贯通直线全部敌人  |  头 "+ZoneDamage(pw,HitZone.Head)+" · 胸 "+ZoneDamage(pw,HitZone.Chest)+" · 四肢 "+ZoneDamage(pw,HitZone.Limbs)
                 :"部位伤害：头 "+ZoneDamage(pw,HitZone.Head)+"  ·  胸 "+ZoneDamage(pw,HitZone.Chest)+"  ·  腹 "+ZoneDamage(pw,HitZone.Abdomen)+"  ·  大腿 "+ZoneDamage(pw,HitZone.Thigh)+"  ·  四肢 "+ZoneDamage(pw,HitZone.Limbs);
-            Txt(stats,x+18,y+h-66,w-36,26,15,Acid,0,1);
-            Txt("按住左键 360° 旋转预览  ·  滚轮缩放  ·  双击复位",x+18,y+h-36,w-36,24,14,Muted,0,1);
+            Txt(stats,x+18,y+h-60,w-36,24,14,Acid,0,1);
+            Txt("按住左键 360° 旋转预览  ·  滚轮缩放  ·  双击复位",x+18,y+h-32,w-36,24,13,Muted,0,1);
+        }
+        static readonly float[,] ArmoryStats={
+            {.66f,.72f,.74f,.72f}, // 0 AX-30
+            {.86f,.28f,.28f,.78f}, // 1 SG-7
+            {.54f,.94f,.46f,.90f}, // 2 VX-45
+            {.82f,.42f,.88f,.66f}, // 3 MR-12
+            {1.0f,.18f,1.0f,.54f}, // 4 SR-9
+            {.60f,.58f,.54f,.94f}, // 5 P-19
+            {.74f,.52f,.12f,1.0f}, // 6 BF-1
+            {.90f,.22f,.36f,.92f}  // 7 HE-1
+        };
+        static readonly string[] ArmoryStatNames={"伤害","射速","有效射程","机动"};
+        void DrawArmoryStatBars(int weapon,float x,float y,float w)
+        {
+            int idx=Mathf.Clamp(weapon,0,Weapons-1);
+            float gap=12f, colW=(w-gap*3f)*.25f;
+            for(int i=0;i<4;i++){
+                float cx=x+i*(colW+gap);
+                float v=ArmoryStats[idx,i];
+                Txt(ArmoryStatNames[i],cx,y,colW-34f,18,12,Muted,0,1);
+                Txt(Mathf.RoundToInt(v*100).ToString(),cx+colW-34f,y,34f,18,12,Paper,2,1);
+                Box(cx,y+21f,colW,6f,A(Paper,.14f));
+                Box(cx,y+21f,colW*v,6f,i==0?Acid:i==2?Ice:Paper);
+            }
         }
         float Options(float x,float y,float w,bool compact)
         {
@@ -351,18 +378,19 @@ namespace Skybreak
                 Slider("枪身晃动",x,cy+step*3f,w,ref weaponMotion,0,1,Percent(weaponMotion));
                 Slider("枪焰与受击亮度",x,cy+step*4f,w,ref flashLevel,0,1,Percent(flashLevel));
                 float sniperY=cy+step*5f;
-                float sniperH=compact?36f:40f;
+                float sniperH=compact?30f:30f;
                 if(Stepper("狙击开火模式",SniperModeNames[Mathf.Clamp(sniperFireMode,0,1)],ref sniperFireMode,0,1,x,sniperY,w,sniperH,true))Save();
-                float crouchY=sniperY+sniperH+4f;
+                float crouchY=sniperY+sniperH+3f;
                 if(Stepper("下蹲操作模式",CrouchModeNames[Mathf.Clamp(crouchMode,0,1)],ref crouchMode,0,1,x,crouchY,w,sniperH,true))Save();
-                float actionY=crouchY+sniperH+5f;
-                float actionH=compact?34f:38f;
-                if(Button("极简动态","关闭缩放、晃动与枪焰",x,actionY,w,actionH)){
+                float vmY=crouchY+sniperH+3f;
+                if(Stepper("持枪视野",ViewmodelStyleLabel,ref viewmodelStyle,0,ViewmodelStyleNames.Length-1,x,vmY,w,sniperH,true))Save();
+                float actionY=vmY+sniperH+4f;
+                float actionH=compact?30f:30f;
+                if(Button("极简动态","关闭缩放/晃动/枪焰 · 枪镜见武器库",x,actionY,w,actionH)){
                     zoomAmount=weaponMotion=flashLevel=0;
                     Save();
                 }
                 ApplyComfort();
-                Txt("狙击/下蹲模式均可即时生效；单枪倍镜见武器库，地平线恒稳。",x,actionY+actionH+3f,w,20,13,Acid,0,1);
             }else if(page==3){
                 Slider("准星大小",x,cy,w,ref crosshairSize,.65f,1.8f,Percent(crosshairSize));
                 float colorY=cy+56f;

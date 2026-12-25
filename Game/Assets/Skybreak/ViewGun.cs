@@ -40,6 +40,7 @@ namespace Skybreak
         float inspectTime = 1f, meleeTime = 1f;
         float throwCharge, throwReleaseTime = 1f;
         float motion = .65f, flash = .55f;
+        int viewmodelStyle;
         float carriedWork, eye;
         Vector3 restHip, restAngles;
         int shotFrame = -1;
@@ -50,6 +51,19 @@ namespace Skybreak
         {
             get => motion;
             set => motion = Mathf.Clamp01(value);
+        }
+
+        // 0=标准, 1=紧凑低位, 2=迷你竞技（仅作用于腰射持枪偏移与比例，开镜完全对齐光学中心）
+        public int ViewmodelStyle
+        {
+            get => viewmodelStyle;
+            set
+            {
+                int clamped = Mathf.Clamp(value, 0, 2);
+                if (viewmodelStyle == clamped) return;
+                viewmodelStyle = clamped;
+                settledAim = false;
+            }
         }
 
         public float Flash
@@ -249,6 +263,7 @@ namespace Skybreak
             float halfH = dist * Mathf.Tan(23f * Mathf.Deg2Rad);
             float halfW = halfH * aspect;
             Vector3 stagePos = new Vector3(ndcX * halfW, ndcY * halfH, dist);
+            mount.localScale = Vector3.one;
             mount.SetLocalPositionAndRotation(stagePos - rot * center, rot);
             settledAim = false;
         }
@@ -475,12 +490,15 @@ namespace Skybreak
                     tilt += V(36f, -16f, 12f) * throwArc;
                 }
             }
+            Vector3 vmOffset = viewmodelStyle == 2 ? M(26f, -40f, -32f) : viewmodelStyle == 1 ? M(14f, -24f, -16f) : Vector3.zero;
+            float vmScale = viewmodelStyle == 2 ? Mathf.Lerp(.82f, 1f, aim) : viewmodelStyle == 1 ? Mathf.Lerp(.91f, 1f, aim) : 1f;
             Vector3 angles = (restAngles + tilt * motion) * free;
             angles += V(-1.22f + .93f * aim, .09f, .12f) * kick;
-            Vector3 pivot = (hip + drift * motion) * free + M(0,0,eye) * aim;
+            Vector3 pivot = (hip + vmOffset + drift * motion) * free + M(0,0,eye) * aim;
             pivot += M(0, 1.25f * free, -7.8f + 4f * aim) * kick;
             Quaternion rotation = Quaternion.Euler(angles);
             Quaternion inverse = Quaternion.Inverse(rotation);
+            mount.localScale = Vector3.one * vmScale;
             mount.SetLocalPositionAndRotation(pivot, rotation);
             if (!melee && !grenade) AimDot(gun, pivot, inverse, aim);
 

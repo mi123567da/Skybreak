@@ -15,9 +15,10 @@ namespace Skybreak
         static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
         static readonly string[] CombatMusicNames={"仅大厅播放","含局内轻节奏"};
         static readonly string[] AudioProfileNames={"均衡标准","竞技脚步优先","影院重低音"};
+        static readonly string[] ViewmodelStyleNames={"标准","紧凑低位","迷你竞技"};
         float crosshairSize=1;
         float musicVolume=.85f,sfxVolume=1f,ambientVolume=.85f,cueVolume=1f;
-        int combatMusic,audioProfile,audioMuted;
+        int combatMusic,audioProfile,audioMuted,viewmodelStyle;
         int crosshairColor,visionMode,weaponSkinIndex,armoryWeapon;
         readonly int[] weaponSkins=new int[Weapons];
         readonly int[] weaponOptics=new int[Weapons];
@@ -64,6 +65,7 @@ namespace Skybreak
             crosshairColor==4?new Color32(210,120,255,255):HudAccent;
         public string CrosshairColorLabel => CrosshairColors[Mathf.Clamp(crosshairColor,0,CrosshairColors.Length-1)];
         public string VisionModeLabel => VisionModes[Mathf.Clamp(visionMode,0,VisionModes.Length-1)];
+        public string ViewmodelStyleLabel => ViewmodelStyleNames[Mathf.Clamp(viewmodelStyle,0,ViewmodelStyleNames.Length-1)];
         public string WeaponSkinKey => WeaponSkinKeys[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinKeys.Length-1)];
         public string WeaponSkinLabel => WeaponSkinNames[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinNames.Length-1)];
         public int WeaponSkinOf(int w)=>weaponSkins[Mathf.Clamp(w,0,Weapons-1)];
@@ -118,6 +120,7 @@ namespace Skybreak
             combatMusic=Mathf.Clamp(PlayerPrefs.GetInt("sky_combatMusic",0),0,1);
             audioProfile=Mathf.Clamp(PlayerPrefs.GetInt("sky_audioProfile",0),0,AudioProfileNames.Length-1);
             audioMuted=Mathf.Clamp(PlayerPrefs.GetInt("sky_audioMuted",0),0,1);
+            viewmodelStyle=Mathf.Clamp(PlayerPrefs.GetInt("sky_viewmodelStyle",0),0,ViewmodelStyleNames.Length-1);
             weaponSkinIndex=WeaponSkinIndexOf(PlayerPrefs.GetString("skybreak.weaponSkin",DefaultWeaponSkin));
             for(int i=0;i<Weapons;i++){
                 weaponSkins[i]=WeaponSkinIndexOf(PlayerPrefs.GetString("sky_wskin_"+i,WeaponSkinKey));
@@ -143,6 +146,7 @@ namespace Skybreak
             PlayerPrefs.SetInt("sky_combatMusic",combatMusic);
             PlayerPrefs.SetInt("sky_audioProfile",audioProfile);
             PlayerPrefs.SetInt("sky_audioMuted",audioMuted);
+            PlayerPrefs.SetInt("sky_viewmodelStyle",viewmodelStyle);
             PlayerPrefs.SetString("skybreak.weaponSkin",WeaponSkinKey);
             for(int i=0;i<Weapons;i++){
                 PlayerPrefs.SetString("sky_wskin_"+i,WeaponSkinKeyOf(i));

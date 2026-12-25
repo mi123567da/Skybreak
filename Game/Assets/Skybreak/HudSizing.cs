@@ -74,13 +74,13 @@ namespace Skybreak
             }
             if(page==2){
                 float step=SliderStep(compact,2);
-                float sniperY=cy+step*5f+2f;
-                float sniperH=compact?40f:44f;
-                float actionY=sniperY+sniperH+6f;
-                float actionH=compact?38f:40f;
-                float note1Y=actionY+actionH+4f;
-                float note2Y=note1Y+20f;
-                return note2Y+20f;
+                float sniperY=cy+step*5f;
+                float sniperH=compact?30f:30f;
+                float crouchY=sniperY+sniperH+3f;
+                float vmY=crouchY+sniperH+3f;
+                float actionY=vmY+sniperH+4f;
+                float actionH=compact?30f:30f;
+                return actionY+actionH;
             }
             if(page==4){
                 float rH=compact?40f:44f;

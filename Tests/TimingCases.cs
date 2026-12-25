@@ -201,7 +201,7 @@ namespace Skybreak
                 h.me.shield=0;h.me.Place(Vector3.forward*5);p.Place(Vector3.zero);p.cool=0;
                 c.Submit(new Intent{attack=true,yaw=0,focus=true});Time.unscaledTime+=.02f;
                 c.Submit(new Intent{yaw=90});ToHost(c,h);Frame(h);
-                Check(h.me.hp==52 && p.clip[0]==29 && !p.command.attack,"later aim redirected a short tap");
+                Check(h.me.hp==48 && p.clip[0]==29 && !p.command.attack,"later aim redirected a short tap");
                 Frame(h);Check(p.yaw==90,"new look direction did not resume");
             });
             Case("short tap keeps ADS spread at press time",()=>{
@@ -211,7 +211,7 @@ namespace Skybreak
                 try {
                     c.Submit(new Intent{attack=true,focus=true});Time.unscaledTime+=.02f;
                     c.Submit(default);ToHost(c,h);Frame(h);
-                    Check(h.me.hp==52 && !p.focus,"release changed the spread of the prior shot");
+                    Check(h.me.hp==48 && !p.focus,"release changed the spread of the prior shot");
                 } finally {UnityEngine.Random.testSpread=default;}
             });
             Case("winning tap keeps latest view in the final snapshot",()=>{

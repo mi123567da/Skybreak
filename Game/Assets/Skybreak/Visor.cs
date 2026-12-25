@@ -72,9 +72,12 @@ namespace Skybreak
             }
             if(readyNotice>0 || hosting || client || tdm){
                 string info=hosting?"房主   /   "+localAddress:client?"联机   /   "+address:
-                    tdm?(me.faction==0?"蓝队   ·   团队分队":"橙队   ·   团队分队")+"   ·   TAB 战绩   ·   ESC 菜单":
-                    "自由大乱斗     ·     TAB   战绩     ·     ESC   菜单";
-                Txt(info,36,28,650,32,16,tdm?TeamColor(me.faction):Paper,0,1,true);
+                    tdm?(me.faction==0?"蓝队   ·   团队分队":"橙队   ·   团队分队")+(readyNotice>0?"   ·   TAB 战绩   ·   ESC 菜单":""):
+                    "自由大乱斗   ·   TAB 战绩   ·   ESC 菜单";
+                float badgeW=Mathf.Clamp(info.Length*13.5f+26f,160f,460f);
+                Box(36,26,badgeW,32,A(Ink,.68f));
+                Box(36,26,3,32,tdm?TeamColor(me.faction):Acid);
+                Txt(info,48,26,badgeW-18f,32,15,tdm?TeamColor(me.faction):Paper,0,1,true);
             }
             DrawVideoStats();
             for(int i=0;i<feed.Count;i++){
@@ -214,9 +217,14 @@ namespace Skybreak
                 }
             }
             if(!melee && !utility && (me.reload>0 || empty)){
-                Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
                 if(me.reload>0){
+                    Txt("换弹中",0,y+70,W,34,16,Paper,1,1,true);
                     Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
+                }else{
+                    float pulse=.72f+.28f*Mathf.Sin(Time.unscaledTime*10f);
+                    Box(x-76,y+72,152,28,A(Ink,.84f*pulse));
+                    Box(x-76,y+72,152,2,A(Rust,pulse));
+                    Txt(me.clip[gunIndex]==0?"弹匣空 · R 换弹":"低弹药 · R 换弹",x-76,y+72,152,28,14,A(Rust,pulse),1,1,true);
                 }
             }
             if(readyNotice>0 && me.shield>0)
