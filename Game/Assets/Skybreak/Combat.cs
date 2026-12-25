@@ -344,6 +344,7 @@ namespace Skybreak
             if (reqGun != p.gun)
             {
                 p.gun = reqGun;
+                if (p == me) CancelInspect();
                 // 切回大狙等慢射速武器时严格继承该武器剩余冷却，杜绝 Q 切枪卡连发漏洞；切蝴蝶刀则仅需流畅拔刀时间
                 p.cool = Mathf.Max(.28f, p.weaponCool[p.gun]);
                 p.reload = 0;
@@ -374,6 +375,7 @@ namespace Skybreak
                 ThrowGrenade(p, lob);
                 if (p == me)
                 {
+                    CancelInspect();
                     feel.PunchWeapon(WeaponGrenade, 0f);
                     gun.ThrowRelease();
                     sound.Cue("nade_throw");
@@ -746,7 +748,7 @@ namespace Skybreak
                 bestDist = dist;
                 target = other;
             }
-            if (p == me && !client) Kick(p, heavy);
+            if (p == me && !client) { CancelInspect(); Kick(p, heavy); }
             else if (p != me) { p.rig?.Fire(); sound.Cue(heavy ? "knife_heavy" : "knife_swing"); }
             if (shieldHit && target == null) { combatFeedback.RecordHit(HitKind.Shielded, 0); return; }
             if (target == null) return;
@@ -772,6 +774,7 @@ namespace Skybreak
         void Shoot(Pilot p)
         {
             p.mapRevealUntil = Time.time + 1.5f;
+            p.shotsFired++;
             var origin = p.Eye; int w = p.gun;
             // Resolve the first ray from the press without changing the pilot's
             // latest pose. Damage can publish the final snapshot inside Shoot.
@@ -848,9 +851,11 @@ namespace Skybreak
                 }
             }
             if (shieldHit) combatFeedback.RecordHit(HitKind.Shielded, 0);
+            bool anyEnemyHit = false;
             int killsBefore = p.kills;
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
-                if (hits[k] > 0) Damage(p, roster[k], hits[k], hitZones[k], w);
+                if (hits[k] > 0) { anyEnemyHit = true; Damage(p, roster[k], hits[k], hitZones[k], w); }
+            if (anyEnemyHit) p.shotsHit++;
             int shotKills = p.kills - killsBefore;
             if (w == WeaponSniper && p == me && shotKills >= 2)
             {
@@ -878,10 +883,13 @@ namespace Skybreak
             if (IsTeammate(a, b)) return;
             bool head = zone == HitZone.Head || zone == HitZone.Backstab;
             b.hp = Mathf.Max(0, b.hp - amount); b.sinceHurt = 0;
+            if (a != b) a.damageDealt += amount;
             if (b.Alive) AlertBot(b, a, head);
             if (!b.Alive)
             {
                 a.kills++; b.deaths++; a.streak++; b.streak = 0;
+                if (a.streak > a.bestStreak) a.bestStreak = a.streak;
+                if (head) a.headKills++;
                 if (matchMode == 1 && (uint)a.faction < 2) teamScore[a.faction]++;
                 b.motor.enabled = false; b.respawn = 2.5f; b.reload = 0;
                 if (!IsMelee(a.gun) && !IsGrenade(a.gun))
@@ -933,6 +941,7 @@ namespace Skybreak
                 damageFx = .52f; sound.Cue(died ? "down" : "hurt");
                 if (died)
                 {
+                    CancelInspect();
                     killerId = a.id;
                     killer = a.name;
                     killerWeapon = Mathf.Clamp(weapon, 0, Weapons - 1);
