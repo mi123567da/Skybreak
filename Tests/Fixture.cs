@@ -57,7 +57,7 @@ namespace Skybreak
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
         public void Fire(){} public void Inspect(){} public void MeleeSwing(bool heavy){}
         public void ThrowPrep(float c){} public void ThrowRelease(){}
-        public void SetSkin(string key){} public void Showcase(int w,float yaw,float pitch,float zoom){}
+        public void SetSkin(string key){} public void SetOptic(int w,int o){} public void Showcase(int w,float yaw,float pitch,float zoom){}
         public Vector3 Muzzle=>transform.position;
     }
     public sealed partial class Relay
@@ -69,6 +69,7 @@ namespace Skybreak
 #pragma warning restore CS0414
         int WeaponOpticOf(int w)=>0;
         string WeaponSkinKeyOf(int w)=>"tactical";
+        void RefreshTeamVisuals(){}
     }
     public class ArenaNav
     {

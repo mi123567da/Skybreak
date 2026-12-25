@@ -93,6 +93,26 @@ namespace Skybreak
                 Txt(f.head?"爆头":"››",W-215,py,47,32,15,f.head?Rust:Muted,1,1);
                 Txt(f.b,W-161,py,121,32,15,f.b==me.name?Rust:Paper,0,1);
             }
+            if(InTeamIntro){
+                Color tc=TeamColor(me.faction);
+                string teamName=me.faction==0?"蓝队":"橙队";
+                Box(x-210,72,420,92,A(Ink,.88f));
+                Box(x-210,72,420,4,tc);
+                Txt("你属于  "+teamName,x-210,80,420,44,30,tc,1,1,true);
+                int introTenths=Mathf.CeilToInt(Mathf.Max(0f,teamIntro)*10f);
+                if(lastTenths!=introTenths){spawnLabel="开战倒计时    "+(introTenths*.1f).ToString("0.0")+" s";lastTenths=introTenths;}
+                Txt(spawnLabel,x-210,124,420,32,18,Paper,1,1,true);
+                float pw=114f, pg=10f, totalW=pw*5f+pg*4f, sx=x-totalW*.5f, sy=H-134f;
+                Txt("按 1-5 选择开局主武器（当前："+Models[me.primaryGun]+"）",0,sy-34f,W,26,15,Paper,1,1,true);
+                for(int k=0;k<PrimaryCount;k++){
+                    bool sel=k==me.primaryGun;
+                    float px=sx+k*(pw+pg);
+                    Box(px,sy,pw,36,A(Ink,sel?.95f:.74f));
+                    if(sel)Box(px,sy,pw,3,tc);
+                    Txt(DeathPickLabels[k],px,sy,pw,36,15,sel?tc:Paper,1,1);
+                }
+                return;
+            }
             if(!me.Alive){
                 float shade=Mathf.Clamp01((2.5f-me.respawn)*5)*.34f+Mathf.Clamp01(1-me.respawn/.22f)*.34f;
                 Box(0,0,W,H,A(Ink,shade));

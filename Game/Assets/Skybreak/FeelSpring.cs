@@ -179,6 +179,10 @@ namespace Skybreak
         }
 
         public static readonly string[] OpticNames = { "默认倍镜", "1× 全息红点", "2× 战术镜", "4× 精确镜", "8× 狙击镜" };
+        public static readonly string[] DefaultOpticNames = { "默认 (1×红点)", "默认 (1×宽框)", "默认 (1×紧凑红点)", "默认 (2×战术镜)", "默认 (8×狙击镜)" };
+
+        public static string DefaultOpticLabel(int gun) =>
+            gun >= 0 && gun < DefaultOpticNames.Length ? DefaultOpticNames[gun] : OpticNames[0];
 
         // 八件装备开镜缩放系数（支持主枪自定义倍镜；P-19 固定轻度机瞄缩放，BF-1 近战与 HE-1 手雷无缩放）。
         public static float WeaponZoomFactor(int gun, int optic = 0)

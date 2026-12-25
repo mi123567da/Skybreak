@@ -19,6 +19,8 @@ namespace Skybreak
         {
             public Transform root, bolt, magazine, foreEnd, muzzle, flash, dot, gripHand;
             public Transform safeHandle, biteHandle;
+            public Transform[] opticModels;
+            public int activeOptic = -1;
             public Vector3 magSocket, support, boltHome;
             public Vector3 hip, angles, magGrip, wrist = M(54,-171,-104);
             public float eye, rate, kick, flame;
@@ -26,8 +28,9 @@ namespace Skybreak
             public float lastAim;
         }
 
-        readonly List<Object> owned = new List<Object>(48);
+        readonly List<Object> owned = new List<Object>(64);
         readonly Rig[] rigs = new Rig[8];
+        readonly Mesh[] sharedOptics = new Mesh[4];
         Rig active;
         Transform mount, supportHand, leftArm, rightArm;
         Material metal, alloy, fabric, dotInk, flameInk;
@@ -76,7 +79,8 @@ namespace Skybreak
             mount.localScale = Vector3.one;
 
             BuildMaterials();
-            // Warm all four models here: changing weapons never builds a mesh during play.
+            BuildSharedOptics();
+            // Warm all eight models here: changing weapons or optics never builds a mesh during play.
             for (int i = 0; i < rigs.Length; i++)
             {
                 rigs[i] = BuildGun(i);
@@ -92,6 +96,18 @@ namespace Skybreak
             BuildSleeves();
             movingHand = true;
             Pose(0, 0f, 0f, -1f, 0f, 0f, false);
+        }
+
+        public void SetOptic(int weapon, int opticIndex)
+        {
+            if (weapon < 0 || weapon >= rigs.Length) return;
+            var rig = rigs[weapon];
+            if (rig == null || rig.opticModels == null || rig.opticModels.Length == 0) return;
+            int idx = Mathf.Clamp(opticIndex, 0, rig.opticModels.Length - 1);
+            if (rig.activeOptic == idx) return;
+            for (int i = 0; i < rig.opticModels.Length; i++)
+                if (rig.opticModels[i] != null) rig.opticModels[i].gameObject.SetActive(i == idx);
+            rig.activeOptic = idx;
         }
 
         public void Fire()
@@ -710,7 +726,7 @@ namespace Skybreak
             return child.transform;
         }
 
-        Transform Bake(Part part, Transform parent, string label, Material surface = null)
+        Mesh BakeMesh(Part part, string label)
         {
             var mesh = new Mesh { name = label };
             owned.Add(mesh);
@@ -720,7 +736,75 @@ namespace Skybreak
             mesh.SetUVs(0, part.uv);
             mesh.SetTriangles(part.indices, 0, true);
             mesh.UploadMeshData(true);
-            return Attach(mesh, parent, label, surface == null ? metal : surface);
+            return mesh;
+        }
+
+        void BuildSharedOptics()
+        {
+            var p1 = new Part(2400); Holo1xOptic(p1); sharedOptics[0] = BakeMesh(p1, "Optic / Holo 1x");
+            var p2 = new Part(3200); Tactical2xOptic(p2); sharedOptics[1] = BakeMesh(p2, "Optic / Tactical 2x");
+            var p3 = new Part(4400); Scope(p3); p3.Box(Ink.Orange,0,46,16,14,10,14,2,1); p3.Box(Ink.Steel,46,0,16,10,14,14,2,1); sharedOptics[2] = BakeMesh(p3, "Optic / Precision 4x");
+            var p4 = new Part(5200); SniperScope(p4); sharedOptics[3] = BakeMesh(p4, "Optic / Sniper 8x");
+        }
+
+        // 1× 全息红点：宽视野方形装甲护罩（EOTech 风格）+ 底部快速锁紧导轨座 + 侧面亮度键。
+        static void Holo1xOptic(Part p)
+        {
+            p.Box(Ink.Basalt,0,-34,2,58,16,86,4,2);
+            p.Box(Ink.Navy,0,-27,6,64,12,52,3,2);
+            p.Box(Ink.Gasket,0,-21,28,54,18,32,4,2);
+            p.Box(Ink.Steel,-31,-27,6,4,8,22,1,1);
+            p.Box(Ink.Orange,0,-21,45,36,8,3,1,1);
+            Vector3[] Win(float e, float z) => Part.Section(0,0,z,54+2*e,38+2*e,6+e*.5f);
+            Vector3[] r = Win(0,-10);
+            void Rim(Ink c, float e, float z){ var n=Win(e,z); p.Band(c,r,n); r=n; }
+            Rim(Ink.Lens,1.2f,-11);
+            Rim(Ink.Void,3.2f,-11);
+            Rim(Ink.Basalt,7.5f,-9);
+            Rim(Ink.Navy,8.2f,6);
+            Rim(Ink.Cyan,7.8f,10);
+            Rim(Ink.Basalt,7.5f,22);
+            Rim(Ink.Steel,2.5f,24);
+            Rim(Ink.Gasket,0,22);
+            Rim(Ink.Gasket,0,-10);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                p.Box(Ink.Basalt,s*33,-8,4,8,24,38,3,1);
+                p.Box(Ink.Orange,s*37.5f,-12,-6,1.5f,5,8);
+            }
+        }
+
+        // 2× 战术镜：紧凑棱镜式镜筒（ACOG 风格）+ 顶部橙色导光光纤条 + 倾斜悬臂导轨座。
+        static void Tactical2xOptic(Part p)
+        {
+            p.Box(Ink.Basalt,0,-36,4,52,14,96,4,2);
+            p.Box(Ink.Navy,0,-25,2,42,16,66,3,2);
+            p.Box(Ink.Steel,-25,-34,-18,6,8,16,2,1);
+            p.Box(Ink.Steel,-25,-34,26,6,8,16,2,1);
+            Vector3[] rim = Part.Circle(V(0,0,-34),Vector3.forward,26,32);
+            void Ring(Ink ink, float rad, float z){ var n=Part.Circle(V(0,0,z),Vector3.forward,rad,32); p.Band(ink,rim,n); rim=n; }
+            Ring(Ink.Lens,27,-35);
+            Ring(Ink.Basalt,32,-35);
+            Ring(Ink.Navy,35,-24);
+            Ring(Ink.Basalt,32,-10);
+            Ring(Ink.Navy,32,26);
+            Ring(Ink.Basalt,38,40);
+            Ring(Ink.Steel,39,58);
+            Ring(Ink.Basalt,38,68);
+            Ring(Ink.Void,32,68);
+            Ring(Ink.Lens,30,64);
+            Ring(Ink.Void,28,12);
+            Ring(Ink.Gasket,26,-34);
+            // 顶部导光光纤与风偏旋钮
+            p.Box(Ink.Basalt,0,34,12,12,8,54,2,1);
+            p.Box(Ink.Orange,0,39,12,5,4,46,1.5f,1);
+            p.Rod(Ink.Steel,V(31,0,10),V(39,0,10),7.5f,10);
+            p.Rod(Ink.Gasket,V(0,31,-14),V(0,39,-14),7f,10);
+        }
+
+        Transform Bake(Part part, Transform parent, string label, Material surface = null)
+        {
+            return Attach(BakeMesh(part, label), parent, label, surface == null ? metal : surface);
         }
 
         static Transform Attach(Mesh mesh, Transform parent, string label, Material surface)
@@ -1116,7 +1200,6 @@ namespace Skybreak
                 gun.support = M(0,-79,172);
                 port = M(0,-66,317);
                 Compact(frame);
-                CompactSight(frame);
                 gun.magazine = ArcMagazine(gun.root);
                 gun.bolt = SideBolt(gun.root,true);
             }
@@ -1162,7 +1245,6 @@ namespace Skybreak
                 gun.support = M(0,scatter ? -98 : -86,scatter ? 267 : 261);
                 port = M(0,-76,scatter ? 444 : 524);
                 Receiver(frame,scatter);
-                Optic(frame,scatter);
                 if (scatter) Scattergun(frame,gun);
                 else Carbine(frame);
                 if (scatter)
@@ -1179,10 +1261,22 @@ namespace Skybreak
             {
                 LowerAction(frame);
                 LowerAction(grip);
-                if (weapon == 4) SniperScope(frame);
-                else Scope(frame);
             }
-            Bake(frame,gun.root,"Receiver / optic");
+            Bake(frame,gun.root,"Receiver");
+            gun.opticModels = new Transform[5];
+            var defOptic = new Part(3600);
+            if (weapon == 2) CompactSight(defOptic);
+            else if (weapon == 3) Scope(defOptic);
+            else if (weapon == 4) SniperScope(defOptic);
+            else Optic(defOptic, scatter);
+            gun.opticModels[0] = Bake(defOptic, gun.root, "Optic / Default");
+            for (int oi = 0; oi < sharedOptics.Length; oi++)
+            {
+                var opt = Attach(sharedOptics[oi], gun.root, "Optic / Custom " + (oi + 1), metal);
+                opt.gameObject.SetActive(false);
+                gun.opticModels[oi + 1] = opt;
+            }
+            gun.activeOptic = 0;
             gun.gripHand = Bake(grip,gun.root,"Right / trigger hand",fabric);
             gun.muzzle = Node(gun.root,"Port");
             gun.muzzle.localPosition = port;

@@ -66,7 +66,14 @@ namespace Skybreak
         public int WeaponOpticOf(int w)=>(IsMelee(w)||IsGrenade(w)||w==WeaponPistol)?0:weaponOptics[Mathf.Clamp(w,0,Weapons-1)];
         public string WeaponSkinKeyOf(int w)=>WeaponSkinKeys[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinKeys.Length-1)];
         public string WeaponSkinLabelOf(int w)=>WeaponSkinNames[Mathf.Clamp(WeaponSkinOf(w),0,WeaponSkinNames.Length-1)];
-        public string WeaponOpticLabelOf(int w)=>IsMelee(w)?"近战无倍镜":IsGrenade(w)?"投掷物无倍镜":w==WeaponPistol?"手枪机瞄":FeelSpring.OpticNames[Mathf.Clamp(WeaponOpticOf(w),0,FeelSpring.OpticNames.Length-1)];
+        public string WeaponOpticLabelOf(int w)
+        {
+            if(IsMelee(w))return "近战无倍镜";
+            if(IsGrenade(w))return "投掷物无倍镜";
+            if(w==WeaponPistol)return "手枪机瞄";
+            int o=Mathf.Clamp(WeaponOpticOf(w),0,FeelSpring.OpticNames.Length-1);
+            return o==0?FeelSpring.DefaultOpticLabel(w):FeelSpring.OpticNames[o];
+        }
         public string RenderScaleLabel => Mathf.RoundToInt(renderScalePercent)+"%";
 
         void SetAllWeaponSkins(int idx)
@@ -79,7 +86,7 @@ namespace Skybreak
         void RefreshTeamVisuals()
         {
             foreach(var p in roster)
-                if(p.rig!=null)p.rig.SetFaction(p.faction,visionMode);
+                if(p.rig!=null)p.rig.SetFaction(VisualFaction(p),visionMode);
         }
 
         partial void LoadAccessibilitySettings()

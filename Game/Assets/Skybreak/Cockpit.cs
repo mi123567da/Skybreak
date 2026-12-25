@@ -14,7 +14,7 @@ namespace Skybreak
             +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者本无第秒后开始下一局排名玩家阵亡你返回大厅松继续"
             +"默认涂炉警戒盐线陶瓷夜幕守卫武器辅助准星色觉"
             +"双三四宰场连免疫"
-            +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失下蹲高抛低战术破片雷左命选换按危蓄力乱斗分仅随";
+            +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失下蹲高抛低战术破片雷左命选换按危蓄力乱斗分仅随属于倒计择局武器";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
         readonly List<Color32> panelTints=new List<Color32>(2048);

@@ -108,10 +108,10 @@ namespace Skybreak
             Pose(0f, 0f, true, 0, false);
         }
 
-        /// <summary>切换阵营配色并随色觉辅助模式自动适配高辨识护甲光带（0=蓝队潮汐青蓝，1=橙队余烬橙红）。</summary>
+        /// <summary>切换阵营配色并随色觉辅助模式自动适配高辨识护甲光带（0=蓝队潮汐青蓝，1=橙队余烬橙红，2=大乱斗统一中立银灰）。</summary>
         public void SetFaction(int factionId, int visionMode = 0)
         {
-            faction = factionId & 1;
+            faction = Mathf.Clamp(factionId, 0, 2);
             factionCoating = null;
             if (parts != null)
             {
@@ -556,13 +556,16 @@ namespace Skybreak
                 farHelmetFactionMarker = Forge.HelmetFactionMarker(true);
                 factionPaint = new[]
                 {
-                    // faction 0 = 蓝队（潮汐青蓝），faction 1 = 橙队（余烬橙红）
+                    // faction 0 = 蓝队（潮汐青蓝），faction 1 = 橙队（余烬橙红），faction 2 = 大乱斗统一中立钛银
                     Accent(lit, "Tide", new Color(.08f, .78f, .94f, 1f), .44f),
                     Accent(lit, "Tide / Hit", new Color(1f, .56f, .08f, 1f), .55f),
                     Accent(lit, "Tide / Guard", new Color(.22f, .96f, .84f, 1f), .55f),
                     Accent(lit, "Ember", new Color(.98f, .32f, .06f, 1f), .44f),
                     Accent(lit, "Ember / Hit", new Color(1f, .56f, .08f, 1f), .55f),
-                    Accent(lit, "Ember / Guard", new Color(.22f, .96f, .84f, 1f), .55f)
+                    Accent(lit, "Ember / Guard", new Color(.22f, .96f, .84f, 1f), .55f),
+                    Accent(lit, "Neutral", new Color(.74f, .80f, .85f, 1f), .28f),
+                    Accent(lit, "Neutral / Hit", new Color(1f, .56f, .08f, 1f), .55f),
+                    Accent(lit, "Neutral / Guard", new Color(.22f, .96f, .84f, 1f), .55f)
                 };
                 weapons = new[]
                 {
@@ -618,7 +621,7 @@ namespace Skybreak
             }
 
             internal Material FactionMaterial(int faction, int state)
-                => factionPaint[Mathf.Clamp(faction, 0, 1) * 3 + Mathf.Clamp(state, 0, 2)];
+                => factionPaint[Mathf.Clamp(faction, 0, 2) * 3 + Mathf.Clamp(state, 0, 2)];
 
             internal void Release()
             {

@@ -523,7 +523,7 @@ namespace Skybreak
             float snapshotDt=snapshotSpan>.0005f ? snapshotSpan : MatchSnapshotPeriod;
             round=epoch;matchMode=nextMode;matchFfaRule=nextFfaRule;teamScore[0]=nextBlue;teamScore[1]=nextOrange;
             remaining=nextRemaining;goal=nextGoal;winner=nextWinner;
-            if(newRound)effects.ClearAll();
+            if(newRound){effects.ClearAll();if(matchMode==1 && !testing)teamIntro=TeamIntroSeconds;}
             for(int i=0;i<roster.Count;i++)roster[i].received=false;
             for(int i=0;i<count;i++){
                 var item=incomingPool[i];
@@ -538,7 +538,7 @@ namespace Skybreak
                 p.gun=item.gun;p.primaryGun=item.primaryGun;p.targetYaw=item.yaw;p.targetPitch=item.pitch;p.pace=item.pace;
                 p.shield=item.shield;p.respawn=item.respawn;p.sprint=item.sprint;p.focus=item.focus;p.crouch=item.crouch;
                 p.reload=item.reload;p.cool=item.cool;
-                if(oldFac!=p.faction && p.rig!=null)p.rig.SetFaction(p.faction,visionMode);
+                if((oldFac!=p.faction || newRound) && p.rig!=null)p.rig.SetFaction(VisualFaction(p),visionMode);
                 for(int n=0;n<Weapons;n++){p.clip[n]=item.clip[n];p.stock[n]=item.stock[n];}
                 if(born){
                     p.held=p.heldAlt=p.tap=false;p.correction=Vector3.zero;

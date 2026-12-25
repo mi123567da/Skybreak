@@ -135,6 +135,10 @@ namespace Skybreak
         int campaignIndex => campaignStage;
         bool ShowingArmoryPreview => (phase == Phase.Home || pause) && panel == Panel.Settings && (page == 3 || page == 4);
         int matchMode = 0, preferredMode = 0, matchFfaRule = 0, ffaPrimaryOnly = 0, ffaFreeSwitch = 0, teamChoice = 0, sniperFireMode = 0, crouchMode = 0, preferredPrimary = 0;
+        const float TeamIntroSeconds = 5f;
+        float teamIntro;
+        bool InTeamIntro => phase == Phase.Match && matchMode == 1 && teamIntro > 0f && !testing;
+        int VisualFaction(Pilot p) => matchMode == 1 ? (p.faction & 1) : 2;
         bool IsFfaPrimaryOnly => matchMode == 0 && (matchFfaRule & 1) != 0;
         bool IsFfaFreeSwitch => matchMode == 0 && (matchFfaRule & 2) != 0;
         int CurrentFfaRuleBits => (Mathf.Clamp(ffaPrimaryOnly, 0, 1)) | (Mathf.Clamp(ffaFreeSwitch, 0, 1) << 1);
@@ -449,8 +453,8 @@ namespace Skybreak
             if (peer != -1 || bot)
             {
                 var outfit = new GameObject("Armor"); outfit.transform.SetParent(p.body, false);
-                p.rig = outfit.AddComponent<OperatorRig>(); p.rig.Init(id, assigned);
-                p.rig.SetFaction(assigned, visionMode);
+                p.rig = outfit.AddComponent<OperatorRig>(); p.rig.Init(id, VisualFaction(p));
+                p.rig.SetFaction(VisualFaction(p), visionMode);
             }
             roster.Add(p);
             return p;
@@ -546,10 +550,12 @@ namespace Skybreak
         {
             phase = Phase.Match; remaining = RoundLength; winner = ""; round++; feed.Clear(); combatFeedback.ResetAll();
             teamScore[0] = teamScore[1] = 0;
+            teamIntro = (matchMode == 1 && !testing) ? TeamIntroSeconds : 0f;
             ClearGrenades(); effects.ClearAll();
             foreach (var p in roster) p.hp = p.kills = p.deaths = 0;
             RecordRoundStart();
             foreach (var p in roster) Respawn(p);
+            RefreshTeamVisuals();
             // The podium and menu paths can return before the normal end-of-frame Present.
             // Publish spawn poses to both cameras in the same frame as the round change.
             mouseTurn = Vector2.zero;
@@ -849,13 +855,39 @@ namespace Skybreak
             float dt = Dt;
             respawnFade = Mathf.Max(0, respawnFade - dt);
             swapDelay -= dt; aimBloom = Mathf.Max(0, aimBloom - dt * 3); damageFx -= dt; fragFx -= dt; hitFx -= dt; readyNotice -= dt; combatFeedback.Tick(dt);
-            remaining = Mathf.Max(0, remaining - Time.deltaTime);
+            if (!InTeamIntro) remaining = Mathf.Max(0, remaining - Time.deltaTime);
             if (phase == Phase.Podium)
             {
                 CheckBoardExit();
                 if (phase != Phase.Podium) return;
                 if (!client && remaining <= 0) Restart();
                 else if (hosting && (packetTimer -= Time.unscaledDeltaTime) <= 0) { packetTimer = .5f; SendSnapshot(); }
+                return;
+            }
+            if (InTeamIntro)
+            {
+                teamIntro = Mathf.Max(0f, teamIntro - dt);
+                if (!pause)
+                {
+                    var kb = Keyboard.current;
+                    int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+                    if (pick >= 0 && pick != me.primaryGun)
+                    {
+                        preferredPrimary = pick;
+                        me.primaryGun = pick;
+                        me.gun = pick;
+                        selected = pick;
+                        me.clip[pick] = Mag[pick];
+                        me.stock[pick] = Mag[pick] * 4;
+                        Save();
+                        if (client) SendLoadout(pick);
+                        sound.Cue("click");
+                    }
+                }
+                me.shield = Mathf.Max(me.shield, 2.1f);
+                if (hosting && (packetTimer -= dt) <= 0f) { packetTimer = MatchSnapshotPeriod; SendSnapshot(); }
+                if (teamIntro <= 0f) sound.Cue("spawn");
+                Present(dt);
                 return;
             }
             if (!me.Alive && !pause && !testing)
@@ -995,6 +1027,7 @@ namespace Skybreak
                 gunCam.fieldOfView = 46f;
                 SetArmoryBackdrop(true);
                 gun.SetSkin(WeaponSkinKeyOf(w));
+                gun.SetOptic(w, WeaponOpticOf(w));
                 if (!previewDragging) previewYaw = Mathf.Repeat(previewYaw + Time.unscaledDeltaTime * 9f, 360f);
                 gun.Showcase(w, previewYaw, previewPitch, previewZoom);
             }
@@ -1022,6 +1055,28 @@ namespace Skybreak
             }
             if (ShowingArmoryPreview) { UpdateArmoryPreview(); return; }
             SetArmoryBackdrop(false);
+            if (InTeamIntro && me != null)
+            {
+                gun.gameObject.SetActive(false); gunCam.enabled = false;
+                if (me.rig == null)
+                {
+                    var outfit = new GameObject("Armor"); outfit.transform.SetParent(me.body, false);
+                    me.rig = outfit.AddComponent<OperatorRig>(); me.rig.Init(me.id, VisualFaction(me));
+                }
+                if (!me.rig.gameObject.activeSelf) me.rig.gameObject.SetActive(true);
+                me.rig.SetFaction(VisualFaction(me), visionMode);
+                me.rig.Pose(0f, 0f, true, me.gun, false, false);
+                float orbit = me.yaw + 180f + Mathf.Sin((TeamIntroSeconds - teamIntro) * .55f) * 24f;
+                Vector3 focus = me.Pos + Vector3.up * 1.24f;
+                Vector3 dir = Quaternion.Euler(8f, orbit, 0f) * -Vector3.forward;
+                Vector3 camPos = focus + dir * 2.55f;
+                if (Physics.Raycast(focus, dir, out var hit, 2.55f, 1, QueryTriggerInteraction.Ignore))
+                    camPos = focus + dir * Mathf.Max(.45f, hit.distance - .24f);
+                view.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation((focus - camPos).normalized));
+                view.fieldOfView = baseFov;
+                return;
+            }
+            if (me != null && me.rig != null && me.rig.gameObject.activeSelf) me.rig.gameObject.SetActive(false);
             gun.gameObject.SetActive(me.Alive); gunCam.enabled = me.Alive;
             if (!me.Alive)
             {
@@ -1063,6 +1118,7 @@ namespace Skybreak
             view.fieldOfView = FeelSpring.AdsFov(baseFov, zoomAmount, ad, me.gun, WeaponOpticOf(me.gun));
             gunCam.fieldOfView = Mathf.Lerp(68, 48, ad);
             gun.SetSkin(WeaponSkinKeyOf(me.gun));
+            gun.SetOptic(me.gun, WeaponOpticOf(me.gun));
             float progress = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
             gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint);
         }
