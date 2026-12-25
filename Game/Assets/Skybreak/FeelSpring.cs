@@ -45,6 +45,118 @@ namespace Skybreak
         }
     }
 
+    // 战术滑铲 2.0 轻量状态机（纯值类型零 GC）：0.48s 高速滑铲 + 1.15s 冷却 + 80ms 斜坡微离地宽容 + 1.14× 滑跳动量继承。
+    public struct SlideAssist
+    {
+        public const float Duration = 0.48f;
+        public const float CooldownDuration = 1.15f;
+        public const float MinTriggerSpeed = 6.2f;
+        public const float StartSpeed = 11.2f;
+        public const float EndSpeed = 3.85f;
+        public const float JumpBoostFactor = 1.14f;
+        public const float MaxJumpBoostSpeed = 12.2f;
+        public const float GraceAirWindow = 0.08f;
+
+        float remaining;
+        float cooldown;
+        float airGrace;
+        float jumpBoostSpeed;
+        float dirX;
+        float dirZ;
+        bool wasCrouch;
+        bool justSlideJumped;
+
+        public bool Active => remaining > 0f;
+        public float Remaining => remaining;
+        public float Cooldown => cooldown;
+        public float DirX => dirX;
+        public float DirZ => dirZ;
+        public float JumpBoostSpeed => jumpBoostSpeed;
+        public bool JustSlideJumped => justSlideJumped;
+        public float Progress => remaining > 0f ? FeelSpring.Clamp01(1f - remaining / Duration) : 0f;
+
+        public void Reset()
+        {
+            remaining = 0f;
+            cooldown = 0f;
+            airGrace = 0f;
+            jumpBoostSpeed = 0f;
+            dirX = 0f;
+            dirZ = 0f;
+            wasCrouch = false;
+            justSlideJumped = false;
+        }
+
+        public void Cancel()
+        {
+            remaining = 0f;
+            airGrace = 0f;
+            jumpBoostSpeed = 0f;
+            justSlideJumped = false;
+        }
+
+        public bool Step(bool grounded, bool crouchPressed, bool jumpTriggered, float moveX, float moveZ, float dt, out float speed)
+        {
+            float step = FeelSpring.SafeDt(dt);
+            justSlideJumped = false;
+            jumpBoostSpeed = 0f;
+            if (cooldown > 0f) cooldown = Math.Max(0f, cooldown - step);
+
+            if (jumpTriggered && remaining > 0f)
+            {
+                float tJump = FeelSpring.Clamp01(remaining / Duration);
+                float curSpeed = EndSpeed + (StartSpeed - EndSpeed) * (tJump * tJump);
+                jumpBoostSpeed = Math.Min(curSpeed * JumpBoostFactor, MaxJumpBoostSpeed);
+                justSlideJumped = true;
+                remaining = 0f;
+                airGrace = 0f;
+                wasCrouch = crouchPressed;
+                speed = 0f;
+                return false;
+            }
+
+            bool started = false;
+            if (remaining <= 0f)
+            {
+                airGrace = 0f;
+                float hSpeed = (float)Math.Sqrt(moveX * moveX + moveZ * moveZ);
+                if (grounded && crouchPressed && !wasCrouch && cooldown <= 0f && hSpeed >= MinTriggerSpeed)
+                {
+                    dirX = moveX / hSpeed;
+                    dirZ = moveZ / hSpeed;
+                    remaining = Duration;
+                    cooldown = CooldownDuration;
+                    started = true;
+                }
+            }
+            else
+            {
+                airGrace = grounded ? 0f : airGrace + step;
+                if (airGrace > GraceAirWindow || (!crouchPressed && remaining < Duration * 0.65f))
+                {
+                    remaining = 0f;
+                    airGrace = 0f;
+                }
+                else
+                {
+                    remaining = Math.Max(0f, remaining - step);
+                }
+            }
+
+            wasCrouch = crouchPressed;
+            if (remaining > 0f)
+            {
+                float t = FeelSpring.Clamp01(remaining / Duration);
+                speed = EndSpeed + (StartSpeed - EndSpeed) * (t * t);
+            }
+            else
+            {
+                speed = 0f;
+            }
+            return started;
+        }
+    }
+
     // 按武器区分的视角冲击参数（角频率决定刚度 k = w^2 与临界阻尼 c = 2w）。
     public readonly struct WeaponKickProfile
     {
@@ -139,6 +251,8 @@ namespace Skybreak
         public const float LandingFrequency = 18.0f;
         public const float LandingMaxDip = 0.16f;
         public const float ExplosionShakeRadius = 14.0f;
+        public const float SlideFovBoost = 4.2f;
+        public const float SlideMaxRoll = 3.2f;
 
         const double HalfDegToRad = Math.PI / 360.0;
 
@@ -161,6 +275,8 @@ namespace Skybreak
         CriticallyDampedSpring yaw;
         CriticallyDampedSpring height;
         int shotSequence;
+        float slideBlend;
+        float slideRollSign = -1f;
 
         public FeelSpring()
         {
@@ -170,6 +286,7 @@ namespace Skybreak
         public float RawPitch => pitch.Position;
         public float RawYaw => yaw.Position;
         public float RawHeight => height.Position;
+        public float SlideBlend => slideBlend;
 
         public void Reset()
         {
@@ -177,6 +294,8 @@ namespace Skybreak
             yaw.Reset(24f);
             height.Reset(LandingFrequency);
             shotSequence = 0;
+            slideBlend = 0f;
+            slideRollSign = -1f;
         }
 
         public static readonly string[] OpticNames = { "默认倍镜", "1× 全息红点", "2× 战术镜", "4× 精确镜", "8× 狙击镜" };
@@ -263,6 +382,25 @@ namespace Skybreak
             return true;
         }
 
+        // 战术滑铲入地瞬间施加柔和下沉与俯仰微倾冲量（受 weaponMotion 控制，极简动态下归零）。
+        public void AddSlideKick()
+        {
+            height.AddImpulse(-1.45f, 16f, 14f);
+            pitch.AddImpulse(22f, 18f, 120f);
+        }
+
+        // 平滑步进滑铲视觉权重与滚转方向（供动态 FOV、相机微倾与枪模战术侧倾共享）。
+        public void StepSlideVisuals(bool sliding, float lateralSpeed, float dt)
+        {
+            float step = SafeDt(dt);
+            if (sliding && Finite(lateralSpeed) && Math.Abs(lateralSpeed) > 0.35f)
+                slideRollSign = lateralSpeed > 0f ? 1f : -1f;
+            float rate = sliding ? 18f : 11f;
+            float alpha = 1f - (float)Math.Exp(-rate * step);
+            slideBlend = Clamp01(slideBlend + ((sliding ? 1f : 0f) - slideBlend) * alpha);
+            if (!sliding && slideBlend < 1e-4f) slideBlend = 0f;
+        }
+
         public void Step(float dt)
         {
             pitch.Step(dt, -6.5f, 2.5f);
@@ -287,6 +425,20 @@ namespace Skybreak
         {
             float scale = Clamp01(motionScale);
             return scale <= 0f ? 0f : height.Position * scale;
+        }
+
+        public float SlideFovOffset(float motionScale, float ads)
+        {
+            float scale = Clamp01(motionScale);
+            if (scale <= 0f || slideBlend <= 0f) return 0f;
+            return SlideFovBoost * slideBlend * (1f - Clamp01(ads)) * scale;
+        }
+
+        public float SlideRollOffset(float motionScale, float ads)
+        {
+            float scale = Clamp01(motionScale);
+            if (scale <= 0f || slideBlend <= 0f) return 0f;
+            return SlideMaxRoll * slideRollSign * slideBlend * (1f - Clamp01(ads)) * scale;
         }
 
         internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

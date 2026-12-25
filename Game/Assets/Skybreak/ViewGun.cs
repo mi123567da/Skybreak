@@ -279,7 +279,7 @@ namespace Skybreak
         }
 
         public void Pose(int weapon, float ads, float speed, float reload,
-                         float deltaYaw, float deltaPitch, bool sprint)
+                         float deltaYaw, float deltaPitch, bool sprint, float slideBlend = 0f)
         {
             if (active == null) return;
             int idx = Mathf.Clamp(weapon, 0, rigs.Length - 1);
@@ -428,7 +428,8 @@ namespace Skybreak
                 gun.biteHandle.localRotation = Quaternion.Euler(Mathf.Clamp(biteAngle, -178f, 0f), 0f, 0f);
             }
 
-            bool fixedAim = !melee && !grenade && aim == 1f && swapTime >= .6f && kick == 0f && t == 0f &&
+            float slideCant = Mathf.Clamp01(slideBlend);
+            bool fixedAim = !melee && !grenade && aim == 1f && slideCant <= .001f && swapTime >= .6f && kick == 0f && t == 0f &&
                             !movingHand && !gun.cycling && shotTime > (sniper ? 1.2f : .41f);
             if (fixedAim && settledAim) return;
             settledAim = fixedAim;
@@ -444,6 +445,12 @@ namespace Skybreak
                              -.19f * swayX + .25f * movement * step,
                              .12f * swayX - .35f * movement * step);
             tilt += V(3, -8, 7) * dash + V(2, -1, -2) * dip + V(2, -8, -20) * work + V(-.55f, 0, .6f) * seat;
+            if (!melee && !grenade && slideCant > .001f)
+            {
+                // 战术滑铲 2.0 枪模低姿 14.5° 侧倾（开镜时由 free 系数自动归零回正，weaponMotion=0 时完全静稳）
+                drift += M(-18f, -26f, 16f) * slideCant;
+                tilt += V(3.2f, 4.8f, 14.5f) * slideCant;
+            }
             if (sniper && boltLift > 0f)
             {
                 drift += M(-12, 14, -10) * boltLift;

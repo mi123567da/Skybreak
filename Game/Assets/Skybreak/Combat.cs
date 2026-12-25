@@ -1086,6 +1086,7 @@ namespace Skybreak
             effects.Eliminate(b.Pos);
             string wTag = (uint)weapon < (uint)FeedWeaponTags.Length ? FeedWeaponTags[weapon] : "[武器]";
             string fTag = zone == HitZone.Backstab ? wTag + " [背刺]" : zone == HitZone.Head ? wTag + " [爆头]" : wTag;
+            if (a != null && a.slide.Active) fTag += " [滑铲]";
             feed.Insert(0, new Elim { a = a.name, b = b.name, tag = fTag, weapon = weapon, zone = zone, head = head, local = a == me || b == me, time = Time.time });
             if (feed.Count > 4) feed.RemoveAt(feed.Count - 1);
             Debug.Log("[Skybreak] Elimination " + a.id + " > " + b.id + " w=" + weapon + " zone=" + zone);

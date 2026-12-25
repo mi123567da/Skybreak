@@ -59,7 +59,7 @@ namespace Skybreak
     }
     public class ViewGun : Component
     {
-        public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
+        public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s,float slideBlend=0f){}
         public void Fire(){} public void Inspect(){} public void CancelInspect(){} public void MeleeSwing(bool heavy){}
         public void ThrowPrep(float c){} public void ThrowRelease(){}
         public void SetSkin(string key){} public void SetOptic(int w,int o){} public void Showcase(int w,float yaw,float pitch,float zoom){}
@@ -211,7 +211,7 @@ namespace UnityEngine
         public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
         public static Vector3 zero=>default;
         public static Vector3 one=>new Vector3(1,1,1);
-        public static Vector3 up=>new Vector3(0,1,0); public static Vector3 forward=>new Vector3(0,0,1);
+        public static Vector3 up=>new Vector3(0,1,0); public static Vector3 forward=>new Vector3(0,0,1); public static Vector3 right=>new Vector3(1,0,0);
         public float sqrMagnitude=>Dot(this,this); public float magnitude=>Mathf.Sqrt(sqrMagnitude);
         public Vector3 normalized=>magnitude>0?this*(1/magnitude):zero;
         public static Vector3 operator +(Vector3 a,Vector3 b)=>new Vector3(a.x+b.x,a.y+b.y,a.z+b.z);
