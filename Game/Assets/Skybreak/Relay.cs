@@ -871,6 +871,15 @@ namespace Skybreak
                 {
                     var kb = Keyboard.current;
                     int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+                    if (pick < 0 && swapDelay <= 0)
+                    {
+                        float scroll = wheel.ReadValue<float>();
+                        if (Mathf.Abs(scroll) > .01f)
+                        {
+                            pick = (me.primaryGun + PrimaryCount + (scroll > 0 ? -1 : 1)) % PrimaryCount;
+                            swapDelay = .12f;
+                        }
+                    }
                     if (pick >= 0 && pick != me.primaryGun)
                     {
                         preferredPrimary = pick;
@@ -894,6 +903,15 @@ namespace Skybreak
             {
                 var kb = Keyboard.current;
                 int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+                if (pick < 0 && swapDelay <= 0)
+                {
+                    float scroll = wheel.ReadValue<float>();
+                    if (Mathf.Abs(scroll) > .01f)
+                    {
+                        pick = (preferredPrimary + PrimaryCount + (scroll > 0 ? -1 : 1)) % PrimaryCount;
+                        swapDelay = .12f;
+                    }
+                }
                 if (pick >= 0 && pick != preferredPrimary)
                 {
                     preferredPrimary = pick;

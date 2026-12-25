@@ -103,7 +103,7 @@ namespace Skybreak
                 if(lastTenths!=introTenths){spawnLabel="开战倒计时    "+(introTenths*.1f).ToString("0.0")+" s";lastTenths=introTenths;}
                 Txt(spawnLabel,x-210,124,420,32,18,Paper,1,1,true);
                 float pw=114f, pg=10f, totalW=pw*5f+pg*4f, sx=x-totalW*.5f, sy=H-134f;
-                Txt("按 1-5 选择开局主武器（当前："+Models[me.primaryGun]+"）",0,sy-34f,W,26,15,Paper,1,1,true);
+                Txt("按 1-5 或滚轮选择开局主武器（当前："+Models[me.primaryGun]+"）",0,sy-34f,W,26,15,Paper,1,1,true);
                 for(int k=0;k<PrimaryCount;k++){
                     bool sel=k==me.primaryGun;
                     float px=sx+k*(pw+pg);
@@ -123,7 +123,7 @@ namespace Skybreak
                 int tenths=Mathf.CeilToInt(Mathf.Max(0,me.respawn)*10);
                 if(lastTenths!=tenths){spawnLabel="重新部署    "+(tenths*.1f).ToString("0.0")+" s";lastTenths=tenths;}
                 Txt(spawnLabel,0,y+96,W,44,21,Acid,1,1,true);
-                Txt("下命主枪 · 按 1-5 快捷切换",0,y+146,W,26,14,Muted,1,1,true);
+                Txt("下命主枪 · 按 1-5 或滚轮快捷切换",0,y+146,W,26,14,Muted,1,1,true);
                 float pw=110f, pg=10f, totalW=pw*5f+pg*4f, sx=x-totalW*.5f, sy=y+178f;
                 for(int k=0;k<PrimaryCount;k++){
                     bool sel=k==preferredPrimary;
