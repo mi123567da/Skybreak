@@ -164,7 +164,7 @@ namespace Skybreak
         internal float FlashLevel => flashLevel;
         float focusPhase, respawnFade;
         float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, readyNotice;
-        string winner = "", killer = "", fragLabel = "", notice = "", playerName, address, localAddress;
+        string winner = "", killer = "", fragLabel = "", notice = "", playerName, address, localAddress, customRelay = "";
         bool headFx, killFx;
         Camera view, gunCam;
         ViewGun gun;
@@ -203,6 +203,8 @@ namespace Skybreak
             AudioListener.volume = volume;
             playerName = CleanName(PlayerPrefs.GetString("callsign", "PILOT-" + rng.Next(100, 1000)));
             address = SafeAddress(PlayerPrefs.GetString("address", "127.0.0.1"));
+            customRelay = (PlayerPrefs.GetString("customRelay", "") ?? "").Trim();
+            EasyTierBridge.CustomRelay = customRelay;
             localAddress = Addresses();
             map = new GameObject("Relay 09").transform;
             view = new GameObject("Pilot Camera").AddComponent<Camera>(); view.tag = "MainCamera";
@@ -332,6 +334,8 @@ namespace Skybreak
             volume = SafePreference(volume, .62f, 0, 1);
             playerName = CleanName(playerName);
             address = SafeAddress(address);
+            customRelay = (customRelay ?? "").Trim();
+            EasyTierBridge.CustomRelay = customRelay;
             PlayerPrefs.SetInt("stage", choice);
             PlayerPrefs.SetInt("skill", difficulty);
             PlayerPrefs.SetInt("opponents", practiceBots);
@@ -345,6 +349,7 @@ namespace Skybreak
             PlayerPrefs.SetInt("primaryGun", preferredPrimary);
             PlayerPrefs.SetString("callsign", playerName);
             PlayerPrefs.SetString("address", address);
+            PlayerPrefs.SetString("customRelay", customRelay);
             PlayerPrefs.SetFloat("sens", sensitivity);
             PlayerPrefs.SetFloat("gain", volume);
             PlayerPrefs.SetFloat("fov", baseFov);

@@ -22,7 +22,16 @@ namespace Skybreak
         private const int MaxPending = 256, MaxPendingBytes = 512 * 1024; // Per direction, per peer.
         private const int MaxEvents = 2048, MaxEventBytes = 4 * 1024 * 1024;
         private const int HandshakeMs = 5000, HeartbeatMs = 2000, TimeoutMs = 8000;
-        private const int PollIntervalMs = 3;
+        private const int PollIntervalMs = 1;
+        public const int SocketBufferBytes = 64 * 1024;
+        public const bool TcpNoDelayEnabled = true;
+
+        private struct OutFrame
+        {
+            public byte[] Data;
+            public int Length;
+            public bool Pooled;
+        }
 
         // Only the worker touches the accepted sockets and partial frames. The lock protects
         // publication and queues, and is never held across a send, receive, connect or wait.
@@ -34,10 +43,43 @@ namespace Skybreak
             public int Id;
             public long LastRead, LastWrite;
             public readonly byte[] Header = new byte[2];
-            public byte[] Input = new byte[ClientHello.Length], Output;
+            public byte[] Input = new byte[ClientHello.Length];
+            public OutFrame Output;
             public int ReadOffset, WriteOffset;
-            public readonly Queue<byte[]> Pending = new Queue<byte[]>();
+            public readonly Queue<OutFrame> Pending = new Queue<OutFrame>();
             public int SendBytes, ReceiveBytes, ReceiveCount;
+        }
+
+        private static readonly int[] PoolBuckets = { 64, 128, 256, 512, 1024, 2048, 4096, MaxPayload + 2 };
+        private readonly Stack<byte[]>[] framePool = CreateFramePool();
+
+        private static Stack<byte[]>[] CreateFramePool()
+        {
+            var pools = new Stack<byte[]>[PoolBuckets.Length];
+            for (int i = 0; i < pools.Length; i++) pools[i] = new Stack<byte[]>(8);
+            return pools;
+        }
+
+        private static int BucketIndex(int size)
+        {
+            for (int i = 0; i < PoolBuckets.Length; i++)
+                if (size <= PoolBuckets[i]) return i;
+            return -1;
+        }
+
+        private byte[] RentFrameLocked(int size)
+        {
+            int idx = BucketIndex(size);
+            if (idx >= 0 && framePool[idx].Count > 0) return framePool[idx].Pop();
+            return new byte[idx >= 0 ? PoolBuckets[idx] : size];
+        }
+
+        private void ReturnFrameLocked(OutFrame frame)
+        {
+            if (!frame.Pooled || frame.Data == null) return;
+            int idx = BucketIndex(frame.Data.Length);
+            if (idx >= 0 && frame.Data.Length == PoolBuckets[idx] && framePool[idx].Count < 32)
+                framePool[idx].Push(frame.Data);
         }
 
         private sealed class Room
@@ -123,11 +165,11 @@ namespace Skybreak
                 }
                 else
                 {
-                    var frame = new byte[size];
+                    byte[] frame = RentFrameLocked(size);
                     frame[0] = (byte)(bytes.Length >> 8);
                     frame[1] = (byte)(bytes.Length & 255);
                     Buffer.BlockCopy(bytes, 0, frame, 2, bytes.Length);
-                    link.Pending.Enqueue(frame);
+                    link.Pending.Enqueue(new OutFrame { Data = frame, Length = size, Pooled = true });
                     link.SendBytes += size;
                 }
                 current.Wake.Set();
@@ -242,7 +284,9 @@ namespace Skybreak
 
         private static void Configure(Socket socket)
         {
-            socket.NoDelay = true;
+            socket.NoDelay = TcpNoDelayEnabled;
+            socket.SendBufferSize = SocketBufferBytes;
+            socket.ReceiveBufferSize = SocketBufferBytes;
             socket.Blocking = false;
         }
 
@@ -257,7 +301,7 @@ namespace Skybreak
 
             link.Socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
             Configure(link.Socket);
-            link.Output = ClientHello;
+            link.Output = new OutFrame { Data = ClientHello, Length = ClientHello.Length };
             try
             {
                 link.Socket.Connect(new IPEndPoint(address, port));
@@ -326,7 +370,7 @@ namespace Skybreak
                     byte[] expected = host ? ClientHello : HostHello;
                     for (int j = 0; j < expected.Length; j++)
                         if (buffer[j] != expected[j]) return false;
-                    if (host) link.Output = HostHello;
+                    if (host) link.Output = new OutFrame { Data = HostHello, Length = HostHello.Length };
                     if (!Publish(room, link, Array.Empty<byte>())) return false;
                 }
                 else if (buffer == link.Header)
@@ -380,7 +424,7 @@ namespace Skybreak
         {
             for (int i = 0; i < 32 && !link.Dropped; i++)
             {
-                if (link.Output == null)
+                if (link.Output.Data == null)
                 {
                     if (!link.Ready) break;
                     lock (gate)
@@ -391,21 +435,22 @@ namespace Skybreak
                             link.SendBytes -= link.Output.Length;
                         }
                     }
-                    if (link.Output == null)
+                    if (link.Output.Data == null)
                     {
                         if (now - link.LastWrite < HeartbeatMs) break;
-                        link.Output = Heartbeat;
+                        link.Output = new OutFrame { Data = Heartbeat, Length = Heartbeat.Length };
                     }
                 }
-                byte[] buffer = link.Output;
-                int n = link.Socket.Send(buffer, link.WriteOffset, buffer.Length - link.WriteOffset,
+                OutFrame frame = link.Output;
+                int n = link.Socket.Send(frame.Data, link.WriteOffset, frame.Length - link.WriteOffset,
                     SocketFlags.None, out SocketError error);
                 if (error == SocketError.WouldBlock || error == SocketError.NoBufferSpaceAvailable) break;
                 if (error != SocketError.Success || n == 0) return false;
                 link.WriteOffset += n;
-                if (link.WriteOffset < buffer.Length) break;
+                if (link.WriteOffset < frame.Length) break;
                 link.WriteOffset = 0;
-                link.Output = null;
+                link.Output = default;
+                if (frame.Pooled) lock (gate) ReturnFrameLocked(frame);
                 link.LastWrite = now;
             }
             return !link.Dropped;
@@ -416,6 +461,9 @@ namespace Skybreak
             link.Socket?.Dispose();
             lock (gate)
             {
+                if (link.Output.Pooled) { ReturnFrameLocked(link.Output); link.Output = default; }
+                while (link.Pending.Count > 0) ReturnFrameLocked(link.Pending.Dequeue());
+                link.SendBytes = 0;
                 if (current != room || (room.Listener != null && !link.Ready)) return;
                 peers.Remove(link.Id);
                 events.Enqueue((link.Id, null));

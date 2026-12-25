@@ -888,6 +888,38 @@ namespace Skybreak
                 h.Simulate(p,new Intent{gun=otherPrimary},1f/60f);
                 Check(p.gun==nextPrimary,"dead-to-switch FFA allowed mid-life primary swap");
             });
+            Case("low-latency net EasyTier relay sorting picks lowest RTT and demotes unreachable nodes",()=>{
+                var sorted=EasyTierBridge.SortRelaysByRtt(new[]{
+                    new RelayProbeResult{Uri="tcp://dead.example:11010",RttMs=-1,Reachable=false},
+                    new RelayProbeResult{Uri="tcp://slow.example:11010",RttMs=180,Reachable=true},
+                    new RelayProbeResult{Uri="tcp://fast.example:11010",RttMs=28,Reachable=true},
+                    new RelayProbeResult{Uri="tcp://mid.example:11010",RttMs=45,Reachable=true},
+                    new RelayProbeResult{Uri="tcp://fast.example:11010",RttMs=99,Reachable=true}
+                });
+                Check(sorted.Length==4,"expected deduplicated 4 relays, got "+sorted.Length);
+                Check(sorted[0]=="tcp://fast.example:11010","lowest RTT relay should be first");
+                Check(sorted[1]=="tcp://mid.example:11010","second lowest RTT relay should be second");
+                Check(sorted[2]=="tcp://slow.example:11010","highest reachable RTT relay should be third");
+                Check(sorted[3]=="tcp://dead.example:11010","unreachable relay should be last");
+                Check(EasyTierBridge.FormatRelayLabel("tcp://183.230.36.171:11010",32)=="优选节点 183.230.36.171 · 32 ms","label format mismatch");
+            });
+            Case("low-latency net EasyTier custom relay normalizes, overrides selection, and clears cleanly",()=>{
+                string prev=EasyTierBridge.CustomRelay;
+                try{
+                    Check(EasyTierBridge.TryNormalizeRelayUri("1.2.3.4:11010",out var norm) && norm=="tcp://1.2.3.4:11010","bare host:port normalization failed");
+                    Check(!EasyTierBridge.TryNormalizeRelayUri("bad relay uri",out _),"invalid uri with spaces should fail");
+                    EasyTierBridge.CustomRelay="1.2.3.4:11010";
+                    Check(EasyTierBridge.CustomRelay=="tcp://1.2.3.4:11010","custom relay did not normalize");
+                    Check(EasyTierBridge.SelectedRelayLabel.Contains("私有中继"),"selected label should indicate custom relay");
+                    EasyTierBridge.CustomRelay="not valid";
+                    Check(EasyTierBridge.CustomRelay=="tcp://1.2.3.4:11010","invalid custom relay overwrote previous valid value");
+                    EasyTierBridge.CustomRelay="";
+                    Check(EasyTierBridge.CustomRelay=="","custom relay did not clear");
+                    Check(EasyTierBridge.SelectedRelayLabel.Contains("优选节点"),"clearing custom relay should fall back to probed selection");
+                }finally{
+                    EasyTierBridge.CustomRelay=prev;
+                }
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

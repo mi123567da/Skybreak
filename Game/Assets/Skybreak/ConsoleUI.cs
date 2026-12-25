@@ -669,6 +669,7 @@ namespace Skybreak
                     contentEnd=playY+playH;
                 }
                 if(panel==Panel.Room || panel==Panel.Join){
+                    EasyTierBridge.EnsureProbedInBackground();
                     float tabH=compact?34f:38f;
                     float halfTab=(w-6f)*.5f;
                     for(int t=0;t<2;t++){
@@ -681,13 +682,13 @@ namespace Skybreak
                             panel=t==0?Panel.Room:Panel.Join;Event.current.Use();sound.Cue("click");
                         }
                     }
-                    float ry=y+tabH+(compact?8f:10f);
+                    float ry=y+tabH+(compact?6f:8f);
                     if(panel==Panel.Room){
                         if(string.IsNullOrEmpty(easyTierRoomCode))easyTierRoomCode=EasyTierBridge.GenerateRoomCode();
-                        float rowH=compact?32f:36f;
-                        float rGap=compact?3f:4f;
+                        float rowH=compact?30f:34f;
+                        float rGap=compact?2f:3f;
                         playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,ry,w);
-                        float modeY=ry+MenuLayout.EntryHeight+5f;
+                        float modeY=ry+MenuLayout.EntryHeight+4f;
                         if(Stepper("对战模式",ModeNames[Mathf.Clamp(preferredMode,0,1)],ref preferredMode,0,1,left,modeY,w,rowH,true))Save();
                         float nextY=modeY+rowH+rGap;
                         if(preferredMode==1){
@@ -709,23 +710,36 @@ namespace Skybreak
                         int previous=choice;
                         Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,stageY,w,rowH);
                         if(previous!=choice)Save();
-                        float ipY=stageY+rowH+4f;
-                        Txt("局域网 "+localAddress+"   |   跨网码 "+easyTierRoomCode,left,ipY,w+320,24,15,Ice,0,1);
-                        float startY=ipY+26f;
-                        float startH=compact?44f:50f;
+                        float relayY=stageY+rowH+3f;
+                        Txt("私有中继（选填，如 tcp://ip:11010，留空自动优选）",left,relayY,w+140,20,12,Muted,0,1);
+                        GUI.backgroundColor=Paper;
+                        string nextRelay=GUI.TextField(new Rect(left,relayY+20f,w,compact?28f:32f),customRelay,96,field);
+                        GUI.backgroundColor=Color.white;
+                        if(nextRelay!=customRelay){customRelay=nextRelay;EasyTierBridge.CustomRelay=customRelay;}
+                        float ipY=relayY+(compact?50f:54f);
+                        Txt("局域网 "+localAddress+"  |  "+EasyTierBridge.SelectedRelayLabel,left,ipY,w+320,22,13,Ice,0,1);
+                        float startY=ipY+23f;
+                        float startH=compact?42f:48f;
                         float halfW=w*0.485f;
                         if(Button("局域网开启","TCP 27941",left,startY,halfW,startH,false)) {Begin(true);return;}
                         if(Button("跨网房间码开启","内置 EasyTier · "+easyTierRoomCode,left+w-halfW,startY,halfW,startH,true)) {BeginEasyTierHost();return;}
                         contentEnd=startY+startH;
                     }else{
                         playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,ry,w);
-                        float addrY=ry+MenuLayout.EntryHeight+(compact?10f:14f);
+                        float addrY=ry+MenuLayout.EntryHeight+(compact?8f:10f);
                         address=Entry("房主 IPv4 / 端口 / 6位跨网房间码",address,21,left,addrY,w);
-                        float pickY=addrY+MenuLayout.EntryHeight+10f;
+                        float relayY=addrY+MenuLayout.EntryHeight+(compact?8f:10f);
+                        Txt("私有中继（选填，如 tcp://ip:11010，留空自动优选）",left,relayY,w+140,20,12,Muted,0,1);
+                        GUI.backgroundColor=Paper;
+                        string nextRelay=GUI.TextField(new Rect(left,relayY+20f,w,compact?32f:36f),customRelay,96,field);
+                        GUI.backgroundColor=Color.white;
+                        if(nextRelay!=customRelay){customRelay=nextRelay;EasyTierBridge.CustomRelay=customRelay;}
+                        Txt(EasyTierBridge.SelectedRelayLabel,left,relayY+(compact?54f:58f),w+220,20,13,Ice,0,1);
+                        float pickY=relayY+(compact?76f:82f);
                         Txt("首发主武器（默认沿用上把）",left,pickY,w,20,13,Ice,0,1);
                         DrawPrimaryPickerStrip(left,pickY+22f,w,compact?28f:32f);
-                        float joinY=pickY+(compact?58f:64f);
-                        float joinH=compact?52f:58f;
+                        float joinY=pickY+(compact?54f:60f);
+                        float joinH=compact?48f:56f;
                         if(Button("连接房间","局域网直连  ·  房间码自动内置穿透",left,joinY,w,joinH,true)){Join();return;}
                         contentEnd=joinY+joinH;
                     }
