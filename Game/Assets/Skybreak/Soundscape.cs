@@ -67,23 +67,33 @@ namespace Skybreak
             world = Pool("Field", 16, true, 110);
             feedback = Pool("Feedback", 6, false, 32);
 
-            // Allocate both long clips and their staging storage at startup. The worker
-            // owns only the two arrays, never an AudioClip or a scene object.
-            air.clip = Create("Across the array", WindFrames, 2);
-            score.clip = Create("Daylink", ThemeFrames, 2);
+            // 支持 Resources/Audio/ 外部真实音频热覆盖（无外部文件时自动无缝回退内置 DSP 合成）。
+            AudioClip extWind = TryExternal("wind");
+            AudioClip extTheme = TryExternal("theme");
+            air.clip = extWind != null ? extWind : Create("Across the array", WindFrames, 2);
+            score.clip = extTheme != null ? extTheme : Create("Daylink", ThemeFrames, 2);
             air.loop = score.loop = true;
             air.volume = score.volume = 0f;
-            var w = wind = new float[WindFrames * 2];
-            var m = theme = new float[ThemeFrames * 2];
-            beds = Task.Run(() => { Synth.Wind(w); Synth.Theme(m); });
+            if (extWind == null || extTheme == null)
+            {
+                var w = wind = extWind == null ? new float[WindFrames * 2] : null;
+                var m = theme = extTheme == null ? new float[ThemeFrames * 2] : null;
+                beds = Task.Run(() => { if (w != null) Synth.Wind(w); if (m != null) Synth.Theme(m); });
+            }
 
             // Every weapon and variation is playable when Init returns. Short field
             // copies keep long local reflections out of crowded positional channels.
             for (int gun = 0; gun < Weapons; gun++)
             {
                 string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : gun == 4 ? "SR-9" : gun == 5 ? "P-19" : gun == 6 ? "BF-1" : gun == 7 ? "HE-1" : "Rifle";
+                AudioClip extShot = TryExternal("shot_" + gun);
                 for (int v = 0; v < Takes; v++)
                 {
+                    if (extShot != null)
+                    {
+                        shots[gun, v] = field[gun, v] = new Sample(extShot, Mathf.Max(1, Mathf.RoundToInt(extShot.length * Rate)));
+                        continue;
+                    }
                     float[] pcm = Synth.Gun(gun, v);
                     shots[gun, v] = Upload(name, pcm);
                     int frames = Synth.FieldCut(gun, pcm);
@@ -91,10 +101,18 @@ namespace Skybreak
                 }
             }
             for (int v = 0; v < steps.Length; v++)
-                steps[v] = Upload("Deck", Synth.Boot(v));
+            {
+                AudioClip extStep = TryExternal("step_" + v) ?? TryExternal("step");
+                steps[v] = extStep != null ? new Sample(extStep, Mathf.Max(1, Mathf.RoundToInt(extStep.length * Rate))) : Upload("Deck", Synth.Boot(v));
+            }
             foreach (string id in Ids)
-                cues.Add(id, Upload(id, Synth.Signal(id)));
+            {
+                AudioClip extCue = TryExternal(id);
+                cues.Add(id, extCue != null ? new Sample(extCue, Mathf.Max(1, Mathf.RoundToInt(extCue.length * Rate))) : Upload(id, Synth.Signal(id)));
+            }
         }
+
+        static AudioClip TryExternal(string key) => Resources.Load<AudioClip>("Audio/" + key);
 
         AudioSource Source(string label, bool positional, int priority)
         {

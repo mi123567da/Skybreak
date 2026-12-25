@@ -139,6 +139,7 @@ namespace Skybreak
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
+            if(scale>=.55f)DrawTacticalRadar(36,by-(me.crouch?170:148),132);
             if(me.crouch){
                 Box(36,by-27,76,23,A(Ink,.88f));
                 Box(36,by-27,76,2,Ice);
@@ -233,6 +234,14 @@ namespace Skybreak
                 float a=Mathf.Clamp01(fragFx*3);
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
+            }
+            float pierceRem=pierceUntil-Time.time;
+            if(pierceRem>0f && pierceCount>=2){
+                float a=Mathf.Clamp01(pierceRem*2.5f);
+                string pText=pierceCount>=5?"一穿"+pierceCount+" · 贯通全灭！":pierceCount==4?"穿甲四杀 · 势不可挡":pierceCount==3?"穿甲三杀 · 贯通连破":"穿甲双杀 · 一箭双雕";
+                Box(x-164,116,328,38,A(Ink,.88f*a));
+                Box(x-164,116,328,3,A(Rust,a));
+                Txt(pText,x-164,116,328,38,19,A(Acid,a),1,2,true);
             }
             DrawKillStreakBanner(x,y);
             Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
@@ -464,6 +473,55 @@ namespace Skybreak
                 }
             }
             else Txt("松开 TAB 继续",left+37,top+564,510,34,16,Muted);
+        }
+
+        void DrawTacticalRadar(float rx,float ry,float size)
+        {
+            if(me==null)return;
+            float cx=rx+size*.5f, cy=ry+size*.5f, rad=size*.5f-8f;
+            const float range=34f;
+            Box(rx,ry,size,size,A(Ink,.76f));
+            Box(rx,ry,size,2,Acid);
+            Box(rx,ry+size-1,size,1,A(Paper,.18f));
+            Box(rx,ry,1,size,A(Paper,.18f));
+            Box(rx+size-1,ry,1,size,A(Paper,.18f));
+            Box(cx-rad,cy,rad*2f,1,A(Paper,.10f));
+            Box(cx,cy-rad,1,rad*2f,A(Paper,.10f));
+            Line(new Vector2(cx,cy),new Vector2(cx-rad*.56f,cy-rad*.82f),1.2f,A(Acid,.24f));
+            Line(new Vector2(cx,cy),new Vector2(cx+rad*.56f,cy-rad*.82f),1.2f,A(Acid,.24f));
+            float yawRad=me.yaw*Mathf.Deg2Rad;
+            float cos=Mathf.Cos(yawRad), sin=Mathf.Sin(yawRad);
+            Vector3 myPos=me.Pos;
+            for(int i=0;i<roster.Count;i++){
+                var other=roster[i];
+                if(other==me || !other.Alive)continue;
+                Vector3 delta=other.Pos-myPos;
+                float lx=delta.x*cos-delta.z*sin;
+                float lz=delta.x*sin+delta.z*cos;
+                float dist=Mathf.Sqrt(lx*lx+lz*lz);
+                bool mate=IsTeammate(me,other);
+                if(!mate && dist>range)continue;
+                float norm=Mathf.Min(1f,dist/range);
+                float inv=dist>0.001f?1f/dist:0f;
+                float px=cx+(lx*inv)*norm*rad;
+                float py=cy-(lz*inv)*norm*rad;
+                Color dotC=mate?TeamColor(other.faction):Rust;
+                float dSize=mate?5f:(dist<16f?6.5f:5.5f);
+                Box(px-dSize*.5f,py-dSize*.5f,dSize,dSize,dotC);
+            }
+            for(int i=0;i<grenades.Count;i++){
+                Vector3 delta=grenades[i].pos-myPos;
+                float lx=delta.x*cos-delta.z*sin;
+                float lz=delta.x*sin+delta.z*cos;
+                float dist=Mathf.Sqrt(lx*lx+lz*lz);
+                if(dist>range)continue;
+                float px=cx+(lx/range)*rad;
+                float py=cy-(lz/range)*rad;
+                Box(px-3f,py-3f,6f,6f,Ice);
+            }
+            Box(cx-3f,cy-3f,6f,6f,Acid);
+            Box(cx-1.5f,cy-6.5f,3f,3.5f,Paper);
+            Txt("雷达",rx+6,ry+4,40,16,11,Muted,0,1);
         }
     }
 }

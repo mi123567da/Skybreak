@@ -18,8 +18,8 @@ namespace Skybreak
     {
         struct Elim { public string a, b; public int weapon; public HitZone zone; public bool head, local; public float time; }
         readonly List<Elim> feed = new List<Elim>(6);
-        float predictedShot, aimBloom;
-        int shotsSeen, ownShots, contacts, totalKills, lastDamage;
+        float predictedShot, aimBloom, pierceUntil;
+        int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount;
         const float VxFalloffStart = 10f, VxFalloffSpan = 16f;
         const float SgFalloffStart = 10f, SgFalloffSpan = 12f;
         const float PistolFalloffStart = 18f, PistolFalloffSpan = 22f;
@@ -829,8 +829,15 @@ namespace Skybreak
                 }
             }
             if (shieldHit) combatFeedback.RecordHit(HitKind.Shielded, 0);
+            int killsBefore = p.kills;
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
                 if (hits[k] > 0) Damage(p, roster[k], hits[k], hitZones[k], w);
+            int shotKills = p.kills - killsBefore;
+            if (w == WeaponSniper && p == me && shotKills >= 2)
+            {
+                pierceCount = shotKills;
+                pierceUntil = Time.time + 2.4f;
+            }
         }
 
         void Damage(Pilot a, Pilot b, int amount, HitZone zone, int weapon)
