@@ -589,19 +589,11 @@ namespace Skybreak
             return safe;
         }
 
-        static string SkinAtlasOf(string key) => key switch
-        {
-            "GunFinish_Skybreak" => "GunFinish_Nightfall",
-            "GunFinish_ObsidianGold" => "GunFinish_Nightfall",
-            "GunFinish_ArcticCyan" => "GunFinish_Saltline",
-            "GunFinish_CrimsonCarbon" => "GunFinish_ForgeSignal",
-            _ => key
-        };
+        static string SkinAtlasOf(string key) => key;
 
         void ApplySkinFinish(string key)
         {
             if (metal == null || alloy == null) return;
-            Color mTint = Color.white, aTint = Color.white;
             float mSmooth = .36f, mMetal = .20f, aSmooth = .54f, aMetal = .58f;
             switch (key)
             {
@@ -612,22 +604,18 @@ namespace Skybreak
                 case "GunFinish_Nightfall":
                     mSmooth = .34f; mMetal = .28f; aSmooth = .56f; aMetal = .64f; break;
                 case "GunFinish_Skybreak":
-                    mTint = new Color(.84f, 1.00f, .76f, 1f); mSmooth = .52f; mMetal = .38f;
-                    aTint = new Color(.80f, 1.00f, .44f, 1f); aSmooth = .68f; aMetal = .72f; break;
+                    mSmooth = .50f; mMetal = .32f; aSmooth = .68f; aMetal = .70f; break;
                 case "GunFinish_ObsidianGold":
-                    mTint = new Color(1.00f, .90f, .66f, 1f); mSmooth = .62f; mMetal = .55f;
-                    aTint = new Color(1.00f, .84f, .42f, 1f); aSmooth = .78f; aMetal = .86f; break;
+                    mSmooth = .58f; mMetal = .48f; aSmooth = .80f; aMetal = .88f; break;
                 case "GunFinish_ArcticCyan":
-                    mTint = new Color(.82f, .96f, 1.00f, 1f); mSmooth = .58f; mMetal = .34f;
-                    aTint = new Color(.66f, .94f, 1.00f, 1f); aSmooth = .74f; aMetal = .68f; break;
+                    mSmooth = .56f; mMetal = .22f; aSmooth = .72f; aMetal = .64f; break;
                 case "GunFinish_CrimsonCarbon":
-                    mTint = new Color(1.00f, .74f, .72f, 1f); mSmooth = .50f; mMetal = .42f;
-                    aTint = new Color(1.00f, .60f, .54f, 1f); aSmooth = .68f; aMetal = .76f; break;
+                    mSmooth = .46f; mMetal = .36f; aSmooth = .68f; aMetal = .74f; break;
             }
-            metal.SetColor("_BaseColor", mTint);
+            metal.SetColor("_BaseColor", Color.white);
             metal.SetFloat("_Smoothness", mSmooth);
             metal.SetFloat("_Metallic", mMetal);
-            alloy.SetColor("_BaseColor", aTint);
+            alloy.SetColor("_BaseColor", Color.white);
             alloy.SetFloat("_Smoothness", aSmooth);
             alloy.SetFloat("_Metallic", aMetal);
         }

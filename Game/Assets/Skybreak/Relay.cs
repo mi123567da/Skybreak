@@ -138,6 +138,7 @@ namespace Skybreak
         Phase phase;
         Panel panel;
         bool pause, hosting, client, firstRunIntro;
+        int firstRunStep;
         bool playing => phase == Phase.Match || phase == Phase.Podium;
         int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
         int campaignIndex => campaignStage;
@@ -354,8 +355,16 @@ namespace Skybreak
         void CompleteFirstRun(bool begin)
         {
             firstRunIntro = false;
+            firstRunStep = 0;
             if (!testing) { PlayerPrefs.SetInt("introSeen", 1); PlayerPrefs.Save(); }
             if (begin) Begin(false);
+        }
+        void ReplayFirstRun()
+        {
+            firstRunStep = 0;
+            firstRunIntro = true;
+            panel = Panel.Main;
+            sound?.Cue("click");
         }
         void Home(string reason = "")
         {
@@ -833,7 +842,18 @@ namespace Skybreak
             if (phase == Phase.Home && panel == Panel.Main && firstRunIntro && !testing)
             {
                 if (escape.WasPressedThisFrame()) { CompleteFirstRun(false); return; }
-                if (enter.WasPressedThisFrame()) { CompleteFirstRun(true); return; }
+                if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+                {
+                    sound?.Cue("click");
+                    if (firstRunStep < 5) firstRunStep++; else CompleteFirstRun(false);
+                    return;
+                }
+                if (enter.WasPressedThisFrame())
+                {
+                    sound?.Cue("click");
+                    if (firstRunStep < 5) firstRunStep++; else CompleteFirstRun(true);
+                    return;
+                }
             }
             if (escape.WasPressedThisFrame())
             {
