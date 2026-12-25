@@ -849,6 +849,24 @@ namespace Skybreak
                 for(int n=0;n<30;n++){h.wire.sent.Clear();h.SendSnapshot();ToClient(h,c);}
                 Check(c.roster.Count==beforeCount && c.snapshotCount>=31,"pooled ReceiveSnapshot lost roster integrity");
             });
+            Case("v0.6.0 FFA rules enforce primary-only and symmetric mid-life free switch across network",()=>{
+                var h=Create("FFA_HOST");h.preferredMode=0;h.ffaPrimaryOnly=1;h.ffaFreeSwitch=1;h.botCount=1;h.Begin(true);
+                var c=Attach(h,Create("FFA_CLI"),1);
+                Check(c.matchMode==0 && c.IsFfaPrimaryOnly && c.IsFfaFreeSwitch,"FFA rule bits did not sync over snapshot");
+                var p=h.ByPeer(1);p.cool=0;
+                // Primary-only blocks knife/pistol/grenade
+                h.Simulate(p,new Intent{gun=WeaponKnife},1f/60f);
+                Check(IsPrimary(p.gun),"primary-only mode allowed knife");
+                // Free-switch allows mid-life primary change
+                int nextPrimary=(p.primaryGun+1)%PrimaryCount;
+                h.Simulate(p,new Intent{gun=nextPrimary},1f/60f);
+                Check(p.gun==nextPrimary && p.primaryGun==nextPrimary,"free-switch FFA blocked mid-life primary swap");
+                // Locked mode blocks mid-life primary change
+                h.matchFfaRule=1; // primary-only + dead-to-switch
+                int otherPrimary=(p.primaryGun+1)%PrimaryCount;
+                h.Simulate(p,new Intent{gun=otherPrimary},1f/60f);
+                Check(p.gun==nextPrimary,"dead-to-switch FFA allowed mid-life primary swap");
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

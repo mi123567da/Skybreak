@@ -236,9 +236,14 @@ namespace Skybreak
                     nextY+=rH+5f;
                     if(Stepper("团队目标",tdmGoal+" 击杀",ref tdmGoal,15,50,x,nextY,w,rH))Save();
                     nextY+=rH+5f;
+                }else{
+                    if(Stepper("大乱斗装备",FfaEquipNames[Mathf.Clamp(ffaPrimaryOnly,0,1)],ref ffaPrimaryOnly,0,1,x,nextY,w,rH,true))Save();
+                    nextY+=rH+5f;
+                    if(Stepper("大乱斗换枪",FfaSwitchNames[Mathf.Clamp(ffaFreeSwitch,0,1)],ref ffaFreeSwitch,0,1,x,nextY,w,rH,true))Save();
+                    nextY+=rH+5f;
                 }
                 float noteY=nextY+2f;
-                Txt("对手与模式设置在下一次开战时生效",x,noteY,w,22,14,Muted);
+                Txt("对手、模式与规则设置在下一次开战时生效",x,noteY,w,22,14,Muted);
                 float rebindY=noteY+24f;
                 if(Button("自定义键位","键鼠重设",x,rebindY,w,42)){panel=Panel.Controls;rebindMode=true;}
             }else if(page==1){
@@ -369,9 +374,24 @@ namespace Skybreak
                     Save();
                 }
                 float noteY=resetY+btnH+6f;
-                Txt("一条命固定 1 把主枪（当前："+Models[preferredPrimary]+"）+ 手枪 + 蝴蝶刀 + 手雷。",x,noteY,w,24,14,Ice);
+                Txt("默认沿用上次主枪（当前："+Models[preferredPrimary]+"），阵亡 2.5s 可按 1-5 更换。",x,noteY,w,24,14,Ice);
             }
-            return MenuLayout.SettingsContentEnd(y,page,compact,true,preferredMode==1);
+            return MenuLayout.SettingsContentEnd(y,page,compact,true,true);
+        }
+        void DrawPrimaryPickerStrip(float x,float y,float w,float h)
+        {
+            float sw=(w-(PrimaryCount-1)*4f)/PrimaryCount;
+            for(int i=0;i<PrimaryCount;i++){
+                var sr=new Rect(x+(sw+4f)*i,y,sw,h);
+                bool over=sr.Contains(Event.current.mousePosition);
+                bool sel=preferredPrimary==i;
+                Box(sr.x,sr.y,sw,h,sel?Acid:A(Paper,over?.22f:.10f));
+                if(sel)Box(sr.x,sr.y,sw,3f,Ink);
+                Txt(Models[i],sr.x,sr.y,sw,h,13,sel?Ink:Paper,1,1);
+                if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
+                    preferredPrimary=i;armoryWeapon=i;Save();Event.current.Use();sound.Cue("click");
+                }
+            }
         }
         static string Percent(float value)=>Mathf.RoundToInt(value*100)+"%";
         void Menu(bool overlay)
@@ -381,45 +401,66 @@ namespace Skybreak
             bool armorySide=panel==Panel.Settings && (page==3 || page==4);
             float margin=Mathf.Max(58,W*.067f);
             float w=414;
-            float left=armorySide?(W-w-margin):margin;
+            float left=margin;
             float y=H*.5f-308;
             if(!armorySide)Box(0,0,W,H,Color.white,fade);
-            else Box(left-34,0,W-(left-34),H,A(Ink,.86f));
+            else Box(0,0,left+w+34,H,A(Ink,.86f));
             if(overlay && !armorySide)Box(0,0,W,H,A(Ink,.47f));
             float top=H*.5f-385;
             Logo(margin+4,top+7,.69f);
             Txt("SKYBREAK    /    "+Sectors[stage].Substring(Sectors[stage].Length-2),margin+57,top-4,290,42,18,Paper,0,2);
-            if(armorySide)DrawArmoryViewport(margin,top+52,left-margin-54,H-(top+52)-88);
+            if(armorySide)DrawArmoryViewport(left+w+54,top+52,W-(left+w+54)-margin,H-(top+52)-88);
             if(!overlay){
                 Box(W-256,top-3,181,41,A(Ink,.76f));
                 Box(W-238,top+13,8,8,preferredMode==1?TeamColor(0):Acid);
                 Txt(ModeNames[Mathf.Clamp(preferredMode,0,1)],W-222,top-3,139,41,14,Paper,1,1);
             }
             if(panel==Panel.Main&&!overlay){
-                Txt("SKYBREAK",left-8,y+3,744,134,98,Paper,0,3);
-                Box(left+4,y+140,53,5,Acid);
-                Txt("断   空",left+74,y+117,180,48,26,Paper,0,1);
-                Txt(Maps[stage]+"     /     "+ModeNames[Mathf.Clamp(preferredMode,0,1)],left+192,y+122,337,42,16,Muted);
-                float m=y+(compact?150:201);
-                if(Button("快速开战",preferredMode==1?"团队竞技 · 蓝队 vs 橙队":"默认 "+practiceBots+" 个机器人",left,m,w,compact?54:64,true)){Begin(false);return;}
-                if(compact){
-                    float row=m+58;
-                    if(Button("闯关模式","5 关突围 · "+Campaign.UnlockedCount+"/5",left,row,w,40))panel=Panel.Campaign; row+=44;
-                    if(Button("切换地图","左右预览  ·  M",left,row,w,40))panel=Panel.Maps; row+=44;
-                    if(Button("创建房间","局域网 / 跨网码",left,row,w,40))panel=Panel.Room; row+=44;
-                    if(Button("加入房间","输入房主地址",left,row,w,40))panel=Panel.Join; row+=44;
-                    if(Button("操作指南","键鼠与胜负",left,row,w,40))panel=Panel.Controls; row+=44;
-                    if(Button("游戏设置","画面与辅助",left,row,w,40))panel=Panel.Settings; row+=44;
-                    if(Button("退出游戏","返回桌面",left,row,w,40)){Save();Application.Quit();}
+                Txt("SKYBREAK",left-8,y-10,744,116,88,Paper,0,3);
+                Box(left+4,y+112,53,5,Acid);
+                Txt("断   空",left+74,y+92,160,44,24,Paper,0,1);
+                Txt(Maps[stage]+"   /   "+ModeNames[Mathf.Clamp(preferredMode,0,1)],left+186,y+97,320,36,15,Muted);
+                // 左侧统一放主武器选择与模式快切（默认记住上一把所选主枪）
+                float pickY=y+140;
+                Txt("主武器（默认沿用上把："+Models[preferredPrimary]+"）",left,pickY,w,20,13,Ice,0,1);
+                DrawPrimaryPickerStrip(left,pickY+22,w,compact?28:32);
+                float ruleY=pickY+(compact?54:59);
+                float halfW=(w-6f)*.5f;
+                var mRect=new Rect(left,ruleY,halfW,compact?28:31);
+                bool mOver=mRect.Contains(Event.current.mousePosition);
+                Box(mRect.x,mRect.y,mRect.width,mRect.height,A(Paper,mOver?.22f:.10f));
+                Box(mRect.x,mRect.y,3,mRect.height,preferredMode==1?TeamColor(0):Acid);
+                Txt("模式："+ModeNames[Mathf.Clamp(preferredMode,0,1)],mRect.x+10,mRect.y,mRect.width-14,mRect.height,13,Paper,0,1);
+                if(mOver && Event.current.type==EventType.MouseDown && Event.current.button==0){preferredMode=1-preferredMode;Save();Event.current.Use();sound.Cue("click");}
+                var rRect=new Rect(left+halfW+6f,ruleY,halfW,compact?28:31);
+                bool rOver=rRect.Contains(Event.current.mousePosition);
+                Box(rRect.x,rRect.y,rRect.width,rRect.height,A(Paper,rOver?.22f:.10f));
+                if(preferredMode==0){
+                    string ffaTag=(ffaPrimaryOnly==1?"仅主枪":"全装备")+" · "+(ffaFreeSwitch==1?"局内切枪":"死后可换");
+                    Txt(ffaTag,rRect.x+8,rRect.y,rRect.width-12,rRect.height,12,Acid,1,1);
+                    if(rOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
+                        int nextBits=(CurrentFfaRuleBits+1)&3;
+                        ffaPrimaryOnly=nextBits&1;ffaFreeSwitch=(nextBits>>1)&1;
+                        Save();Event.current.Use();sound.Cue("click");
+                    }
                 }else{
-                    if(Button("闯关模式","5 关突围 · "+Campaign.UnlockedCount+"/5",left,m+72,w,52))panel=Panel.Campaign;
-                    if(Button("切换地图","左右预览  ·  M",left,m+130,w,50))panel=Panel.Maps;
-                    if(Button("创建房间","局域网 / 跨网码",left,m+186,w,50))panel=Panel.Room;
-                    if(Button("加入房间","输入房主地址",left,m+242,w,50))panel=Panel.Join;
-                    if(Button("操作指南","键鼠与胜负",left,m+298,w,46))panel=Panel.Controls;
-                    if(Button("游戏设置","画面与辅助",left,m+350,w,46))panel=Panel.Settings;
-                    if(Button("退出游戏","返回桌面",left,m+402,w,46)){Save();Application.Quit();}
+                    Txt("阵营："+TeamChoiceNames[Mathf.Clamp(teamChoice,0,2)],rRect.x+8,rRect.y,rRect.width-12,rRect.height,12,TeamColor(0),1,1);
+                    if(rOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
+                        teamChoice=(teamChoice+1)%3;Save();Event.current.Use();sound.Cue("click");
+                    }
                 }
+                float m=ruleY+(compact?34:40);
+                string playHint=preferredMode==1?"团队分队 · 蓝队 vs 橙队":(ffaPrimaryOnly==1?"仅主枪":"全装备")+" · "+(ffaFreeSwitch==1?"局内切枪":"死后换枪")+" · "+practiceBots+" AI";
+                if(Button("快速开战",playHint,left,m,w,compact?48:56,true)){Begin(false);return;}
+                float row=m+(compact?52:62);
+                float btnH=compact?36:43, step=compact?40:47;
+                if(Button("闯关模式","5 关突围 · "+Campaign.UnlockedCount+"/5",left,row,w,btnH))panel=Panel.Campaign; row+=step;
+                if(Button("切换地图","左右预览  ·  M",left,row,w,btnH))panel=Panel.Maps; row+=step;
+                if(Button("创建房间","局域网 / 跨网码",left,row,w,btnH))panel=Panel.Room; row+=step;
+                if(Button("加入房间","输入房主地址",left,row,w,btnH))panel=Panel.Join; row+=step;
+                if(Button("操作指南","键鼠与胜负",left,row,w,btnH))panel=Panel.Controls; row+=step;
+                if(Button("游戏设置","画面与辅助",left,row,w,btnH))panel=Panel.Settings; row+=step;
+                if(Button("退出游戏","返回桌面",left,row,w,btnH)){Save();Application.Quit();}
             }else if(panel==Panel.Main){
                 Txt("暂停菜单",left,y+31,w,86,52,Paper,0,1);
                 Txt(hosting||client?"联机对局仍在进行":"已暂停单人对局",left,y+129,w,36,19,Muted);
@@ -483,6 +524,11 @@ namespace Skybreak
                         nextY+=rowH+5f;
                         if(Stepper("团队目标",tdmGoal+" 击杀",ref tdmGoal,15,50,left,nextY,w,rowH))Save();
                         nextY+=rowH+5f;
+                    }else{
+                        if(Stepper("大乱斗装备",FfaEquipNames[Mathf.Clamp(ffaPrimaryOnly,0,1)],ref ffaPrimaryOnly,0,1,left,nextY,w,rowH,true))Save();
+                        nextY+=rowH+5f;
+                        if(Stepper("大乱斗换枪",FfaSwitchNames[Mathf.Clamp(ffaFreeSwitch,0,1)],ref ffaFreeSwitch,0,1,left,nextY,w,rowH,true))Save();
+                        nextY+=rowH+5f;
                     }
                     float botsY=nextY;
                     Stepper("机器人",botCount+" 人",ref botCount,0,7,left,botsY,w,rowH);
@@ -499,19 +545,19 @@ namespace Skybreak
                     float halfW=w*0.485f;
                     if(Button("局域网开启","TCP 27941",left,startY,halfW,startH,false)) {Begin(true);return;}
                     if(Button("跨网房间码开启","内置 EasyTier · "+easyTierRoomCode,left+w-halfW,startY,halfW,startH,true)) {BeginEasyTierHost();return;}
-                    contentEnd=MenuLayout.RoomContentEnd(y,compact,preferredMode==1);
+                    contentEnd=MenuLayout.RoomContentEnd(y,compact,true);
                 }
                 if(panel==Panel.Join){
                     playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,y,w);
-                    float addrY=y+MenuLayout.EntryHeight+(compact?12f:18f);
+                    float addrY=y+MenuLayout.EntryHeight+(compact?10f:14f);
                     address=Entry("房主 IPv4 / 端口 / 6位跨网房间码",address,21,left,addrY,w);
-                    float note1Y=addrY+MenuLayout.EntryHeight+10f;
-                    Txt("支持局域网 IPv4、IPv4:端口，或 6 位跨网房间码（内置 EasyTier）。",left,note1Y,w+220,26,17,Muted);
-                    Txt("例如 192.168.1.20、1.2.3.4:37941 或 K7M9P2。",left,note1Y+28f,w+200,26,17,Muted);
-                    float joinY=note1Y+64f;
-                    float joinH=compact?56f:64f;
+                    float pickY=addrY+MenuLayout.EntryHeight+8f;
+                    Txt("首发主枪（默认沿用上把）",left,pickY,w,20,13,Ice,0,1);
+                    DrawPrimaryPickerStrip(left,pickY+22f,w,compact?28f:32f);
+                    float joinY=pickY+(compact?56f:62f);
+                    float joinH=compact?54f:62f;
                     if(Button("连接房间","局域网直连  ·  房间码自动内置穿透",left,joinY,w,joinH,true)){Join();return;}
-                    contentEnd=MenuLayout.JoinContentEnd(y,compact);
+                    contentEnd=joinY+joinH;
                 }
                 if(panel==Panel.Settings)contentEnd=Options(left,y,w,compact);
                 if(panel==Panel.Controls){

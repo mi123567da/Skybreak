@@ -207,16 +207,15 @@ namespace Skybreak
             if (gun.foreEnd != null) gun.foreEnd.localPosition = Vector3.zero;
             if (gun.magazine != null) { gun.magazine.SetLocalPositionAndRotation(gun.magSocket, Quaternion.identity); }
             movingHand = !gun.isMelee && !gun.isPistol && !gun.isGrenade;
-            // 按 ConsoleUI 左侧 3D 视口矩形计算 NDC 中心，确保 8 件装备完整居中且不被左右边栏裁切。
+            // 按 ConsoleUI 右侧 3D 视口矩形计算 NDC 中心（左侧固定放全部菜单按钮），确保 8 件装备完整居中且不被裁切。
             int idx = (uint)weapon < (uint)rigs.Length ? weapon : 0;
             float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
             float aspect = sw / sh;
             float uiScale = Mathf.Min(sw / 1440f, sh / 900f);
             float uiW = sw / uiScale, uiH = sh / uiScale;
             float margin = Mathf.Max(58f, uiW * .067f);
-            float rightPanelLeft = uiW - 414f - margin;
-            float vpLeft = margin;
-            float vpRight = Mathf.Max(vpLeft + 220f, rightPanelLeft - 54f);
+            float vpLeft = margin + 414f + 54f;
+            float vpRight = Mathf.Max(vpLeft + 220f, uiW - margin);
             float vpTop = uiH * .5f - 385f + 52f + 64f;
             float vpBottom = uiH - 88f - 76f;
             float ndcX = ((vpLeft + vpRight) * .5f / uiW) * 2f - 1f;

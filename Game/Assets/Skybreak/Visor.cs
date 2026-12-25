@@ -16,7 +16,9 @@ namespace Skybreak
         static string Number(int n)=>n>=0 && n<Plain.Length ? Plain[n] : n.ToString();
         static string TwoDigits(int n)=>n>=0 && n<Padded.Length ? Padded[n] : n.ToString("00");
         static readonly string[] SlotPrimaryLabels={"1 AX-30","1 SG-7","1 VX-45","1 MR-12","1 SR-9"};
+        static readonly string[] SlotOnlyPrimaryLabels={"1 AX-30 · 仅主枪","1 SG-7 · 仅主枪","1 VX-45 · 仅主枪","1 MR-12 · 仅主枪","1 SR-9 · 仅主枪"};
         static readonly string[] SlotGrenadeLabels={"4 HE-1 0","4 HE-1 1","4 HE-1 2"};
+        static readonly string[] FreeGrenadeLabels={"8 HE-1 0","8 HE-1 1","8 HE-1 2"};
         static readonly string[] GrenadeCountLabels={"x0","x1","x2"};
         static readonly string[] DeathPickLabels={"1 AX-30","2 SG-7","3 VX-45","4 MR-12","5 SR-9"};
         static readonly string[] GrenadeDistLabels={"1m","2m","3m","4m","5m","6m","7m"};
@@ -70,8 +72,8 @@ namespace Skybreak
             }
             if(readyNotice>0 || hosting || client || tdm){
                 string info=hosting?"房主   /   "+localAddress:client?"联机   /   "+address:
-                    tdm?(me.faction==0?"蓝队   ·   团队竞技":"橙队   ·   团队竞技")+"   ·   TAB 战绩   ·   ESC 菜单":
-                    "单人练习     ·     TAB   战绩     ·     ESC   菜单";
+                    tdm?(me.faction==0?"蓝队   ·   团队分队":"橙队   ·   团队分队")+"   ·   TAB 战绩   ·   ESC 菜单":
+                    "自由大乱斗     ·     TAB   战绩     ·     ESC   菜单";
                 Txt(info,36,28,650,32,16,tdm?TeamColor(me.faction):Paper,0,1,true);
             }
             DrawVideoStats();
@@ -149,17 +151,47 @@ namespace Skybreak
                 Txt(stock>=0 && stock<Reserve.Length?Reserve[stock]:"/  "+stock,bx+259,by+21,80,43,20,Paper,0,1);
                 Box(bx+168,by+69,158f*me.clip[gunIndex]/Mathf.Max(1,Mag[gunIndex]),3,empty?Rust:Acid);
             }
-            float slotW=83f, slotStep=88.3f;
-            for(int s=0;s<4;s++){
-                int wId=WeaponOfSlot(me,s);
-                bool activeSlot=gunIndex==wId;
-                bool hasItem=!IsGrenade(wId) || me.clip[WeaponGrenade]>0;
-                float px=bx+s*slotStep;
-                Box(px,by-27,slotW,23,A(Ink,activeSlot?.92f:hasItem?.68f:.38f));
-                if(activeSlot)Box(px,by-27,slotW,2,Acid);
-                int gc=Mathf.Clamp(me.clip[WeaponGrenade],0,SlotGrenadeLabels.Length-1);
-                string label=s==0?SlotPrimaryLabels[Mathf.Clamp(wId,0,PrimaryCount-1)]:s==1?"2 P-19":s==2?"3 BF-1":SlotGrenadeLabels[gc];
-                Txt(label,px,by-27,slotW,23,11,activeSlot?Acid:hasItem?Paper:Muted,1,1);
+            if(IsFfaPrimaryOnly && !IsFfaFreeSwitch){
+                int pIdx=Mathf.Clamp(me.primaryGun,0,PrimaryCount-1);
+                Box(bx,by-27,boxW,23,A(Ink,.92f));
+                Box(bx,by-27,boxW,2,Acid);
+                Txt(SlotOnlyPrimaryLabels[pIdx],bx,by-27,boxW,23,12,Acid,1,1);
+            }else if(IsFfaFreeSwitch){
+                float pW=(boxW-16f)/5f;
+                for(int s=0;s<PrimaryCount;s++){
+                    bool activeSlot=gunIndex==s;
+                    float px=bx+s*(pW+4f);
+                    Box(px,by-27,pW,23,A(Ink,activeSlot?.92f:.68f));
+                    if(activeSlot)Box(px,by-27,pW,2,Acid);
+                    Txt(DeathPickLabels[s],px,by-27,pW,23,11,activeSlot?Acid:Paper,1,1);
+                }
+                if(!IsFfaPrimaryOnly){
+                    float tW=(boxW-8f)/3f;
+                    int gc=Mathf.Clamp(me.clip[WeaponGrenade],0,FreeGrenadeLabels.Length-1);
+                    for(int s=0;s<3;s++){
+                        int wId=WeaponPistol+s;
+                        bool activeSlot=gunIndex==wId;
+                        bool hasItem=!IsGrenade(wId) || me.clip[WeaponGrenade]>0;
+                        float px=bx+s*(tW+4f);
+                        Box(px,by-53,tW,22,A(Ink,activeSlot?.92f:hasItem?.68f:.38f));
+                        if(activeSlot)Box(px,by-53,tW,2,Acid);
+                        string label=s==0?"6 P-19":s==1?"7 BF-1":FreeGrenadeLabels[gc];
+                        Txt(label,px,by-53,tW,22,11,activeSlot?Acid:hasItem?Paper:Muted,1,1);
+                    }
+                }
+            }else{
+                float slotW=83f, slotStep=88.3f;
+                for(int s=0;s<4;s++){
+                    int wId=WeaponOfSlot(me,s);
+                    bool activeSlot=gunIndex==wId;
+                    bool hasItem=!IsGrenade(wId) || me.clip[WeaponGrenade]>0;
+                    float px=bx+s*slotStep;
+                    Box(px,by-27,slotW,23,A(Ink,activeSlot?.92f:hasItem?.68f:.38f));
+                    if(activeSlot)Box(px,by-27,slotW,2,Acid);
+                    int gc=Mathf.Clamp(me.clip[WeaponGrenade],0,SlotGrenadeLabels.Length-1);
+                    string label=s==0?SlotPrimaryLabels[Mathf.Clamp(wId,0,PrimaryCount-1)]:s==1?"2 P-19":s==2?"3 BF-1":SlotGrenadeLabels[gc];
+                    Txt(label,px,by-27,slotW,23,11,activeSlot?Acid:hasItem?Paper:Muted,1,1);
+                }
             }
             if(!melee && !utility && (me.reload>0 || empty)){
                 Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);

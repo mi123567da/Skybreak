@@ -72,11 +72,11 @@ namespace Skybreak
                 float vertGrad=Mathf.SmoothStep(0f,1f,v);
                 for(int x=0;x<tw;x++){
                     float u=(x+.5f)/tw;
-                    float dx=(u-.33f)*1.35f;
+                    float dx=(u-.67f)*1.35f;
                     float dy=(v-.50f)*1.05f;
                     float dist=Mathf.Sqrt(dx*dx+dy*dy);
                     float spot=Mathf.Exp(-dist*dist*3.1f);
-                    float ex=(u-.38f)*1.6f;
+                    float ex=(u-.62f)*1.6f;
                     float ey=(v-.50f)*1.55f;
                     float vig=Mathf.Clamp01(Mathf.Sqrt(ex*ex+ey*ey)*.78f);
                     var baseCol=Color.Lerp(edgeCol,topMist,vertGrad*.65f);
