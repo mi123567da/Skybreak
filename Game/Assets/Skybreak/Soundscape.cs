@@ -48,6 +48,12 @@ namespace Skybreak
         uint variation = 7109;
         int foot, previousGun = -1;
         double lastPlayer = -1, lastField = -1, lastContact = -1;
+        public float MusicLevel { get; set; } = .85f;
+        public float SfxLevel { get; set; } = 1f;
+        public float AmbientLevel { get; set; } = .85f;
+        public float CueLevel { get; set; } = 1f;
+        public bool CombatMusicEnabled { get; set; }
+        public int AudioProfile { get; set; }
 
         public void Init()
         {
@@ -209,18 +215,22 @@ namespace Skybreak
             else if (theme != null && menu) UploadBlock(score, ref theme, MenuBlock);
 
             float dt = Mathf.Min(Time.unscaledDeltaTime, .05f);
+            float ambScale = Mathf.Clamp01(AmbientLevel) * (AudioProfile == 1 ? .62f : AudioProfile == 2 ? 1.15f : 1f);
             if (air.clip != null)
             {
                 if (!air.isPlaying) air.Play();
-                float goal = menu ? .038f : .068f;
-                if (air.volume != goal) air.volume = Mathf.MoveTowards(air.volume, goal, dt * .065f);
+                float goal = (menu ? .038f : .068f) * ambScale;
+                if (air.volume != goal) air.volume = Mathf.MoveTowards(air.volume, goal, dt * .12f);
             }
             if (theme != null || score.clip == null) return;
-            if (menu && !score.isPlaying) score.Play();
-            if (menu || score.volume > 0f)
+            float musicScale = Mathf.Clamp01(MusicLevel);
+            bool wantMusic = (menu || CombatMusicEnabled) && musicScale > .001f;
+            if (wantMusic && !score.isPlaying) score.Play();
+            float musicGoal = wantMusic ? (menu ? .24f : .085f) * musicScale : 0f;
+            if (wantMusic || score.volume > 0f)
             {
-                score.volume = Mathf.MoveTowards(score.volume, menu ? .225f : 0f, dt * (menu ? .23f : .55f));
-                if (!menu && score.volume <= 0f) score.Stop();
+                score.volume = Mathf.MoveTowards(score.volume, musicGoal, dt * (wantMusic ? .28f : .55f));
+                if (!wantMusic && score.volume <= 0f && score.isPlaying) score.Stop();
             }
         }
 
@@ -267,7 +277,9 @@ namespace Skybreak
             int take = next[bank];
             next[bank] = (take + 1) % Takes;
             double now = AudioSettings.dspTime;
-            float gain = GunGain(weapon, mine, now - (mine ? lastPlayer : lastField), weapon == previousGun);
+            float sfxScale = Mathf.Clamp01(SfxLevel) * (AudioProfile == 2 ? 1.14f : AudioProfile == 1 ? .90f : 1f);
+            float gain = GunGain(weapon, mine, now - (mine ? lastPlayer : lastField), weapon == previousGun) * sfxScale;
+            if (gain <= .001f) return;
             if (mine) { lastPlayer = now; previousGun = weapon; }
             else lastField = now;
             float spread = weapon == 2 ? .025f : weapon == 3 ? .017f : .037f;
@@ -277,20 +289,33 @@ namespace Skybreak
         public void Step(Vector3 pos, bool mine, bool crouch = false)
         {
             if (rack == null || !isActiveAndEnabled) return;
-            float gain = (mine ? .123f : .15f) * (crouch ? .55f : 1f);
+            float stepScale = Mathf.Clamp01(AmbientLevel) * (AudioProfile == 1 ? 1.38f : 1f);
+            float gain = (mine ? .123f : .15f) * (crouch ? .55f : 1f) * stepScale;
+            if (gain <= .001f) return;
             Play(mine ? local : world, steps[foot++ & 3], pos, gain, .085f, AudioSettings.dspTime);
         }
 
         public void Explode(Vector3 pos)
         {
             if (rack == null || !isActiveAndEnabled || !cues.TryGetValue("explode", out var clip)) return;
-            Play(world, clip, pos, .78f, .04f, AudioSettings.dspTime);
+            float sfxScale = Mathf.Clamp01(SfxLevel) * (AudioProfile == 2 ? 1.18f : 1f);
+            if (sfxScale <= .001f) return;
+            Play(world, clip, pos, .78f * sfxScale, .04f, AudioSettings.dspTime);
         }
 
         public void Bounce(Vector3 pos)
         {
             if (rack == null || !isActiveAndEnabled || !cues.TryGetValue("bounce", out var clip)) return;
-            Play(world, clip, pos, .28f, .09f, AudioSettings.dspTime);
+            float sfxScale = Mathf.Clamp01(SfxLevel);
+            if (sfxScale <= .001f) return;
+            Play(world, clip, pos, .28f * sfxScale, .09f, AudioSettings.dspTime);
+        }
+
+        public void PreviewAudio()
+        {
+            if (rack == null || !isActiveAndEnabled) return;
+            Shot(Vector3.zero, 0, true);
+            Cue("head");
         }
 
         public void Cue(string id)
@@ -313,6 +338,10 @@ namespace Skybreak
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
+            bool isCombatSfx = id == "reload" || id == "reload_done" || id == "bolt" || id == "butterfly" || id == "pin" || id == "knife_slash" || id == "knife_heavy" || id == "knife_hit" || id == "throw" || id == "explode" || id == "jump" || id == "switch" || id == "empty";
+            float bus = isCombatSfx ? Mathf.Clamp01(SfxLevel) : Mathf.Clamp01(CueLevel);
+            gain *= bus;
+            if (gain <= .001f) return;
             Play(feedback, clip, Vector3.zero, gain, 0f, now);
         }
 
@@ -634,15 +663,21 @@ namespace Skybreak
                         s.Tone(.018, .12, 231, 113, .27f, .001, 5.2);
                         break;
                     case "hit": case "head":
-                        s.Dust(0, .052, 720, 4300, .91f);
-                        s.Tone(0, .068, 1240, 490, .32f, .001);
-                        s.Tone(.012, .094, 730, 356, .28f);
-                        if (id == "head") s.Bell(.026, 1174.66, .28f, .294);
+                        s.Dust(0, .048, 860, 4900, 1.02f, .0008, 5.5);
+                        s.Tone(0, .064, 1340, 520, .36f, .0009);
+                        s.Tone(.010, .088, 760, 340, .30f);
+                        if (id == "head")
+                        {
+                            s.Tone(0, .07, 2349.32, 1760, .24f, .0008, 6.2);
+                            s.Bell(.018, 1174.66, .34f, .31);
+                            s.Bell(.036, 1760.0, .22f, .26);
+                        }
                         break;
                     case "kill":
-                        s.Tone(0, .183, 285, 83, .44f);
-                        s.Bell(.012, 587.33, .35f, .33);
-                        s.Bell(.092, 880, .32f, .53);
+                        s.Tone(0, .19, 260, 68, .52f, .0015, 4.8);
+                        s.Bell(.010, 587.33, .38f, .34);
+                        s.Bell(.078, 880.0, .35f, .46);
+                        s.Bell(.146, 1174.66, .24f, .52);
                         break;
                     case "down":
                         s.Tone(0, .88, 217, 46, .61f, .012);
@@ -802,12 +837,18 @@ namespace Skybreak
                             s.Dust(at + .76 * beat, .076, 1900, 5200, .053f, .002, 5, -.41f);
                     }
                     double note = chords[c, melody[bar]] * 2;
-                    s.Bell(t + .75 * beat, note, .107f, 1.43, -.29f);
-                    s.Bell(t + 1.5 * beat, note, .035f, 1.07, .62f);
+                    s.Bell(t + .75 * beat, note, .118f, 1.46, -.31f);
+                    s.Bell(t + 1.5 * beat, note, .044f, 1.12, .62f);
                     if (bar != 7)
-                        s.Bell(t + 2.5 * beat, chords[c, melody[7 - bar]] * 2, .079f, 1.35, .36f);
+                        s.Bell(t + 2.5 * beat, chords[c, melody[7 - bar]] * 2, .088f, 1.38, .38f);
+                    if (bar >= 4)
+                    {
+                        // Second half harmonic lift: airy upper-octave arpeggio sparkle.
+                        s.Bell(t + 1.0 * beat, chords[c, (bar + 1) & 3] * 4, .034f, .92, .48f);
+                        s.Bell(t + 3.0 * beat, chords[c, (bar + 2) & 3] * 4, .038f, 1.08, -.46f);
+                    }
                 }
-                s.Finish(.48f);
+                s.Finish(.52f);
             }
         }
     }

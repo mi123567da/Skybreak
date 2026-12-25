@@ -231,7 +231,7 @@ namespace Skybreak
             var holder = new GameObject("Loadout"); holder.transform.SetParent(view.transform, false);
             gun = holder.AddComponent<ViewGun>(); ApplyWeaponSkin(); gun.Init(view);
             effects = gameObject.AddComponent<ImpactFX>(); effects.Init();
-            sound = gameObject.AddComponent<Soundscape>(); sound.Init();
+            sound = gameObject.AddComponent<Soundscape>(); sound.Init(); ApplyAudioSettings();
             Bind();
             ConfigureCameras();
             Home();
@@ -248,6 +248,7 @@ namespace Skybreak
         partial void SaveAccessibilitySettings();
         partial void ConfigureAccessibilityBindings();
         partial void ApplyAccessibilityVideo();
+        partial void ApplyAudioSettings();
         partial void ApplyWeaponSkin();
         partial void ReleaseAccessibility();
         partial void ResetMenuRebind();

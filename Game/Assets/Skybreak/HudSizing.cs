@@ -94,6 +94,15 @@ namespace Skybreak
                 float noteY=resetY+btnH+6f;
                 return noteY+24f;
             }
+            if(page==5){
+                float step=compact?47f:49f;
+                float modeY=cy+step*5f;
+                float rH=compact?36f:40f;
+                float profY=modeY+rH+4f;
+                float actY=profY+rH+6f;
+                float actH=compact?36f:40f;
+                return actY+actH+24f;
+            }
             float colorY=cy+56f;
             float visionY=colorY+rowH+6f;
             float nextY3=visionY+rowH+6f;

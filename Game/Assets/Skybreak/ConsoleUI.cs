@@ -226,7 +226,7 @@ namespace Skybreak
                 else CompleteFirstRun(false);
             }
         }
-        static readonly string[] Pages={"操作","画面","瞄准","辅助","武器库"};
+        static readonly string[] Pages={"操作","画面","瞄准","辅助","武器库","音频"};
         bool CompactMenu => MenuLayout.IsCompact(Screen.width,Screen.height);
         void DrawArmoryViewport(float x,float y,float w,float h)
         {
@@ -275,13 +275,14 @@ namespace Skybreak
         }
         float Options(float x,float y,float w,bool compact)
         {
-            float cell=(w-24)/5;
-            for(int i=0;i<5;i++){
-                var area=new Rect(x+(cell+6)*i,y,cell,MenuLayout.TabBarHeight);
+            int tabCount=Pages.Length;
+            float cell=(w-(tabCount-1)*5f)/tabCount;
+            for(int i=0;i<tabCount;i++){
+                var area=new Rect(x+(cell+5f)*i,y,cell,MenuLayout.TabBarHeight);
                 bool over=area.Contains(Event.current.mousePosition);
                 bool chosen=page==i;
                 Box(area.x,y,cell,MenuLayout.TabBarHeight,chosen?Acid:A(Paper,over?.21f:.095f));
-                Txt(Pages[i],area.x,y,cell,MenuLayout.TabBarHeight,16,chosen?Ink:Paper,1,1);
+                Txt(Pages[i],area.x,y,cell,MenuLayout.TabBarHeight,15,chosen?Ink:Paper,1,1);
                 if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
                     page=i;Event.current.Use();sound.Cue("click");Save();
                 }
@@ -291,8 +292,8 @@ namespace Skybreak
             if(page==0){
                 float step=MenuLayout.SliderStep(compact,0);
                 Slider("鼠标灵敏度",x,cy,w,ref sensitivity,.025f,.30f,(sensitivity*100).ToString("0.0"));
-                Slider("主音量",x,cy+step,w,ref volume,0,1,Percent(volume));
-                if(!testing)AudioListener.volume=volume;
+                Slider("主音量",x,cy+step,w,ref volume,0,1,audioMuted==1?"已静音":Percent(volume));
+                ApplyAudioSettings();
                 float rH=compact?40f:44f;
                 float modeY=cy+step*2f+4f;
                 if(Stepper("对战模式",ModeNames[Mathf.Clamp(preferredMode,0,1)],ref preferredMode,0,1,x,modeY,w,rH,true))Save();
@@ -384,7 +385,7 @@ namespace Skybreak
                 if(Button("恢复辅助默认","重置准星与色觉",x,resetY,w,resetH)){
                     crosshairSize=1;crosshairColor=0;visionMode=0;RefreshTeamVisuals();Save();
                 }
-            }else{
+            }else if(page==4){
                 float rH=compact?40f:44f;
                 if(Stepper("当前枪械",Models[armoryWeapon],ref armoryWeapon,0,Weapons-1,x,cy,w,rH,true)){
                     ApplyWeaponSkin();
@@ -445,6 +446,34 @@ namespace Skybreak
                 }
                 float noteY=resetY+btnH+6f;
                 Txt("默认沿用上次主枪（当前："+Models[preferredPrimary]+"），阵亡 2.5s 可按 1-5 更换。",x,noteY,w,24,14,Ice);
+            }else{
+                float step=compact?47f:49f;
+                Slider("主音量",x,cy,w,ref volume,0,1,audioMuted==1?"已静音":Percent(volume));
+                Slider("背景音乐",x,cy+step,w,ref musicVolume,0,1,Percent(musicVolume));
+                Slider("枪械与战斗音效",x,cy+step*2f,w,ref sfxVolume,0,1,Percent(sfxVolume));
+                Slider("环境风声与脚步",x,cy+step*3f,w,ref ambientVolume,0,1,Percent(ambientVolume));
+                Slider("命中与提示音",x,cy+step*4f,w,ref cueVolume,0,1,Percent(cueVolume));
+                float modeY=cy+step*5f;
+                float rH=compact?36f:40f;
+                if(Stepper("局内背景音乐",CombatMusicNames[Mathf.Clamp(combatMusic,0,1)],ref combatMusic,0,1,x,modeY,w,rH,true))Save();
+                float profY=modeY+rH+4f;
+                if(Stepper("音效混音风格",AudioProfileNames[Mathf.Clamp(audioProfile,0,AudioProfileNames.Length-1)],ref audioProfile,0,AudioProfileNames.Length-1,x,profY,w,rH,true))Save();
+                ApplyAudioSettings();
+                float actY=profY+rH+6f;
+                float actH=compact?36f:40f;
+                float thirdW=(w-12f)/3f;
+                if(Button(audioMuted==1?"恢复声音":"一键静音","",x,actY,thirdW,actH,audioMuted==1)){
+                    audioMuted=audioMuted==1?0:1;ApplyAudioSettings();Save();
+                }
+                if(Button("试听音效","",x+thirdW+6f,actY,thirdW,actH)){
+                    if(audioMuted==1){audioMuted=0;ApplyAudioSettings();}
+                    sound?.PreviewAudio();
+                }
+                if(Button("恢复默认","",x+(thirdW+6f)*2f,actY,thirdW,actH)){
+                    volume=.85f;musicVolume=.85f;sfxVolume=1f;ambientVolume=.85f;cueVolume=1f;combatMusic=0;audioProfile=0;audioMuted=0;
+                    ApplyAudioSettings();Save();
+                }
+                Txt("支持分轨实时调节；“竞技脚步优先”会增强脚步并压低环境风声。",x,actY+actH+4f,w,20,13,Ice,0,1);
             }
             return MenuLayout.SettingsContentEnd(y,page,compact,true,true);
         }

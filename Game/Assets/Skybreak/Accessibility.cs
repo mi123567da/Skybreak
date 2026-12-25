@@ -13,7 +13,11 @@ namespace Skybreak
         static readonly Color BaseRust=new Color32(255,101,58,255);
         static readonly string[] CrosshairColors={"跟随辅助色","白色","青色","黄色","紫色"};
         static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
+        static readonly string[] CombatMusicNames={"仅大厅播放","含局内轻节奏"};
+        static readonly string[] AudioProfileNames={"均衡标准","竞技脚步优先","影院重低音"};
         float crosshairSize=1;
+        float musicVolume=.85f,sfxVolume=1f,ambientVolume=.85f,cueVolume=1f;
+        int combatMusic,audioProfile,audioMuted;
         int crosshairColor,visionMode,weaponSkinIndex,armoryWeapon;
         readonly int[] weaponSkins=new int[Weapons];
         readonly int[] weaponOptics=new int[Weapons];
@@ -89,11 +93,31 @@ namespace Skybreak
                 if(p.rig!=null)p.rig.SetFaction(VisualFaction(p),visionMode);
         }
 
+        partial void ApplyAudioSettings()
+        {
+            if(!testing)AudioListener.volume=audioMuted==1?0f:Mathf.Clamp01(volume);
+            if(sound!=null){
+                sound.MusicLevel=Mathf.Clamp01(musicVolume);
+                sound.SfxLevel=Mathf.Clamp01(sfxVolume);
+                sound.AmbientLevel=Mathf.Clamp01(ambientVolume);
+                sound.CueLevel=Mathf.Clamp01(cueVolume);
+                sound.CombatMusicEnabled=combatMusic==1;
+                sound.AudioProfile=Mathf.Clamp(audioProfile,0,AudioProfileNames.Length-1);
+            }
+        }
+
         partial void LoadAccessibilitySettings()
         {
             crosshairSize=Mathf.Clamp(PlayerPrefs.GetFloat("crosshairSize",1),.65f,1.8f);
             crosshairColor=Mathf.Clamp(PlayerPrefs.GetInt("crosshairColor",0),0,CrosshairColors.Length-1);
             visionMode=Mathf.Clamp(PlayerPrefs.GetInt("visionMode",0),0,VisionModes.Length-1);
+            musicVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("sky_musicVol",.85f));
+            sfxVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("sky_sfxVol",1f));
+            ambientVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("sky_ambVol",.85f));
+            cueVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("sky_cueVol",1f));
+            combatMusic=Mathf.Clamp(PlayerPrefs.GetInt("sky_combatMusic",0),0,1);
+            audioProfile=Mathf.Clamp(PlayerPrefs.GetInt("sky_audioProfile",0),0,AudioProfileNames.Length-1);
+            audioMuted=Mathf.Clamp(PlayerPrefs.GetInt("sky_audioMuted",0),0,1);
             weaponSkinIndex=WeaponSkinIndexOf(PlayerPrefs.GetString("skybreak.weaponSkin",DefaultWeaponSkin));
             for(int i=0;i<Weapons;i++){
                 weaponSkins[i]=WeaponSkinIndexOf(PlayerPrefs.GetString("sky_wskin_"+i,WeaponSkinKey));
@@ -103,6 +127,7 @@ namespace Skybreak
                 ? Mathf.Clamp(PlayerPrefs.GetInt("renderScale",100),70,100)
                 : (preset==0?85:100);
             ApplyAccessibilityVideo();
+            ApplyAudioSettings();
         }
 
         partial void SaveAccessibilitySettings()
@@ -111,6 +136,13 @@ namespace Skybreak
             PlayerPrefs.SetFloat("crosshairSize",crosshairSize);
             PlayerPrefs.SetInt("crosshairColor",crosshairColor);
             PlayerPrefs.SetInt("visionMode",visionMode);
+            PlayerPrefs.SetFloat("sky_musicVol",musicVolume);
+            PlayerPrefs.SetFloat("sky_sfxVol",sfxVolume);
+            PlayerPrefs.SetFloat("sky_ambVol",ambientVolume);
+            PlayerPrefs.SetFloat("sky_cueVol",cueVolume);
+            PlayerPrefs.SetInt("sky_combatMusic",combatMusic);
+            PlayerPrefs.SetInt("sky_audioProfile",audioProfile);
+            PlayerPrefs.SetInt("sky_audioMuted",audioMuted);
             PlayerPrefs.SetString("skybreak.weaponSkin",WeaponSkinKey);
             for(int i=0;i<Weapons;i++){
                 PlayerPrefs.SetString("sky_wskin_"+i,WeaponSkinKeyOf(i));
