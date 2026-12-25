@@ -920,6 +920,89 @@ namespace Skybreak
                     EasyTierBridge.CustomRelay=prev;
                 }
             });
+            Case("v0.6.0 gunfire sets 1.5s mapRevealUntil window on shooter", () =>
+            {
+                var r = Practice(1);
+                var shooter = r.me;
+                var target = r.roster.First(p => p != shooter);
+                shooter.Place(Vector3.zero);
+                shooter.yaw = 0f; shooter.pitch = 0f;
+                shooter.shield = 0f; shooter.gun = 0; shooter.cool = 0f; shooter.reload = 0f;
+                shooter.clip[0] = 30; shooter.held = false; shooter.mapRevealUntil = 0f;
+                target.Place(new Vector3(0f, 0f, 10f));
+                target.yaw = 180f; target.shield = 0f; target.hp = 100; target.mapRevealUntil = 0f;
+                Time.unscaledTime = 5.0f;
+
+                r.Simulate(shooter, new Intent { attack = true, gun = 0 }, 1f / 60f);
+                Check(shooter.mapRevealUntil > 0f, "gunfire did not arm mapRevealUntil on shooter");
+                Check(Math.Abs(shooter.mapRevealUntil - (5.0f + 1.5f)) < 1e-4f,
+                    "gunfire reveal window must be now+1.5s, got " + shooter.mapRevealUntil);
+                Check(target.mapRevealUntil == 0f, "victim mapRevealUntil must stay 0 when shot at");
+                Check(target.hp < 100, "shot did not resolve against the placed target");
+
+                Time.unscaledTime = 6.0f;
+                shooter.cool = 0f; shooter.held = false;
+                r.Simulate(shooter, new Intent { attack = true, gun = 0 }, 1f / 60f);
+                Check(Math.Abs(shooter.mapRevealUntil - (6.0f + 1.5f)) < 1e-4f,
+                    "re-firing must refresh the window to now+1.5s, got " + shooter.mapRevealUntil);
+                Check(Time.time <= shooter.mapRevealUntil, "reveal expired before 1.5s");
+                Time.unscaledTime = 7.5f + 0.001f;
+                Check(Time.time > shooter.mapRevealUntil, "reveal did not expire after 1.5s");
+            });
+            Case("v0.6.0 Wave 5 weapon recoil hierarchy preserves VX < AX < MR < SG < SR with increased punch", () =>
+            {
+                float Wave5PeakPitch(int gun, float ad = 0f, float crouch = 0f)
+                {
+                    var spring = new FeelSpring();
+                    spring.PunchWeapon(gun, ad, crouch);
+                    float peak = 0f;
+                    const float dt = 1f / 240f;
+                    for (int i = 0; i < 240; i++)
+                    {
+                        spring.Step(dt);
+                        float mag = -spring.PitchOffset(1f);
+                        if (mag > peak) peak = mag;
+                    }
+                    return peak;
+                }
+
+                float vx = Wave5PeakPitch(2);
+                float ax = Wave5PeakPitch(0);
+                float mr = Wave5PeakPitch(3);
+                float sg = Wave5PeakPitch(1);
+                float sr = Wave5PeakPitch(4);
+                Check(vx < ax && ax < mr && mr < sg && sg < sr,
+                    $"Wave 5 recoil hierarchy broken: VX={vx:F3} AX={ax:F3} MR={mr:F3} SG={sg:F3} SR={sr:F3}");
+
+                Check(vx > 0.56f, $"VX-45 punch not increased over Wave 4 baseline 0.552: {vx:F3}");
+                Check(ax > 0.96f, $"AX-30 punch not increased over Wave 4 baseline 0.950: {ax:F3}");
+                Check(mr > 2.16f, $"MR-12 punch not increased over Wave 4 baseline 2.152: {mr:F3}");
+                Check(sg > 3.39f, $"SG-7 punch not increased over Wave 4 baseline 3.386: {sg:F3}");
+                Check(sr > 4.42f, $"SR-9 punch not increased over Wave 4 baseline 4.414: {sr:F3}");
+
+                var pVx = FeelSpring.GetWeaponProfile(2);
+                var pAx = FeelSpring.GetWeaponProfile(0);
+                var pMr = FeelSpring.GetWeaponProfile(3);
+                var pSg = FeelSpring.GetWeaponProfile(1);
+                var pSr = FeelSpring.GetWeaponProfile(4);
+                Check(pVx.PitchImpulse == -72f && pVx.PitchFrequency == 27f && pVx.YawImpulse == 38f && pVx.YawFrequency == 26f, "VX-45 Wave 5 profile mismatch");
+                Check(pAx.PitchImpulse == -96f && pAx.PitchFrequency == 21f && pAx.YawImpulse == 30f && pAx.YawFrequency == 22f, "AX-30 Wave 5 profile mismatch");
+                Check(pMr.PitchImpulse == -152f && pMr.PitchFrequency == 18f && pMr.YawImpulse == 24f && pMr.YawFrequency == 20f, "MR-12 Wave 5 profile mismatch");
+                Check(pSg.PitchImpulse == -185f && pSg.PitchFrequency == 14f && pSg.YawImpulse == 48f && pSg.YawFrequency == 15f, "SG-7 Wave 5 profile mismatch");
+                Check(pSr.PitchImpulse == -215f && pSr.PitchFrequency == 13f && pSr.YawImpulse == 32f && pSr.YawFrequency == 16f, "SR-9 Wave 5 profile mismatch");
+
+                double e = Math.E;
+                Check(Math.Abs(vx - 72.0 / (27.0 * e)) < 0.02, $"VX-45 peak {vx:F3} != analytic {72.0 / (27.0 * e):F3}");
+                Check(Math.Abs(ax - 96.0 / (21.0 * e)) < 0.02, $"AX-30 peak {ax:F3} != analytic {96.0 / (21.0 * e):F3}");
+                Check(Math.Abs(mr - 152.0 / (18.0 * e)) < 0.02, $"MR-12 peak {mr:F3} != analytic {152.0 / (18.0 * e):F3}");
+                Check(Math.Abs(sg - 185.0 / (14.0 * e)) < 0.02, $"SG-7 peak {sg:F3} != analytic {185.0 / (14.0 * e):F3}");
+                Check(Math.Abs(sr - 215.0 / (13.0 * e)) < 0.02, $"SR-9 peak {sr:F3} != analytic {215.0 / (13.0 * e):F3}");
+
+                float srAds = Wave5PeakPitch(4, 1f, 0f);
+                float srCrouchAds = Wave5PeakPitch(4, 1f, 1f);
+                Check(Math.Abs(srAds - sr * 0.75f) < 0.02f, $"SR-9 ADS punch {srAds:F3} != 0.75x hip {sr:F3}");
+                Check(Math.Abs(srCrouchAds - sr * 0.5625f) < 0.02f, $"SR-9 ADS+crouch punch {srCrouchAds:F3} != 0.5625x hip {sr:F3}");
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

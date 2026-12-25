@@ -358,6 +358,7 @@ namespace Skybreak
                 ThrowGrenade(p, lob);
                 if (p == me)
                 {
+                    feel.PunchWeapon(WeaponGrenade, 0f);
                     gun.ThrowRelease();
                     sound.Cue("throw");
                     if (p.clip[w] <= 0) SelectWeapon(p.primaryGun);
