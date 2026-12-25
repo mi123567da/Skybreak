@@ -215,6 +215,7 @@ namespace Skybreak
         {
             gun.Motion=weaponMotion;
             gun.Flash=effects.Flash=flashLevel;
+            gun.ViewmodelStyle=viewmodelStyle;
         }
         partial void SaveVideo()
         {

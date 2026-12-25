@@ -74,13 +74,13 @@ namespace Skybreak
             }
             if(page==2){
                 float step=SliderStep(compact,2);
-                float sniperY=cy+step*5f+2f;
-                float sniperH=compact?40f:44f;
-                float actionY=sniperY+sniperH+6f;
-                float actionH=compact?38f:40f;
-                float note1Y=actionY+actionH+4f;
-                float note2Y=note1Y+20f;
-                return note2Y+20f;
+                float sniperY=cy+step*5f;
+                float sniperH=compact?30f:30f;
+                float crouchY=sniperY+sniperH+3f;
+                float vmY=crouchY+sniperH+3f;
+                float actionY=vmY+sniperH+4f;
+                float actionH=compact?30f:30f;
+                return actionY+actionH;
             }
             if(page==4){
                 float rH=compact?40f:44f;
@@ -93,6 +93,15 @@ namespace Skybreak
                 float resetY=applyY+btnH+6f;
                 float noteY=resetY+btnH+6f;
                 return noteY+24f;
+            }
+            if(page==5){
+                float step=compact?47f:49f;
+                float modeY=cy+step*5f;
+                float rH=compact?36f:40f;
+                float profY=modeY+rH+4f;
+                float actY=profY+rH+6f;
+                float actH=compact?36f:40f;
+                return actY+actH+24f;
             }
             float colorY=cy+56f;
             float visionY=colorY+rowH+6f;

@@ -226,7 +226,7 @@ namespace Skybreak
                 else CompleteFirstRun(false);
             }
         }
-        static readonly string[] Pages={"操作","画面","瞄准","辅助","武器库"};
+        static readonly string[] Pages={"操作","画面","瞄准","辅助","武器库","音频"};
         bool CompactMenu => MenuLayout.IsCompact(Screen.width,Screen.height);
         void DrawArmoryViewport(float x,float y,float w,float h)
         {
@@ -258,30 +258,58 @@ namespace Skybreak
             // Subtle frame border so the live 3D weapon camera shines unobstructed in the center.
             Box(x,y,w,3,Acid);
             Box(x,y,w,64,A(Ink,.72f));
-            Box(x,y+h-76,w,76,A(Ink,.76f));
+            Box(x,y+h-114,w,114,A(Ink,.80f));
             Box(x,y,2,h,A(Paper,.14f));
             Box(x+w-2,y,2,h,A(Paper,.14f));
             string primaryTag=IsPrimary(pw)&&pw==preferredPrimary?"   [当前主枪]":"";
             Txt(Models[pw]+"   ·   "+Classes[pw]+primaryTag,x+18,y+8,w-150,28,22,Paper,0,2);
             Txt("涂装："+WeaponSkinLabelOf(pw)+"   |   倍镜："+WeaponOpticLabelOf(pw),x+18,y+36,w-140,22,14,Ice,0,1);
             if(Button("重置视角","",x+w-128,y+12,114,38)){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
+            DrawArmoryStatBars(pw,x+18,y+h-106,w-36);
             string stats=IsMelee(pw)
                 ?"伤害：轻击 50  ·  重击 75  ·  背刺 120   |   持刀移速 +10%"
                 :IsGrenade(pw)
                 ?"破片伤害：中心 105 · 半径 6.5m · 2.0s 引信   |   0 友伤 · 击杀 +1 颗"
+                :pw==WeaponSniper
+                ?"穿甲穿透：一枪贯通直线全部敌人  |  头 "+ZoneDamage(pw,HitZone.Head)+" · 胸 "+ZoneDamage(pw,HitZone.Chest)+" · 四肢 "+ZoneDamage(pw,HitZone.Limbs)
                 :"部位伤害：头 "+ZoneDamage(pw,HitZone.Head)+"  ·  胸 "+ZoneDamage(pw,HitZone.Chest)+"  ·  腹 "+ZoneDamage(pw,HitZone.Abdomen)+"  ·  大腿 "+ZoneDamage(pw,HitZone.Thigh)+"  ·  四肢 "+ZoneDamage(pw,HitZone.Limbs);
-            Txt(stats,x+18,y+h-66,w-36,26,15,Acid,0,1);
-            Txt("按住左键 360° 旋转预览  ·  滚轮缩放  ·  双击复位",x+18,y+h-36,w-36,24,14,Muted,0,1);
+            Txt(stats,x+18,y+h-60,w-36,24,14,Acid,0,1);
+            Txt("按住左键 360° 旋转预览  ·  滚轮缩放  ·  双击复位",x+18,y+h-32,w-36,24,13,Muted,0,1);
+        }
+        static readonly float[,] ArmoryStats={
+            {.66f,.72f,.74f,.72f}, // 0 AX-30
+            {.86f,.28f,.28f,.78f}, // 1 SG-7
+            {.54f,.94f,.46f,.90f}, // 2 VX-45
+            {.82f,.42f,.88f,.66f}, // 3 MR-12
+            {1.0f,.18f,1.0f,.54f}, // 4 SR-9
+            {.60f,.58f,.54f,.94f}, // 5 P-19
+            {.74f,.52f,.12f,1.0f}, // 6 BF-1
+            {.90f,.22f,.36f,.92f}  // 7 HE-1
+        };
+        static readonly string[] ArmoryStatNames={"伤害","射速","有效射程","机动"};
+        void DrawArmoryStatBars(int weapon,float x,float y,float w)
+        {
+            int idx=Mathf.Clamp(weapon,0,Weapons-1);
+            float gap=12f, colW=(w-gap*3f)*.25f;
+            for(int i=0;i<4;i++){
+                float cx=x+i*(colW+gap);
+                float v=ArmoryStats[idx,i];
+                Txt(ArmoryStatNames[i],cx,y,colW-34f,18,12,Muted,0,1);
+                Txt(Mathf.RoundToInt(v*100).ToString(),cx+colW-34f,y,34f,18,12,Paper,2,1);
+                Box(cx,y+21f,colW,6f,A(Paper,.14f));
+                Box(cx,y+21f,colW*v,6f,i==0?Acid:i==2?Ice:Paper);
+            }
         }
         float Options(float x,float y,float w,bool compact)
         {
-            float cell=(w-24)/5;
-            for(int i=0;i<5;i++){
-                var area=new Rect(x+(cell+6)*i,y,cell,MenuLayout.TabBarHeight);
+            int tabCount=Pages.Length;
+            float cell=(w-(tabCount-1)*5f)/tabCount;
+            for(int i=0;i<tabCount;i++){
+                var area=new Rect(x+(cell+5f)*i,y,cell,MenuLayout.TabBarHeight);
                 bool over=area.Contains(Event.current.mousePosition);
                 bool chosen=page==i;
                 Box(area.x,y,cell,MenuLayout.TabBarHeight,chosen?Acid:A(Paper,over?.21f:.095f));
-                Txt(Pages[i],area.x,y,cell,MenuLayout.TabBarHeight,16,chosen?Ink:Paper,1,1);
+                Txt(Pages[i],area.x,y,cell,MenuLayout.TabBarHeight,15,chosen?Ink:Paper,1,1);
                 if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
                     page=i;Event.current.Use();sound.Cue("click");Save();
                 }
@@ -291,8 +319,8 @@ namespace Skybreak
             if(page==0){
                 float step=MenuLayout.SliderStep(compact,0);
                 Slider("鼠标灵敏度",x,cy,w,ref sensitivity,.025f,.30f,(sensitivity*100).ToString("0.0"));
-                Slider("主音量",x,cy+step,w,ref volume,0,1,Percent(volume));
-                if(!testing)AudioListener.volume=volume;
+                Slider("主音量",x,cy+step,w,ref volume,0,1,audioMuted==1?"已静音":Percent(volume));
+                ApplyAudioSettings();
                 float rH=compact?40f:44f;
                 float modeY=cy+step*2f+4f;
                 if(Stepper("对战模式",ModeNames[Mathf.Clamp(preferredMode,0,1)],ref preferredMode,0,1,x,modeY,w,rH,true))Save();
@@ -350,18 +378,19 @@ namespace Skybreak
                 Slider("枪身晃动",x,cy+step*3f,w,ref weaponMotion,0,1,Percent(weaponMotion));
                 Slider("枪焰与受击亮度",x,cy+step*4f,w,ref flashLevel,0,1,Percent(flashLevel));
                 float sniperY=cy+step*5f;
-                float sniperH=compact?36f:40f;
+                float sniperH=compact?30f:30f;
                 if(Stepper("狙击开火模式",SniperModeNames[Mathf.Clamp(sniperFireMode,0,1)],ref sniperFireMode,0,1,x,sniperY,w,sniperH,true))Save();
-                float crouchY=sniperY+sniperH+4f;
+                float crouchY=sniperY+sniperH+3f;
                 if(Stepper("下蹲操作模式",CrouchModeNames[Mathf.Clamp(crouchMode,0,1)],ref crouchMode,0,1,x,crouchY,w,sniperH,true))Save();
-                float actionY=crouchY+sniperH+5f;
-                float actionH=compact?34f:38f;
-                if(Button("极简动态","关闭缩放、晃动与枪焰",x,actionY,w,actionH)){
+                float vmY=crouchY+sniperH+3f;
+                if(Stepper("持枪视野",ViewmodelStyleLabel,ref viewmodelStyle,0,ViewmodelStyleNames.Length-1,x,vmY,w,sniperH,true))Save();
+                float actionY=vmY+sniperH+4f;
+                float actionH=compact?30f:30f;
+                if(Button("极简动态","关闭缩放/晃动/枪焰 · 枪镜见武器库",x,actionY,w,actionH)){
                     zoomAmount=weaponMotion=flashLevel=0;
                     Save();
                 }
                 ApplyComfort();
-                Txt("狙击/下蹲模式均可即时生效；单枪倍镜见武器库，地平线恒稳。",x,actionY+actionH+3f,w,20,13,Acid,0,1);
             }else if(page==3){
                 Slider("准星大小",x,cy,w,ref crosshairSize,.65f,1.8f,Percent(crosshairSize));
                 float colorY=cy+56f;
@@ -384,7 +413,7 @@ namespace Skybreak
                 if(Button("恢复辅助默认","重置准星与色觉",x,resetY,w,resetH)){
                     crosshairSize=1;crosshairColor=0;visionMode=0;RefreshTeamVisuals();Save();
                 }
-            }else{
+            }else if(page==4){
                 float rH=compact?40f:44f;
                 if(Stepper("当前枪械",Models[armoryWeapon],ref armoryWeapon,0,Weapons-1,x,cy,w,rH,true)){
                     ApplyWeaponSkin();
@@ -445,6 +474,34 @@ namespace Skybreak
                 }
                 float noteY=resetY+btnH+6f;
                 Txt("默认沿用上次主枪（当前："+Models[preferredPrimary]+"），阵亡 2.5s 可按 1-5 更换。",x,noteY,w,24,14,Ice);
+            }else{
+                float step=compact?47f:49f;
+                Slider("主音量",x,cy,w,ref volume,0,1,audioMuted==1?"已静音":Percent(volume));
+                Slider("背景音乐",x,cy+step,w,ref musicVolume,0,1,Percent(musicVolume));
+                Slider("枪械与战斗音效",x,cy+step*2f,w,ref sfxVolume,0,1,Percent(sfxVolume));
+                Slider("环境风声与脚步",x,cy+step*3f,w,ref ambientVolume,0,1,Percent(ambientVolume));
+                Slider("命中与提示音",x,cy+step*4f,w,ref cueVolume,0,1,Percent(cueVolume));
+                float modeY=cy+step*5f;
+                float rH=compact?36f:40f;
+                if(Stepper("局内背景音乐",CombatMusicNames[Mathf.Clamp(combatMusic,0,1)],ref combatMusic,0,1,x,modeY,w,rH,true))Save();
+                float profY=modeY+rH+4f;
+                if(Stepper("音效混音风格",AudioProfileNames[Mathf.Clamp(audioProfile,0,AudioProfileNames.Length-1)],ref audioProfile,0,AudioProfileNames.Length-1,x,profY,w,rH,true))Save();
+                ApplyAudioSettings();
+                float actY=profY+rH+6f;
+                float actH=compact?36f:40f;
+                float thirdW=(w-12f)/3f;
+                if(Button(audioMuted==1?"恢复声音":"一键静音","",x,actY,thirdW,actH,audioMuted==1)){
+                    audioMuted=audioMuted==1?0:1;ApplyAudioSettings();Save();
+                }
+                if(Button("试听音效","",x+thirdW+6f,actY,thirdW,actH)){
+                    if(audioMuted==1){audioMuted=0;ApplyAudioSettings();}
+                    sound?.PreviewAudio();
+                }
+                if(Button("恢复默认","",x+(thirdW+6f)*2f,actY,thirdW,actH)){
+                    volume=.85f;musicVolume=.85f;sfxVolume=1f;ambientVolume=.85f;cueVolume=1f;combatMusic=0;audioProfile=0;audioMuted=0;
+                    ApplyAudioSettings();Save();
+                }
+                Txt("支持分轨实时调节；“竞技脚步优先”会增强脚步并压低环境风声。",x,actY+actH+4f,w,20,13,Ice,0,1);
             }
             return MenuLayout.SettingsContentEnd(y,page,compact,true,true);
         }
@@ -612,6 +669,7 @@ namespace Skybreak
                     contentEnd=playY+playH;
                 }
                 if(panel==Panel.Room || panel==Panel.Join){
+                    EasyTierBridge.EnsureProbedInBackground();
                     float tabH=compact?34f:38f;
                     float halfTab=(w-6f)*.5f;
                     for(int t=0;t<2;t++){
@@ -624,13 +682,13 @@ namespace Skybreak
                             panel=t==0?Panel.Room:Panel.Join;Event.current.Use();sound.Cue("click");
                         }
                     }
-                    float ry=y+tabH+(compact?8f:10f);
+                    float ry=y+tabH+(compact?6f:8f);
                     if(panel==Panel.Room){
                         if(string.IsNullOrEmpty(easyTierRoomCode))easyTierRoomCode=EasyTierBridge.GenerateRoomCode();
-                        float rowH=compact?32f:36f;
-                        float rGap=compact?3f:4f;
+                        float rowH=compact?30f:34f;
+                        float rGap=compact?2f:3f;
                         playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,ry,w);
-                        float modeY=ry+MenuLayout.EntryHeight+5f;
+                        float modeY=ry+MenuLayout.EntryHeight+4f;
                         if(Stepper("对战模式",ModeNames[Mathf.Clamp(preferredMode,0,1)],ref preferredMode,0,1,left,modeY,w,rowH,true))Save();
                         float nextY=modeY+rowH+rGap;
                         if(preferredMode==1){
@@ -652,23 +710,36 @@ namespace Skybreak
                         int previous=choice;
                         Stepper("战场",Maps[choice],ref choice,0,StageCount-1,left,stageY,w,rowH);
                         if(previous!=choice)Save();
-                        float ipY=stageY+rowH+4f;
-                        Txt("局域网 "+localAddress+"   |   跨网码 "+easyTierRoomCode,left,ipY,w+320,24,15,Ice,0,1);
-                        float startY=ipY+26f;
-                        float startH=compact?44f:50f;
+                        float relayY=stageY+rowH+3f;
+                        Txt("私有中继（选填，如 tcp://ip:11010，留空自动优选）",left,relayY,w+140,20,12,Muted,0,1);
+                        GUI.backgroundColor=Paper;
+                        string nextRelay=GUI.TextField(new Rect(left,relayY+20f,w,compact?28f:32f),customRelay,96,field);
+                        GUI.backgroundColor=Color.white;
+                        if(nextRelay!=customRelay){customRelay=nextRelay;EasyTierBridge.CustomRelay=customRelay;}
+                        float ipY=relayY+(compact?50f:54f);
+                        Txt("局域网 "+localAddress+"  |  "+EasyTierBridge.SelectedRelayLabel,left,ipY,w+320,22,13,Ice,0,1);
+                        float startY=ipY+23f;
+                        float startH=compact?42f:48f;
                         float halfW=w*0.485f;
                         if(Button("局域网开启","TCP 27941",left,startY,halfW,startH,false)) {Begin(true);return;}
                         if(Button("跨网房间码开启","内置 EasyTier · "+easyTierRoomCode,left+w-halfW,startY,halfW,startH,true)) {BeginEasyTierHost();return;}
                         contentEnd=startY+startH;
                     }else{
                         playerName=Entry("你的代号（最多 12 个字符）",playerName,12,left,ry,w);
-                        float addrY=ry+MenuLayout.EntryHeight+(compact?10f:14f);
+                        float addrY=ry+MenuLayout.EntryHeight+(compact?8f:10f);
                         address=Entry("房主 IPv4 / 端口 / 6位跨网房间码",address,21,left,addrY,w);
-                        float pickY=addrY+MenuLayout.EntryHeight+10f;
+                        float relayY=addrY+MenuLayout.EntryHeight+(compact?8f:10f);
+                        Txt("私有中继（选填，如 tcp://ip:11010，留空自动优选）",left,relayY,w+140,20,12,Muted,0,1);
+                        GUI.backgroundColor=Paper;
+                        string nextRelay=GUI.TextField(new Rect(left,relayY+20f,w,compact?32f:36f),customRelay,96,field);
+                        GUI.backgroundColor=Color.white;
+                        if(nextRelay!=customRelay){customRelay=nextRelay;EasyTierBridge.CustomRelay=customRelay;}
+                        Txt(EasyTierBridge.SelectedRelayLabel,left,relayY+(compact?54f:58f),w+220,20,13,Ice,0,1);
+                        float pickY=relayY+(compact?76f:82f);
                         Txt("首发主武器（默认沿用上把）",left,pickY,w,20,13,Ice,0,1);
                         DrawPrimaryPickerStrip(left,pickY+22f,w,compact?28f:32f);
-                        float joinY=pickY+(compact?58f:64f);
-                        float joinH=compact?52f:58f;
+                        float joinY=pickY+(compact?54f:60f);
+                        float joinH=compact?48f:56f;
                         if(Button("连接房间","局域网直连  ·  房间码自动内置穿透",left,joinY,w,joinH,true)){Join();return;}
                         contentEnd=joinY+joinH;
                     }

@@ -76,9 +76,12 @@ namespace Skybreak
             }
             if(readyNotice>0 || hosting || client || tdm){
                 string info=hosting?"房主   /   "+localAddress:client?"联机   /   "+address:
-                    tdm?(me.faction==0?"蓝队   ·   团队分队":"橙队   ·   团队分队")+"   ·   TAB 战绩   ·   ESC 菜单":
-                    "自由大乱斗     ·     TAB   战绩     ·     ESC   菜单";
-                Txt(info,36,28,650,32,16,tdm?TeamColor(me.faction):Paper,0,1,true);
+                    tdm?(me.faction==0?"蓝队   ·   团队分队":"橙队   ·   团队分队")+(readyNotice>0?"   ·   TAB 地图/战绩   ·   ESC 菜单":""):
+                    "自由大乱斗   ·   TAB 地图/战绩   ·   ESC 菜单";
+                float badgeW=Mathf.Clamp(info.Length*13.5f+26f,160f,490f);
+                Box(36,26,badgeW,32,A(Ink,.68f));
+                Box(36,26,3,32,tdm?TeamColor(me.faction):Acid);
+                Txt(info,48,26,badgeW-18f,32,15,tdm?TeamColor(me.faction):Paper,0,1,true);
             }
             DrawVideoStats();
             for(int i=0;i<feed.Count;i++){
@@ -140,6 +143,7 @@ namespace Skybreak
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
             float by=H-120;
+            if(scale>=.55f)DrawTacticalRadar(36,by-(me.crouch?170:148),132);
             if(me.crouch){
                 Box(36,by-27,76,23,A(Ink,.88f));
                 Box(36,by-27,76,2,Ice);
@@ -218,9 +222,14 @@ namespace Skybreak
                 }
             }
             if(!melee && !utility && (me.reload>0 || empty)){
-                Txt(me.reload>0?"换弹中":"R   换弹",0,y+70,W,34,16,Paper,1,1,true);
                 if(me.reload>0){
+                    Txt("换弹中",0,y+70,W,34,16,Paper,1,1,true);
                     Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
+                }else{
+                    float pulse=.72f+.28f*Mathf.Sin(Time.unscaledTime*10f);
+                    Box(x-76,y+72,152,28,A(Ink,.84f*pulse));
+                    Box(x-76,y+72,152,2,A(Rust,pulse));
+                    Txt(me.clip[gunIndex]==0?"弹匣空 · R 换弹":"低弹药 · R 换弹",x-76,y+72,152,28,14,A(Rust,pulse),1,1,true);
                 }
             }
             if(readyNotice>0 && me.shield>0)
@@ -229,6 +238,14 @@ namespace Skybreak
                 float a=Mathf.Clamp01(fragFx*3);
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
+            }
+            float pierceRem=pierceUntil-Time.time;
+            if(pierceRem>0f && pierceCount>=2){
+                float a=Mathf.Clamp01(pierceRem*2.5f);
+                string pText=pierceCount>=5?"一穿"+pierceCount+" · 贯通全灭！":pierceCount==4?"穿甲四杀 · 势不可挡":pierceCount==3?"穿甲三杀 · 贯通连破":"穿甲双杀 · 一箭双雕";
+                Box(x-164,116,328,38,A(Ink,.88f*a));
+                Box(x-164,116,328,3,A(Rust,a));
+                Txt(pText,x-164,116,328,38,19,A(Acid,a),1,2,true);
             }
             DrawKillStreakBanner(x,y);
             Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
@@ -389,26 +406,38 @@ namespace Skybreak
         }
         void Board(bool end)
         {
-            Box(0,0,W,H,A(Ink,.64f));
-            float left=W*.5f-378,top=H*.5f-320;
-            Box(left,top,756,621,A(Ink,.91f));Box(left,top,756,5,Acid);
+            Box(0,0,W,H,A(Ink,.66f));
+            float top=H*.5f-320;
+            float left, panelW;
+            if(end){
+                panelW=756;
+                left=W*.5f-378;
+            }else{
+                float fullLeft=W*.5f-610;
+                DrawTacticalFullMap(fullLeft,top,486,621);
+                left=fullLeft+500;
+                panelW=720;
+            }
+            float rowW=panelW-52;
+            Box(left,top,panelW,621,A(Ink,.91f));Box(left,top,panelW,5,Acid);
             bool tdm=matchMode==1;
             string headText=end?(winner=="平局"?"平局   /   本局无胜者":tdm?winner+"   ("+teamScore[0]+" : "+teamScore[1]+")":"胜者   /   "+winner):
                 tdm?"战绩    /    团队竞技":"战绩    /    自由混战";
-            Txt(headText,left+34,top+21,690,64,34,Paper,0,1);
+            Txt(headText,left+34,top+21,panelW-66,64,34,Paper,0,1);
             string subText=end?(campaignIndex>=0?(campaignLastStars>0?"通关评价  "+new string('★',campaignLastStars)+new string('☆',3-campaignLastStars):"未通关 · 可重玩本关"):Mathf.CeilToInt(remaining)+" 秒后开始下一局"):
                 Sectors[stage]+"     /     第 "+round+" 局";
-            Txt(subText,left+37,top+83,660,32,17,Acid,0,1);
+            Txt(subText,left+37,top+83,panelW-96,32,17,Acid,0,1);
             string[] heads={"排名","玩家","击杀","阵亡"};
-            float[] cols={36,131,515,635};
-            for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,130,37,16,Muted);
+            float killCol=panelW-241, deathCol=panelW-121;
+            float[] cols={36,131,killCol,deathCol};
+            for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,120,37,16,Muted);
             var ordered=Ranks();
             int mvpId=ordered.Count>0?ordered[0].id:-1;
             if(tdm){
                 float rowY=top+168;
                 for(int team=0;team<2;team++){
                     Color tc=TeamColor(team);
-                    Box(left+25,rowY,704,26,A(tc,.22f));
+                    Box(left+25,rowY,rowW,26,A(tc,.22f));
                     Box(left+25,rowY,4,26,tc);
                     Txt((team==0?"蓝队":"橙队")+"   ·   总击杀 "+teamScore[team],left+38,rowY,400,26,15,tc,0,1);
                     rowY+=30;
@@ -416,12 +445,12 @@ namespace Skybreak
                     foreach(var p in ordered){
                         if(p.faction!=team)continue;
                         var c=p==me?Acid:Paper;
-                        Box(left+25,rowY,704,36,A(Paper,p==me?.13f:.038f));
+                        Box(left+25,rowY,rowW,36,A(Paper,p==me?.13f:.038f));
                         Txt((++teamRank).ToString("00"),left+37,rowY,80,36,18,c,0,1);
                         string tag=(p.id==mvpId?"  [MVP]":"")+(p==me?"  /  你":p.bot?"  ·  AI":"");
-                        Txt(p.name+tag,left+131,rowY,358,36,18,c,0,1);
-                        Txt(p.kills.ToString(),left+519,rowY,108,36,20,c,0,1);
-                        Txt(p.deaths.ToString(),left+639,rowY,90,36,20,c,0,1);
+                        Txt(p.name+tag,left+131,rowY,killCol-145,36,18,c,0,1);
+                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,36,20,c,0,1);
+                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,36,20,c,0,1);
                         rowY+=38;
                         if(rowY>top+530)break;
                     }
@@ -431,10 +460,10 @@ namespace Skybreak
                 int rank=0;
                 foreach(var p in ordered){
                     float row=top+170+rank*47;var c=p==me?Acid:Paper;
-                    Box(left+25,row,704,44,A(Paper,p==me?.13f:.038f));
+                    Box(left+25,row,rowW,44,A(Paper,p==me?.13f:.038f));
                     Txt((++rank).ToString("00"),left+37,row,80,44,20,c,0,1);
-                    Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,358,44,20,c,0,1);
-                    Txt(p.kills.ToString(),left+519,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+639,row,90,44,22,c,0,1);
+                    Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,killCol-145,44,20,c,0,1);
+                    Txt(p.kills.ToString(),left+killCol+4,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,44,22,c,0,1);
                 }
             }
             if(end){
@@ -459,7 +488,243 @@ namespace Skybreak
                     }
                 }
             }
-            else Txt("松开 TAB 继续",left+37,top+564,510,34,16,Muted);
+            else Txt("松开 TAB 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
+        }
+
+        struct MapSpan { public float minX, maxX, minZ, maxZ; public byte kind; }
+        const int MapGrid = 44;
+        readonly MapSpan[] mapSpans = new MapSpan[1024];
+        int mapSpanCount;
+        GameObject cachedMapTerrain;
+        float mapHalfExtent = 28f;
+
+        void EnsureTacticalMapCache()
+        {
+            if(terrain==null || terrain==cachedMapTerrain)return;
+            cachedMapTerrain=terrain;
+            mapSpanCount=0;
+            float maxAbs=22f;
+            if(starts!=null){
+                for(int i=0;i<starts.Length;i++){
+                    float ax=Mathf.Abs(starts[i].x), az=Mathf.Abs(starts[i].z);
+                    if(ax>maxAbs)maxAbs=ax;
+                    if(az>maxAbs)maxAbs=az;
+                }
+            }
+            mapHalfExtent=Mathf.Clamp(maxAbs+6f,24f,42f);
+            float cell=(mapHalfExtent*2f)/MapGrid;
+            for(int gz=0;gz<MapGrid;gz++){
+                float wz=-mapHalfExtent+(gz+.5f)*cell;
+                byte runKind=0;
+                int runStart=0;
+                for(int gx=0;gx<=MapGrid;gx++){
+                    byte kind=0;
+                    if(gx<MapGrid){
+                        float wx=-mapHalfExtent+(gx+.5f)*cell;
+                        if(Physics.Raycast(new Vector3(wx,18f,wz),Vector3.down,out var hit,24f,1,QueryTriggerInteraction.Ignore)){
+                            if(hit.point.y>=2.2f)kind=2;
+                            else if(hit.point.y>=0.75f)kind=1;
+                        }
+                    }
+                    if(kind!=runKind){
+                        if(runKind!=0 && mapSpanCount<mapSpans.Length){
+                            mapSpans[mapSpanCount++]=new MapSpan{
+                                minX=-mapHalfExtent+runStart*cell,
+                                maxX=-mapHalfExtent+gx*cell,
+                                minZ=-mapHalfExtent+gz*cell,
+                                maxZ=-mapHalfExtent+(gz+1)*cell,
+                                kind=runKind
+                            };
+                        }
+                        runKind=kind;
+                        runStart=gx;
+                    }
+                }
+            }
+        }
+
+        bool InSightOf(Pilot observer,Pilot enemy)
+        {
+            if(observer==null || enemy==null || !observer.Alive || !enemy.Alive)return false;
+            Vector3 diff=enemy.Pos-observer.Pos;
+            float distSq=diff.x*diff.x+diff.z*diff.z;
+            if(distSq>0.01f && distSq>=16f){
+                float yawRad=observer.yaw*Mathf.Deg2Rad;
+                float inv=1f/Mathf.Sqrt(distSq);
+                float dot=(diff.x*inv)*Mathf.Sin(yawRad)+(diff.z*inv)*Mathf.Cos(yawRad);
+                if(dot<0.22f)return false;
+            }
+            return Visible(observer,enemy);
+        }
+
+        bool EnemyVisibleOnMap(Pilot enemy)
+        {
+            if(enemy==null || !enemy.Alive || me==null)return false;
+            if(Time.time<=enemy.mapRevealUntil)return true;
+            if(me.Alive && InSightOf(me,enemy))return true;
+            for(int i=0;i<roster.Count;i++){
+                var ally=roster[i];
+                if(ally==me || !ally.Alive || !IsTeammate(me,ally))continue;
+                if(InSightOf(ally,enemy))return true;
+            }
+            return false;
+        }
+
+        void DrawMapMarker(float px,float py,float yawDeg,Color c,float dotSize,bool showFacing)
+        {
+            Box(px-dotSize*.5f,py-dotSize*.5f,dotSize,dotSize,c);
+            if(showFacing){
+                float rad=yawDeg*Mathf.Deg2Rad;
+                float fx=Mathf.Sin(rad), fz=Mathf.Cos(rad);
+                Line(new Vector2(px,py),new Vector2(px+fx*(dotSize+4f),py-fz*(dotSize+4f)),1.6f,Paper);
+            }
+        }
+
+        void DrawFovCone(float px,float py,float yawDeg,float coneLen)
+        {
+            float leftRad=(yawDeg-36f)*Mathf.Deg2Rad;
+            float rightRad=(yawDeg+36f)*Mathf.Deg2Rad;
+            Line(new Vector2(px,py),new Vector2(px+Mathf.Sin(leftRad)*coneLen,py-Mathf.Cos(leftRad)*coneLen),1.3f,A(Acid,.34f));
+            Line(new Vector2(px,py),new Vector2(px+Mathf.Sin(rightRad)*coneLen,py-Mathf.Cos(rightRad)*coneLen),1.3f,A(Acid,.34f));
+        }
+
+        void DrawTacticalFullMap(float rx,float ry,float w,float h)
+        {
+            EnsureTacticalMapCache();
+            Box(rx,ry,w,h,A(Ink,.93f));
+            Box(rx,ry,w,5,Acid);
+            Txt("战术大地图",rx+24,ry+20,260,36,24,Paper,0,1);
+            Txt(Sectors[stage],rx+24,ry+54,280,24,14,Acid,0,1);
+            Txt("N ↑",rx+w-56,ry+24,36,24,14,Muted,2,1);
+
+            float pad=24f, mapSize=w-pad*2f;
+            float mx=rx+pad, my=ry+90f;
+            Box(mx,my,mapSize,mapSize,A(Ink,.96f));
+            Box(mx,my,mapSize,1,A(Paper,.22f));
+            Box(mx,my+mapSize-1,mapSize,1,A(Paper,.22f));
+            Box(mx,my,1,mapSize,A(Paper,.22f));
+            Box(mx+mapSize-1,my,1,mapSize,A(Paper,.22f));
+            for(int g=1;g<4;g++){
+                float off=mapSize*(g/4f);
+                Box(mx+off,my,1,mapSize,A(Paper,.06f));
+                Box(mx,my+off,mapSize,1,A(Paper,.06f));
+            }
+
+            float ext=mapHalfExtent;
+            float invSpan=1f/(ext*2f);
+            for(int i=0;i<mapSpanCount;i++){
+                var s=mapSpans[i];
+                float sx=mx+(s.minX+ext)*invSpan*mapSize;
+                float ex=mx+(s.maxX+ext)*invSpan*mapSize;
+                float sy=my+(ext-s.maxZ)*invSpan*mapSize;
+                float ey=my+(ext-s.minZ)*invSpan*mapSize;
+                Color wc=s.kind==2?A(Paper,.34f):A(Paper,.16f);
+                Box(sx,sy,Mathf.Max(1.5f,ex-sx),Mathf.Max(1.5f,ey-sy),wc);
+            }
+
+            for(int i=0;i<grenades.Count;i++){
+                var gp=grenades[i].pos;
+                float gx=mx+Mathf.Clamp01((gp.x+ext)*invSpan)*mapSize;
+                float gy=my+Mathf.Clamp01((ext-gp.z)*invSpan)*mapSize;
+                Box(gx-3.5f,gy-3.5f,7f,7f,Ice);
+            }
+
+            if(me!=null){
+                for(int i=0;i<roster.Count;i++){
+                    var other=roster[i];
+                    if(other==me || !other.Alive)continue;
+                    bool mate=IsTeammate(me,other);
+                    if(!mate && !EnemyVisibleOnMap(other))continue;
+                    var op=other.Pos;
+                    float px=mx+Mathf.Clamp01((op.x+ext)*invSpan)*mapSize;
+                    float py=my+Mathf.Clamp01((ext-op.z)*invSpan)*mapSize;
+                    if(mate){
+                        DrawMapMarker(px,py,other.yaw,TeamColor(other.faction),7.5f,true);
+                    }else{
+                        bool firing=Time.time<=other.mapRevealUntil;
+                        float ds=firing?9f:7.5f;
+                        if(firing)Box(px-6.5f,py-6.5f,13f,13f,A(Rust,.32f));
+                        DrawMapMarker(px,py,other.yaw,Rust,ds,false);
+                    }
+                }
+                if(me.Alive){
+                    var mp=me.Pos;
+                    float px=mx+Mathf.Clamp01((mp.x+ext)*invSpan)*mapSize;
+                    float py=my+Mathf.Clamp01((ext-mp.z)*invSpan)*mapSize;
+                    DrawFovCone(px,py,me.yaw,56f);
+                    DrawMapMarker(px,py,me.yaw,Acid,8.5f,true);
+                }
+            }
+
+            float ly=my+mapSize+18f;
+            Box(mx,ly+5,9,9,Acid); Txt("你",mx+14,ly,36,20,13,Paper,0,1);
+            Box(mx+54,ly+5,9,9,TeamColor(me!=null?me.faction:0)); Txt("队友(全图)",mx+68,ly,92,20,13,Paper,0,1);
+            Box(mx+166,ly+5,9,9,Rust); Txt("敌人(视线/开火1.5s)",mx+180,ly,165,20,13,Paper,0,1);
+            Box(mx+350,ly+5,9,9,Ice); Txt("手雷",mx+364,ly,44,20,13,Paper,0,1);
+            Txt("浅灰 = 墙体/建筑     ·     暗灰 = 掩体/矮台",mx,ly+26,mapSize,20,12,Muted,0,1);
+        }
+
+        void DrawTacticalRadar(float rx,float ry,float size)
+        {
+            if(me==null)return;
+            EnsureTacticalMapCache();
+            float cx=rx+size*.5f, cy=ry+size*.5f, rad=size*.5f-6f;
+            const float range=26f;
+            Box(rx,ry,size,size,A(Ink,.80f));
+            Box(rx,ry,size,2,Acid);
+            Box(rx,ry+size-1,size,1,A(Paper,.20f));
+            Box(rx,ry,1,size,A(Paper,.20f));
+            Box(rx+size-1,ry,1,size,A(Paper,.20f));
+
+            Vector3 myPos=me.Pos;
+            float pxPerMeter=rad/range;
+            float clipL=rx+3f, clipR=rx+size-3f, clipT=ry+3f, clipB=ry+size-3f;
+            for(int i=0;i<mapSpanCount;i++){
+                var s=mapSpans[i];
+                float x0=cx+(s.minX-myPos.x)*pxPerMeter;
+                float x1=cx+(s.maxX-myPos.x)*pxPerMeter;
+                float y0=cy-(s.maxZ-myPos.z)*pxPerMeter;
+                float y1=cy-(s.minZ-myPos.z)*pxPerMeter;
+                if(x1<clipL || x0>clipR || y1<clipT || y0>clipB)continue;
+                x0=Mathf.Max(x0,clipL); x1=Mathf.Min(x1,clipR);
+                y0=Mathf.Max(y0,clipT); y1=Mathf.Min(y1,clipB);
+                if(x1-x0<0.8f || y1-y0<0.8f)continue;
+                Box(x0,y0,x1-x0,y1-y0,s.kind==2?A(Paper,.32f):A(Paper,.15f));
+            }
+
+            Box(cx-rad,cy,rad*2f,1,A(Paper,.08f));
+            Box(cx,cy-rad,1,rad*2f,A(Paper,.08f));
+            DrawFovCone(cx,cy,me.yaw,rad*.72f);
+
+            for(int i=0;i<roster.Count;i++){
+                var other=roster[i];
+                if(other==me || !other.Alive)continue;
+                bool mate=IsTeammate(me,other);
+                if(!mate && !EnemyVisibleOnMap(other))continue;
+                float dx=other.Pos.x-myPos.x, dz=other.Pos.z-myPos.z;
+                float dist=Mathf.Sqrt(dx*dx+dz*dz);
+                if(!mate && dist>range)continue;
+                float norm=Mathf.Min(1f,dist/range);
+                float inv=dist>0.001f?1f/dist:0f;
+                float px=cx+(dx*inv)*norm*rad;
+                float py=cy-(dz*inv)*norm*rad;
+                if(mate){
+                    DrawMapMarker(px,py,other.yaw,TeamColor(other.faction),5.5f,true);
+                }else{
+                    bool firing=Time.time<=other.mapRevealUntil;
+                    if(firing)Box(px-5f,py-5f,10f,10f,A(Rust,.34f));
+                    DrawMapMarker(px,py,other.yaw,Rust,firing?6.5f:5.5f,false);
+                }
+            }
+            for(int i=0;i<grenades.Count;i++){
+                float dx=grenades[i].pos.x-myPos.x, dz=grenades[i].pos.z-myPos.z;
+                if(Mathf.Abs(dx)>range || Mathf.Abs(dz)>range)continue;
+                float px=cx+dx*pxPerMeter, py=cy-dz*pxPerMeter;
+                Box(px-3f,py-3f,6f,6f,Ice);
+            }
+            DrawMapMarker(cx,cy,me.yaw,Acid,6f,true);
+            Txt("N",cx-8,ry+3,16,14,10,Muted,1,1);
+            Txt("TAB",rx+size-30,ry+size-16,26,14,10,Muted,2,1);
         }
     }
 }
