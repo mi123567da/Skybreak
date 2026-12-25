@@ -1350,13 +1350,13 @@ namespace Skybreak
             {
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f);
-                w.Write((byte)tapGunA); w.Write(false); w.Write(false); w.Write(false); w.Write(true); w.Write(false); w.Write(false);
+                w.Write((byte)tapGunA); w.Write(false); w.Write(false); w.Write(false); w.Write(true); w.Write(false); w.Write(false); w.Write((byte)0);
             });
             var releaseSwapB = BuildRawPacket(w =>
             {
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(15f); w.Write(0f);
-                w.Write((byte)tapGunB); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false);
+                w.Write((byte)tapGunB); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write((byte)0);
             });
             h.wire.incoming.Enqueue((1, tapA));
             h.wire.incoming.Enqueue((1, releaseSwapB));
@@ -1380,7 +1380,7 @@ namespace Skybreak
                 w.Write((byte)Msg.Input);
                 w.Write(1); // stale life=1
                 w.Write(1f); w.Write(1f); w.Write(90f); w.Write(10f);
-                w.Write((byte)staleOtherGun); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(false);
+                w.Write((byte)staleOtherGun); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(false); w.Write((byte)0);
             });
 
             // Sync round 2 to clients

@@ -94,6 +94,7 @@ namespace Skybreak
             public float yaw, pitch;
             public bool sprint, crouch, jump, attack, focus, reload;
             public int gun;
+            public float grenadeCharge;
         }
 
         internal struct PoseSample { public float time; public Vector3 pos; public float yaw, crouchBlend; }
@@ -157,9 +158,10 @@ namespace Skybreak
         bool IsFfaPrimaryOnly => matchMode == 0 && (matchFfaRule & 1) != 0;
         bool IsFfaFreeSwitch => matchMode == 0 && (matchFfaRule & 2) != 0;
         int CurrentFfaRuleBits => (Mathf.Clamp(ffaPrimaryOnly, 0, 1)) | (Mathf.Clamp(ffaFreeSwitch, 0, 1) << 1);
+        const int WorldStaticMask = 1;
         readonly int[] teamScore = new int[2];
         bool sniperReleaseArmed, sniperFiredThisScope, aimingTeammate, crouchToggled, grenadeCharging, grenadeLob;
-        float grenadeCharge, lastThrowCharge;
+        float grenadeCharge, lastThrowCharge, predictedGunUntil;
         Material grenadeMat;
         int killerId = -1, killerWeapon = 0;
         HitZone killerZone = HitZone.Chest;
@@ -556,7 +558,7 @@ namespace Skybreak
                     else
                     {
                         nearestEnemy = Mathf.Min(nearestEnemy, d);
-                        if (d < 20f && !Physics.Linecast(other.Eye, candidate + Vector3.up * 1.55f, 1, QueryTriggerInteraction.Ignore))
+                        if (d < 20f && !Physics.Linecast(other.Eye, candidate + Vector3.up * 1.55f, WorldStaticMask, QueryTriggerInteraction.Ignore))
                             value -= 9f;
                     }
                 }
@@ -716,6 +718,13 @@ namespace Skybreak
             selected = next;
             sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
             grenadeCharge = 0f; gun?.ThrowPrep(0f);
+            if (client && me != null && me.Alive && me.gun != next)
+            {
+                me.gun = next;
+                me.reload = 0f;
+                predictedGunUntil = Time.unscaledTime + 0.25f;
+                sound.Cue(IsMelee(next) ? "butterfly" : "switch");
+            }
             ApplyWeaponSkin();
         }
         int SlotIndexOf(Pilot p, int weapon)
@@ -876,6 +885,7 @@ namespace Skybreak
                     lastThrowCharge = grenadeCharge;
                     c.attack = !grenadeLob;
                     c.focus = grenadeLob;
+                    c.grenadeCharge = lastThrowCharge;
                     grenadeCharging = false;
                     grenadeCharge = 0f;
                     gun?.ThrowPrep(0f);
@@ -1099,7 +1109,7 @@ namespace Skybreak
             if (!wantCrouch && p.crouch)
             {
                 // 起身头顶净空检测：球心 0.50m + 半径 0.30m + 距离 (StandHeight-0.80m) 恰好扫到 StandHeight(1.80m)
-                if (Physics.SphereCast(p.Pos + Vector3.up * .50f, .30f, Vector3.up, out _, StandHeight - .80f, 1, QueryTriggerInteraction.Ignore))
+                if (Physics.SphereCast(p.Pos + Vector3.up * .50f, .30f, Vector3.up, out _, StandHeight - .80f, WorldStaticMask, QueryTriggerInteraction.Ignore))
                     wantCrouch = true;
             }
             p.crouch = wantCrouch;
@@ -1172,7 +1182,7 @@ namespace Skybreak
             if (matchMode != 1 || me == null || !me.Alive) return;
             Vector3 origin = me.Eye, ray = me.Aim;
             float dist = 95f;
-            if (Physics.Raycast(origin, ray, out var wall, 95f, 1, QueryTriggerInteraction.Ignore)) dist = wall.distance;
+            if (Physics.Raycast(origin, ray, out var wall, 95f, WorldStaticMask, QueryTriggerInteraction.Ignore)) dist = wall.distance;
             for (int k = 0; k < roster.Count; k++)
             {
                 var other = roster[k];
@@ -1242,7 +1252,7 @@ namespace Skybreak
                 Vector3 focus = me.Pos + Vector3.up * 1.24f;
                 Vector3 dir = Quaternion.Euler(8f, orbit, 0f) * -Vector3.forward;
                 Vector3 camPos = focus + dir * 2.55f;
-                if (Physics.Raycast(focus, dir, out var hit, 2.55f, 1, QueryTriggerInteraction.Ignore))
+                if (Physics.Raycast(focus, dir, out var hit, 2.55f, WorldStaticMask, QueryTriggerInteraction.Ignore))
                     camPos = focus + dir * Mathf.Max(.45f, hit.distance - .24f);
                 view.transform.SetPositionAndRotation(camPos, Quaternion.LookRotation((focus - camPos).normalized));
                 view.fieldOfView = baseFov;

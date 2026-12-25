@@ -88,6 +88,8 @@ namespace Skybreak
             }
         }
 
+        static bool hasProbedOnce;
+
         static void RefreshSelectedLabelLocked()
         {
             if (!string.IsNullOrEmpty(customRelay))
@@ -102,8 +104,20 @@ namespace Skybreak
                 selectedRelayLabel = FormatRelayLabel(probedPeers[0], lastBestRttMs, false);
                 return;
             }
-            selectedRelayUri = probedPeers != null && probedPeers.Length > 0 ? probedPeers[0] : DefaultPeers[0];
-            selectedRelayLabel = probing ? "优选节点 · 测速中" : "优选节点 · 待测速";
+            if (probing)
+            {
+                selectedRelayUri = probedPeers != null && probedPeers.Length > 0 ? probedPeers[0] : DefaultPeers[0];
+                selectedRelayLabel = "优选节点 · 测速中";
+                return;
+            }
+            if (hasProbedOnce)
+            {
+                selectedRelayUri = "";
+                selectedRelayLabel = "无可用公共中继（可填私有中继）";
+                return;
+            }
+            selectedRelayUri = DefaultPeers[0];
+            selectedRelayLabel = "优选节点 · 待测速";
         }
 
         public static string FormatRelayLabel(string uri, int rttMs, bool isCustom = false)
@@ -392,19 +406,26 @@ namespace Skybreak
             {
                 if (myGen == probeGeneration && !cancellationToken.IsCancellationRequested)
                 {
+                    if (relays == null)
+                        hasProbedOnce = true;
                     if (relays == null || sorted.Length > 0)
                     {
-                        probedPeers = sorted;
+                        probedPeers = bestRtt >= 0 ? sorted : Array.Empty<string>();
                         lastBestRttMs = bestRtt;
-                        if (string.IsNullOrEmpty(customRelay))
+                        if (!string.IsNullOrEmpty(customRelay))
+                        {
+                            selectedRelayUri = customRelay;
+                            selectedRelayLabel = FormatRelayLabel(customRelay, -1, true);
+                        }
+                        else if (bestRtt >= 0 && !string.IsNullOrEmpty(bestUri))
                         {
                             selectedRelayUri = bestUri;
                             selectedRelayLabel = FormatRelayLabel(bestUri, bestRtt, false);
                         }
                         else
                         {
-                            selectedRelayUri = customRelay;
-                            selectedRelayLabel = FormatRelayLabel(customRelay, -1, true);
+                            selectedRelayUri = "";
+                            selectedRelayLabel = "无可用公共中继（可填私有中继）";
                         }
                     }
                     lastProbeTickMs = ProbeClock.ElapsedMilliseconds;
@@ -423,6 +444,10 @@ namespace Skybreak
         static async Task<RelayProbeResult> ProbeSingleAsync(string uri, int timeoutMs, CancellationToken ct)
         {
             var res = new RelayProbeResult { Uri = uri, RttMs = -1, Reachable = false };
+            if (string.IsNullOrWhiteSpace(uri))
+                return res;
+            if (uri.StartsWith("udp://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("wg://", StringComparison.OrdinalIgnoreCase))
+                return res;
             if (!TryParseRelayEndpoint(uri, out string host, out int port))
                 return res;
 
@@ -548,6 +573,19 @@ namespace Skybreak
                         lastError = error;
                         return false;
                     }
+                    for (int probeStep = 0; probeStep < 4; probeStep++)
+                    {
+                        if (worker.HasExited)
+                        {
+                            int codeExit = 0;
+                            try { codeExit = worker.ExitCode; } catch { }
+                            error = $"EasyTier 进程启动后立即退出 (code={codeExit})";
+                            lastError = error;
+                            StopLocked();
+                            return false;
+                        }
+                        Thread.Sleep(50);
+                    }
                     activeCode = code;
                     isHost = host;
                     lastError = "";
@@ -586,9 +624,16 @@ namespace Skybreak
             if (worker == null) return;
             try
             {
-                if (!worker.HasExited) worker.Kill();
+                if (!worker.HasExited)
+                {
+                    worker.Kill();
+                    worker.WaitForExit(300);
+                }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogWarning("[EasyTier] StopLocked Kill 失败: " + ex.Message);
+            }
             try { worker.Dispose(); } catch { }
             worker = null;
         }

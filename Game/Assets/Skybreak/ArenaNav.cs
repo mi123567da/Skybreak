@@ -45,7 +45,20 @@ namespace Skybreak
         // Shared A* scratch. A positive stamp denotes an open node, a negative one a closed node.
         int[] stamp, parent, heap, slot, trafficStamp;
         float[] cost, priority, trafficPenalty;
+        RaycastHit[] bakeHits;
         int search, heapCount, trafficTick;
+
+        static void EnsureIntBuffer(ref int[] buf, int length)
+        {
+            if (buf == null || buf.Length < length) buf = new int[length];
+            else Array.Clear(buf, 0, length);
+        }
+
+        static void EnsureFloatBuffer(ref float[] buf, int length)
+        {
+            if (buf == null || buf.Length < length) buf = new float[length];
+            else Array.Clear(buf, 0, length);
+        }
 
         public void Bake(Vector3[] spawns)
         {
@@ -55,7 +68,9 @@ namespace Skybreak
             BotTactics.ResetAll();
             count = search = trafficTick = 0;
             Array.Clear(columns, 0, columns.Length);
-            nodes = new Node[columns.Length + 1];
+            int minNodes = columns.Length + 1;
+            if (nodes == null || nodes.Length < minNodes) nodes = new Node[minNodes];
+            else Array.Clear(nodes, 0, nodes.Length);
             float ceiling = 32f, floor = -4f;
             if (spawns != null)
                 foreach (Vector3 p in spawns)
@@ -65,7 +80,8 @@ namespace Skybreak
                 }
 
             Physics.SyncTransforms();
-            var hits = new RaycastHit[16];
+            if (bakeHits == null) bakeHits = new RaycastHit[16];
+            var hits = bakeHits;
             for (int cell = 0; cell < columns.Length; cell++)
             {
                 var origin = new Vector3(MinX + (cell % Width + 0.5f) * Pitch, ceiling,
@@ -73,7 +89,10 @@ namespace Skybreak
                 int n;
                 while ((n = Physics.RaycastNonAlloc(origin, Vector3.down, hits,
                             ceiling - floor, Mask, Ignore)) == hits.Length)
+                {
                     Array.Resize(ref hits, hits.Length * 2);
+                    bakeHits = hits;
+                }
 
                 for (int k = 0; k < n; k++)
                 {
@@ -87,15 +106,15 @@ namespace Skybreak
             }
 
             int size = count + 1;
-            links = new int[size * 8];
-            stamp = new int[size];
-            parent = new int[size];
-            heap = new int[size];
-            slot = new int[size];
-            trafficStamp = new int[size];
-            cost = new float[size];
-            priority = new float[size];
-            trafficPenalty = new float[size];
+            EnsureIntBuffer(ref links, size * 8);
+            EnsureIntBuffer(ref stamp, size);
+            EnsureIntBuffer(ref parent, size);
+            EnsureIntBuffer(ref heap, size);
+            EnsureIntBuffer(ref slot, size);
+            EnsureIntBuffer(ref trafficStamp, size);
+            EnsureFloatBuffer(ref cost, size);
+            EnsureFloatBuffer(ref priority, size);
+            EnsureFloatBuffer(ref trafficPenalty, size);
             BuildLinks();
             LabelRegions();
         }

@@ -124,7 +124,7 @@ namespace Skybreak
         }
         bool Visible(Pilot a, Pilot b)
         {
-            return !Physics.Linecast(a.Eye, b.Eye - Vector3.up * .14f, 1, QueryTriggerInteraction.Ignore);
+            return !Physics.Linecast(a.Eye, b.Eye - Vector3.up * .14f, WorldStaticMask, QueryTriggerInteraction.Ignore);
         }
         Intent Think(Pilot p, float dt)
         {
@@ -232,7 +232,7 @@ namespace Skybreak
                 input.pitch = Mathf.MoveTowardsAngle(p.pitch, 0, dt * 80);
             }
             if (p.grounded && stride.sqrMagnitude > .15f && now >= brain.jumpAt &&
-               Physics.Raycast(p.Pos + Vector3.up * .35f, stride, 1.1f, 1) && !Physics.Raycast(p.Pos + Vector3.up * 1.25f, stride, 1.1f, 1))
+               Physics.Raycast(p.Pos + Vector3.up * .35f, stride, 1.1f, WorldStaticMask) && !Physics.Raycast(p.Pos + Vector3.up * 1.25f, stride, 1.1f, WorldStaticMask))
             {
                 input.jump = true; brain.jumpAt = now + 1.3f;
             }
@@ -384,7 +384,8 @@ namespace Skybreak
                 p.clip[w]--;
                 p.cool = Delay[w] - carry;
                 p.weaponCool[w] = p.cool;
-                ThrowGrenade(p, lob);
+                float charge = p == me ? lastThrowCharge : (p.bot ? 0.5f : (p.tap && p.press.gun == w ? p.press.grenadeCharge : input.grenadeCharge));
+                ThrowGrenade(p, lob, charge);
                 if (p == me)
                 {
                     CancelInspect();
@@ -667,13 +668,13 @@ namespace Skybreak
                 + move * GrenadeMoveInherit;
         }
 
-        void ThrowGrenade(Pilot p, bool lob)
+        void ThrowGrenade(Pilot p, bool lob, float charge = 0.5f)
         {
-            float charge = p == me ? lastThrowCharge : 0.5f;
+            charge = Mathf.Clamp01(charge);
             if (p == me) lastThrowCharge = 0f;
             Vector3 eye = p.Eye;
             Vector3 start = ComputeGrenadeStart(eye, p.Aim);
-            if (Physics.SphereCast(eye, 0.08f, p.Aim, out var wallBlock, GrenadeStartOffset, 1, QueryTriggerInteraction.Ignore))
+            if (Physics.SphereCast(eye, 0.08f, p.Aim, out var wallBlock, GrenadeStartOffset, WorldStaticMask, QueryTriggerInteraction.Ignore))
                 start = eye + p.Aim * Mathf.Max(0.08f, wallBlock.distance - 0.06f);
             Vector3 velocity = ComputeGrenadeVelocity(p.Aim, p.move, lob, charge);
             SpawnGrenade(p, start, velocity, GrenadeFuse);
@@ -698,7 +699,7 @@ namespace Skybreak
                 g.vel.y -= GrenadeGravity * dt;
                 Vector3 step = g.vel * dt;
                 float len = step.magnitude;
-                if (len > .001f && Physics.Raycast(g.pos, step / len, out var hit, len + .08f, 1, QueryTriggerInteraction.Ignore))
+                if (len > .001f && Physics.Raycast(g.pos, step / len, out var hit, len + .08f, WorldStaticMask, QueryTriggerInteraction.Ignore))
                 {
                     g.pos = hit.point + hit.normal * .09f;
                     g.vel = Vector3.Reflect(g.vel, hit.normal) * (hit.normal.y > .6f ? .42f : .52f);
@@ -741,7 +742,7 @@ namespace Skybreak
                 Vector3 targetCenter = target.Pos + Vector3.up * Mathf.Lerp(0.95f, 0.65f, target.crouchBlend);
                 float dist = Vector3.Distance(blastOrigin, targetCenter);
                 if (dist >= GrenadeRadius) continue;
-                if (Physics.Linecast(blastOrigin, targetCenter, 1, QueryTriggerInteraction.Ignore)) continue;
+                if (Physics.Linecast(blastOrigin, targetCenter, WorldStaticMask, QueryTriggerInteraction.Ignore)) continue;
                 int dmg = GrenadeBlastDamage(dist);
                 if (target == owner) dmg = Mathf.RoundToInt(dmg * 0.5f);
                 if (dmg > 0) Damage(owner ?? target, target, dmg, HitZone.Chest, WeaponGrenade);
@@ -754,7 +755,7 @@ namespace Skybreak
             Vector3 ray = p.Aim;
             float range = heavy ? MeleeThrustRange : MeleeSlashRange;
             float bestDist = range;
-            if (Physics.Raycast(origin, ray, out var wallHit, range, 1, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(origin, ray, out var wallHit, range, WorldStaticMask, QueryTriggerInteraction.Ignore))
                 bestDist = wallHit.distance;
 
             Pilot target = null;
@@ -770,7 +771,7 @@ namespace Skybreak
                 if (dist > bestDist || dist < .001f) continue;
                 float align = Vector3.Dot(ray, toOther / dist);
                 if (align < (heavy ? 0.80f : 0.72f)) continue;
-                if (Physics.Linecast(origin, targetPoint, 1, QueryTriggerInteraction.Ignore)) continue;
+                if (Physics.Linecast(origin, targetPoint, WorldStaticMask, QueryTriggerInteraction.Ignore)) continue;
                 if (other.shield > 0) { if (p == me && !client) shieldHit = true; continue; }
                 bestDist = dist;
                 target = other;
@@ -826,7 +827,7 @@ namespace Skybreak
                 if (i == 0 && w == 1) ang = Vector2.zero;
                 var ray = Quaternion.Euler(aim.pitch + ang.y, aim.yaw + ang.x, 0) * Vector3.forward;
                 float wallDist = 95; Vector3 normal = Vector3.zero;
-                if (Physics.Raycast(origin, ray, out var hit, 95, 1, QueryTriggerInteraction.Ignore))
+                if (Physics.Raycast(origin, ray, out var hit, 95, WorldStaticMask, QueryTriggerInteraction.Ignore))
                 {
                     wallDist = hit.distance; normal = hit.normal;
                 }

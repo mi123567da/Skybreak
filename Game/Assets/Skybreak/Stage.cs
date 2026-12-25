@@ -51,7 +51,9 @@ namespace Skybreak
             if (stagePreload != null) StopCoroutine(stagePreload);
             var prefab=RuntimeAssetCache.Optional<GameObject>(RuntimeAssetCache.StageKey(index),
                 "stage loader");
+            bool hadTerrain = terrain != null;
             if(terrain){terrain.SetActive(false);Destroy(terrain);}
+            if(hadTerrain) Resources.UnloadUnusedAssets();
             if(prefab){
                 terrain=Instantiate(prefab,map,false);
                 // The clone owns the scene objects now. Do not retain every visited

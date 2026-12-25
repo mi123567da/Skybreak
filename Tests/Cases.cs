@@ -196,6 +196,7 @@ namespace Skybreak
                     var invalidFlag=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
                         for(int i=0;i<6;i++)w.Write(i==flag?bad:(byte)0);
+                        w.Write((byte)0);
                     });
                     h.wire.incoming.Enqueue((1,invalidFlag));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted non-boolean input flag "+flag);
@@ -205,6 +206,7 @@ namespace Skybreak
                     var trailing=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
                         w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
+                        w.Write((byte)0);
                     }).Concat(new byte[]{0x7f}).ToArray();
                     h.wire.incoming.Enqueue((1,trailing));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted input trailing payload");
@@ -686,7 +688,7 @@ namespace Skybreak
                     foreach(var p in host.roster){
                         w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);w.Write((byte)p.faction);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
+                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.assists);w.Write(p.streak);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
                         w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                         for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
@@ -720,11 +722,12 @@ namespace Skybreak
                 }
                 // Input, Shot and Damage packets
                 var sampleClient=clients[0];
-                var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false,crouch=true};
+                var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false,crouch=true,grenadeCharge=.6f};
                 sampleClient.wire.sent.Clear();Time.unscaledTime+=1;sampleClient.Submit(cmd);
                 var expectedInput=Packet(Msg.Input,w=>{
                     w.Write(sampleClient.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
                     w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);w.Write(cmd.crouch);
+                    w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(cmd.grenadeCharge)*255f));
                 });
                 Check(sampleClient.wire.sent.Last().data.SequenceEqual(expectedInput),"reused input buffer differs from BinaryWriter");
                 h.wire.sent.Clear();
