@@ -98,6 +98,8 @@ namespace Skybreak
         static Rect lastSafe;
         static ScreenOrientation lastOrientation;
         static bool isTablet;
+        static bool menuPointerWasDown;
+        static Vector2 menuLastScreenPos;
 
         static Texture2D circleTex;
         static Texture2D ringTex;
@@ -108,10 +110,105 @@ namespace Skybreak
 #if UNITY_ANDROID || UNITY_IOS
             if (!EnhancedTouchSupport.enabled)
                 EnhancedTouchSupport.Enable();
+#if ENABLE_LEGACY_INPUT_MANAGER
+            UnityEngine.Input.simulateMouseWithTouches = true;
+#endif
 #else
             if (IsActive && !EnhancedTouchSupport.enabled)
                 EnhancedTouchSupport.Enable();
 #endif
+        }
+
+        public static void ResetMenuPointer()
+        {
+            menuPointerWasDown = false;
+        }
+
+        /// <summary>
+        /// 菜单 / 新手引导 / 结算界面专用原生触控采样（四层兜底：EnhancedTouch -> Touchscreen -> Legacy Input.GetTouch -> Pointer）。
+        /// 坐标为屏幕像素坐标（左下角为原点）。
+        /// </summary>
+        public static bool SampleMenuPointer(out Vector2 screenPos, out bool down, out bool held, out bool up)
+        {
+            EnsureEnabled();
+            bool activeNow = false;
+            bool rawBegan = false;
+            Vector2 pos = menuLastScreenPos;
+
+            if (EnhancedTouchSupport.enabled)
+            {
+                var activeTouches = EnhancedTouchApi.activeTouches;
+                for (int i = 0; i < activeTouches.Count; i++)
+                {
+                    var t = activeTouches[i];
+                    var phase = t.phase;
+                    if (phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                        phase == UnityEngine.InputSystem.TouchPhase.Canceled ||
+                        phase == UnityEngine.InputSystem.TouchPhase.None)
+                        continue;
+                    activeNow = true;
+                    rawBegan = t.began || phase == UnityEngine.InputSystem.TouchPhase.Began;
+                    pos = t.screenPosition;
+                    break;
+                }
+            }
+
+            if (!activeNow)
+            {
+                var ts = Touchscreen.current;
+                if (ts != null)
+                {
+                    var touches = ts.touches;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        TouchControl t = touches[i];
+                        var phase = t.phase.ReadValue();
+                        bool pressed = t.press.isPressed || t.isInProgress;
+                        if (!pressed || phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                            phase == UnityEngine.InputSystem.TouchPhase.Canceled)
+                            continue;
+                        activeNow = true;
+                        rawBegan = phase == UnityEngine.InputSystem.TouchPhase.Began;
+                        pos = t.position.ReadValue();
+                        break;
+                    }
+                }
+            }
+
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (!activeNow && UnityEngine.Input.touchCount > 0)
+            {
+                for (int i = 0; i < UnityEngine.Input.touchCount; i++)
+                {
+                    var lt = UnityEngine.Input.GetTouch(i);
+                    if (lt.phase == UnityEngine.TouchPhase.Ended || lt.phase == UnityEngine.TouchPhase.Canceled)
+                        continue;
+                    activeNow = true;
+                    rawBegan = lt.phase == UnityEngine.TouchPhase.Began;
+                    pos = lt.position;
+                    break;
+                }
+            }
+#endif
+
+            if (!activeNow)
+            {
+                var ptr = Pointer.current;
+                if (ptr != null && ptr.press.isPressed)
+                {
+                    activeNow = true;
+                    rawBegan = ptr.press.wasPressedThisFrame;
+                    pos = ptr.position.ReadValue();
+                }
+            }
+
+            if (activeNow) menuLastScreenPos = pos;
+            down = activeNow && (!menuPointerWasDown || rawBegan);
+            held = activeNow;
+            up = !activeNow && menuPointerWasDown;
+            menuPointerWasDown = activeNow;
+            screenPos = pos;
+            return down || held || up;
         }
 
         public static void Reset()
@@ -501,7 +598,31 @@ namespace Skybreak
                 }
             }
 
-            // 第三通道兜底：Pointer.current 主指针（兼容部分安卓模拟触摸或平板触控笔）
+#if ENABLE_LEGACY_INPUT_MANAGER
+            // 第三通道兜底：Android 原生 Legacy Input.GetTouch 多点触控直通
+            if (!anyTouchSampled && UnityEngine.Input.touchCount > 0)
+            {
+                int legacyCount = UnityEngine.Input.touchCount;
+                for (int i = 0; i < legacyCount; i++)
+                {
+                    var lt = UnityEngine.Input.GetTouch(i);
+                    int id = 2000 + lt.fingerId;
+                    if (lt.phase == UnityEngine.TouchPhase.Ended || lt.phase == UnityEngine.TouchPhase.Canceled)
+                    {
+                        ReleaseFinger(id);
+                        continue;
+                    }
+                    anyTouchSampled = true;
+                    bool isNewDown = lt.phase == UnityEngine.TouchPhase.Began || !WasTrackedLastFrame(id);
+                    ProcessActiveFinger(
+                        id, lt.position, lt.deltaPosition, isNewDown, halfW,
+                        ref moveSeen, ref lookSeen, ref fireRightSeen,
+                        ref fireLeftSeen, ref tabSeen, ref deltaSum);
+                }
+            }
+#endif
+
+            // 第四通道兜底：Pointer.current 主指针（兼容部分安卓模拟触摸或平板触控笔）
             if (!anyTouchSampled)
             {
                 var ptr = Pointer.current;

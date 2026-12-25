@@ -422,9 +422,13 @@ namespace Skybreak
         }
         Vector2 PointerOffset()
         {
+            float unit=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
+#if UNITY_ANDROID || UNITY_IOS
+            if(menuTouchDown || menuTouchHeld)
+                return new Vector2(menuTouchScreenPos.x-Screen.width*.5f,Screen.height*.5f-menuTouchScreenPos.y)/unit;
+#endif
             var mouse=track?.pointer ?? Mouse.current;
             if(mouse==null)return new Vector2(-9999,-9999);
-            float unit=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
             var pixel=mouse.position.ReadValue();
             return new Vector2(pixel.x-Screen.width*.5f,Screen.height*.5f-pixel.y)/unit;
         }
@@ -434,6 +438,15 @@ namespace Skybreak
         int PodiumHoverBits()=>(ExitHovered()?1:0)|(ReplayHovered()?2:0)|(NextStageHovered()?4:0);
         partial void CheckBoardExit()
         {
+#if UNITY_ANDROID || UNITY_IOS
+            if(!testing && menuTouchDown){
+                menuTouchDown=false;
+                menuTouchConsumed=true;
+                if(ExitHovered()){sound.Cue("click");Home();return;}
+                if(ReplayHovered()){sound.Cue("click");BeginCampaign(campaignIndex);return;}
+                if(NextStageHovered()){sound.Cue("click");BeginCampaign(campaignIndex+1);return;}
+            }
+#endif
             var mouse=track?.pointer ?? Mouse.current;
             if((!testing || track?.boardTest==true) && mouse!=null && mouse.leftButton.wasPressedThisFrame){
                 if(ExitHovered()){sound.Cue("click");Home();}

@@ -23,8 +23,13 @@ namespace Skybreak
             useGUILayout=false;
             bool test=Option("-skyTrack")!="" || Option("-skyProbe")!="";
             if(!test){
+#if UNITY_ANDROID || UNITY_IOS
+                preset=Mathf.Clamp(PlayerPrefs.GetInt("pcTier",0),0,2);
+                limit=Mathf.Clamp(PlayerPrefs.GetInt("pcSync",2),0,FrameCaps.Length-1);
+#else
                 preset=Mathf.Clamp(PlayerPrefs.GetInt("pcTier",1),0,2);
                 limit=Mathf.Clamp(PlayerPrefs.GetInt("pcSync",5),0,FrameCaps.Length-1);
+#endif
                 monitor=Mathf.Clamp(PlayerPrefs.GetInt("stats",0),0,1);
                 weaponMotion=SafePreference(PlayerPrefs.GetFloat("motion",.40f),.40f,0,1);
                 flashLevel=SafePreference(PlayerPrefs.GetFloat("flashes",.32f),.32f,0,1);
@@ -181,11 +186,19 @@ namespace Skybreak
         {
             var pipe=UniversalRenderPipeline.asset;
             if(pipe){
+#if UNITY_ANDROID || UNITY_IOS
+                pipe.renderScale=preset==0?.78f:preset==1?.90f:1f;
+                pipe.msaaSampleCount=preset==2?2:1;
+                pipe.shadowDistance=preset==0?24:preset==1?34:44;
+                pipe.mainLightShadowmapResolution=preset==2?1024:512;
+                pipe.shadowCascadeCount=1;
+#else
                 pipe.renderScale=preset==0?.85f:1;
                 pipe.msaaSampleCount=preset==0?2:4;
                 pipe.shadowDistance=preset==0?36:preset==1?48:58;
                 pipe.mainLightShadowmapResolution=preset==2?4096:2048;
                 pipe.shadowCascadeCount=2;
+#endif
                 ApplyAccessibilityVideo();
             }
             ApplyUltraPostProcess();

@@ -764,7 +764,7 @@ namespace Skybreak
             {
                 sniperReleaseArmed = false;
 #if UNITY_ANDROID || UNITY_IOS
-                TouchControls.Reset();
+                if (pause) TouchControls.Reset();
 #endif
                 return c;
             }
@@ -985,6 +985,17 @@ namespace Skybreak
         {
             if (actions == null) return;
             UpdateVideo();
+#if UNITY_ANDROID || UNITY_IOS
+            if (!playing || pause || phase == Phase.Podium)
+            {
+                TouchControls.Reset();
+                SampleMenuTouch();
+            }
+            else
+            {
+                ResetMenuTouch();
+            }
+#endif
             if (phase == Phase.Home && !pause && (!firstRunIntro || testing)) MapShortcut();
             if (phase == Phase.Home && panel == Panel.Main && firstRunIntro && !testing)
             {

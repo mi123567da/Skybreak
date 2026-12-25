@@ -17,6 +17,73 @@ namespace Skybreak
         Texture2D fade;
         float W,H,scale;
         bool rebindMode;
+        bool menuTouchDown,menuTouchHeld,menuTouchUp,menuTouchConsumed;
+        Vector2 menuTouchScreenPos,menuTouchGuiPos;
+        int menuSliderTouchId;
+        void SampleMenuTouch()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            if(TouchControls.SampleMenuPointer(out var pos,out bool down,out bool held,out bool up)){
+                menuTouchScreenPos=pos;
+                if(down){menuTouchDown=true;menuTouchConsumed=false;}
+                menuTouchHeld=held;
+                if(up)menuTouchUp=true;
+            }else{
+                menuTouchHeld=false;
+            }
+#endif
+        }
+        void ResetMenuTouch()
+        {
+            menuTouchDown=menuTouchHeld=menuTouchUp=menuTouchConsumed=false;
+            menuSliderTouchId=0;
+#if UNITY_ANDROID || UNITY_IOS
+            TouchControls.ResetMenuPointer();
+#endif
+        }
+        Vector2 ActivePointerGuiPos()
+        {
+#if UNITY_ANDROID || UNITY_IOS
+            if(menuTouchDown || menuTouchHeld)return menuTouchGuiPos;
+#endif
+            return Event.current.mousePosition;
+        }
+        bool MenuRectClicked(Rect r)
+        {
+            var ev=Event.current;
+            if(ev.type==EventType.MouseDown && ev.button==0 && r.Contains(ev.mousePosition)){
+                ev.Use();
+                menuTouchDown=false;
+                menuTouchConsumed=true;
+                return true;
+            }
+#if UNITY_ANDROID || UNITY_IOS
+            if(ev.type==EventType.Repaint && menuTouchDown && !menuTouchConsumed && r.Contains(menuTouchGuiPos)){
+                menuTouchDown=false;
+                menuTouchConsumed=true;
+                return true;
+            }
+#endif
+            return false;
+        }
+        bool MenuAnyClicked()
+        {
+            var ev=Event.current;
+            if(ev.type==EventType.MouseDown && ev.button==0){
+                ev.Use();
+                menuTouchDown=false;
+                menuTouchConsumed=true;
+                return true;
+            }
+#if UNITY_ANDROID || UNITY_IOS
+            if(ev.type==EventType.Repaint && menuTouchDown && !menuTouchConsumed){
+                menuTouchDown=false;
+                menuTouchConsumed=true;
+                return true;
+            }
+#endif
+            return false;
+        }
         static bool Cjk(string v)
         {
             for(int i=0;i<v.Length;i++)if(v[i]>255)return true;
@@ -65,7 +132,7 @@ namespace Skybreak
         bool Button(string title,string hint,float x,float y,float w,float h,bool main=false,bool interactive=true)
         {
             var r=new Rect(x,y,w,h);
-            bool over=interactive && r.Contains(Event.current.mousePosition);
+            bool over=interactive && r.Contains(ActivePointerGuiPos());
             var baseCol=main?(over?Paper:Acid):(over?A(Paper,.22f):A(Paper,.078f));
             Box(x,y,w,h,baseCol);if(!main)Box(x,y+h-1,w,1,A(Paper,.17f));
             if(over&&!main)Box(x,y,4,h,Acid);
@@ -75,8 +142,8 @@ namespace Skybreak
             if(!string.IsNullOrEmpty(hint))Txt(hint,x,y,w-58,h,15,main?A(Ink,.74f):Muted,2,1);
             Line(new Vector2(x+w-32,y+h*.5f-6),new Vector2(x+w-25,y+h*.5f),2.3f,c);
             Line(new Vector2(x+w-32,y+h*.5f+6),new Vector2(x+w-25,y+h*.5f),2.3f,c);
-            if(!interactive||!over||Event.current.type!=EventType.MouseDown||Event.current.button!=0)return false;
-            GUI.FocusControl(null);Event.current.Use();sound.Cue("click");notice="";return true;
+            if(!interactive||!MenuRectClicked(r))return false;
+            GUI.FocusControl(null);sound.Cue("click");notice="";return true;
         }
         void Logo(float x,float y,float s)
         {
@@ -100,16 +167,16 @@ namespace Skybreak
             Txt(result,x+w-164,y,118,h,18,Acid,1,1);
             for(int sign=-1;sign<=1;sign+=2){
                 var area=new Rect(x+w+(sign<0?-206:-44),y,40,h);
-                bool over=area.Contains(Event.current.mousePosition);
+                bool over=area.Contains(ActivePointerGuiPos());
                 Txt(sign<0?"-":"+",area.x,y-1,40,h,24,over?Acid:Paper,1,1);
-                if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
+                if(MenuRectClicked(area)){
                     if(wrap){
                         int span=max-min+1;
                         value=min+((value-min+sign)%span+span)%span;
                     }else{
                         value=Mathf.Clamp(value+sign,min,max);
                     }
-                    Event.current.Use();sound.Cue("click");
+                    sound.Cue("click");
                 }
             }
             return value!=before;
@@ -120,12 +187,26 @@ namespace Skybreak
             var rect=new Rect(x,y+24,w,28);
             int id=GUIUtility.GetControlID(FocusType.Passive);
             var ev=Event.current;
-            if(rect.Contains(ev.mousePosition)&&ev.type==EventType.MouseDown)GUIUtility.hotControl=id;
+            if(rect.Contains(ev.mousePosition)&&ev.type==EventType.MouseDown){GUIUtility.hotControl=id;menuTouchDown=false;menuTouchConsumed=true;}
             if(GUIUtility.hotControl==id){
                 if(ev.type==EventType.MouseDrag || ev.type==EventType.MouseDown){
                     value=Mathf.Lerp(min,max,Mathf.Clamp01((ev.mousePosition.x-x)/w));ev.Use();
                 } else if(ev.type==EventType.MouseUp){GUIUtility.hotControl=0;ev.Use();Save();}
             }
+#if UNITY_ANDROID || UNITY_IOS
+            if(ev.type==EventType.Repaint){
+                if(menuTouchDown && !menuTouchConsumed && rect.Contains(menuTouchGuiPos)){
+                    menuSliderTouchId=id;menuTouchDown=false;menuTouchConsumed=true;
+                }
+                if(menuSliderTouchId==id){
+                    if(menuTouchHeld){
+                        value=Mathf.Lerp(min,max,Mathf.Clamp01((menuTouchGuiPos.x-x)/w));
+                    }else{
+                        menuSliderTouchId=0;Save();
+                    }
+                }
+            }
+#endif
             float t=Mathf.InverseLerp(min,max,value);
             Box(x,y+38,w,4,A(Paper,.25f));Box(x,y+38,w*t,4,Acid);Box(x+t*w-4,y+30,8,18,Paper);
         }
@@ -197,11 +278,11 @@ namespace Skybreak
             Box(cardX+24,cardY+48,(cardW-48)*((s+1)/6f),4,Acid);
             // Skip button (always available)
             var skipRect=new Rect(cardX+cardW-126,cardY+12,104,30);
-            bool skipOver=skipRect.Contains(Event.current.mousePosition);
+            bool skipOver=skipRect.Contains(ActivePointerGuiPos());
             Box(skipRect.x,skipRect.y,skipRect.width,skipRect.height,skipOver?A(Paper,.22f):A(Paper,.09f));
             Txt("跳过引导",skipRect.x,skipRect.y,skipRect.width,skipRect.height,13,skipOver?Acid:Muted,1,1);
-            if(skipOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
-                Event.current.Use();sound.Cue("click");CompleteFirstRun(false);return;
+            if(MenuRectClicked(skipRect)){
+                sound.Cue("click");CompleteFirstRun(false);return;
             }
 
             Txt(titles[s],cardX+24,cardY+64,cardW-48,36,23,Paper,0,1);
@@ -219,8 +300,7 @@ namespace Skybreak
             }
 
             // Click anywhere on screen advances to the next step (no need to click the highlighted button).
-            if(Event.current.type==EventType.MouseDown && Event.current.button==0){
-                Event.current.Use();
+            if(MenuAnyClicked()){
                 sound.Cue("click");
                 if(firstRunStep<5)firstRunStep++;
                 else CompleteFirstRun(false);
@@ -238,7 +318,7 @@ namespace Skybreak
                 if(ev.type==EventType.MouseDown && ev.button==0){
                     if(ev.clickCount>=2){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
                     else{previewDragging=true;previewDragPos=ev.mousePosition;}
-                    ev.Use();
+                    ev.Use();menuTouchDown=false;menuTouchConsumed=true;
                 }else if(ev.type==EventType.ScrollWheel){
                     previewZoom=Mathf.Clamp(previewZoom-ev.delta.y*.035f,-.20f,.26f);
                     ev.Use();
@@ -255,6 +335,22 @@ namespace Skybreak
                     previewDragging=false;
                 }
             }
+#if UNITY_ANDROID || UNITY_IOS
+            if(ev.type==EventType.Repaint){
+                if(menuTouchDown && !menuTouchConsumed && rect.Contains(menuTouchGuiPos)){
+                    previewDragging=true;previewDragPos=menuTouchGuiPos;menuTouchDown=false;menuTouchConsumed=true;
+                }else if(previewDragging){
+                    if(menuTouchHeld){
+                        var d=menuTouchGuiPos-previewDragPos;
+                        previewDragPos=menuTouchGuiPos;
+                        previewYaw=Mathf.Repeat(previewYaw-d.x*.48f,360f);
+                        previewPitch=Mathf.Clamp(previewPitch+d.y*.38f,-42f,42f);
+                    }else{
+                        previewDragging=false;
+                    }
+                }
+            }
+#endif
             // Subtle frame border so the live 3D weapon camera shines unobstructed in the center.
             Box(x,y,w,3,Acid);
             Box(x,y,w,64,A(Ink,.72f));
@@ -306,12 +402,12 @@ namespace Skybreak
             float cell=(w-(tabCount-1)*5f)/tabCount;
             for(int i=0;i<tabCount;i++){
                 var area=new Rect(x+(cell+5f)*i,y,cell,MenuLayout.TabBarHeight);
-                bool over=area.Contains(Event.current.mousePosition);
+                bool over=area.Contains(ActivePointerGuiPos());
                 bool chosen=page==i;
                 Box(area.x,y,cell,MenuLayout.TabBarHeight,chosen?Acid:A(Paper,over?.21f:.095f));
                 Txt(Pages[i],area.x,y,cell,MenuLayout.TabBarHeight,15,chosen?Ink:Paper,1,1);
-                if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
-                    page=i;Event.current.Use();sound.Cue("click");Save();
+                if(MenuRectClicked(area)){
+                    page=i;sound.Cue("click");Save();
                 }
             }
             float cy=y+MenuLayout.TabContentOffset;
@@ -423,13 +519,13 @@ namespace Skybreak
                 float sw=(w-(Weapons-1)*4f)/Weapons;
                 for(int i=0;i<Weapons;i++){
                     var sr=new Rect(x+(sw+4f)*i,stripY,sw,stripH);
-                    bool sOver=sr.Contains(Event.current.mousePosition);
+                    bool sOver=sr.Contains(ActivePointerGuiPos());
                     bool sSel=armoryWeapon==i;
                     Box(sr.x,sr.y,sw,stripH,sSel?Acid:A(Paper,sOver?.22f:.09f));
                     if(IsPrimary(i)&&i==preferredPrimary)Box(sr.x,sr.y+stripH-3f,sw,3f,sSel?Ink:Ice);
                     Txt(Models[i],sr.x,sr.y,sw,stripH,11,sSel?Ink:Paper,1,1);
-                    if(sOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
-                        armoryWeapon=i;ApplyWeaponSkin();Event.current.Use();sound.Cue("click");
+                    if(MenuRectClicked(sr)){
+                        armoryWeapon=i;ApplyWeaponSkin();sound.Cue("click");
                     }
                 }
                 float skinY=stripY+stripH+8f;
@@ -548,13 +644,13 @@ namespace Skybreak
             float sw=(w-(PrimaryCount-1)*4f)/PrimaryCount;
             for(int i=0;i<PrimaryCount;i++){
                 var sr=new Rect(x+(sw+4f)*i,y,sw,h);
-                bool over=sr.Contains(Event.current.mousePosition);
+                bool over=sr.Contains(ActivePointerGuiPos());
                 bool sel=preferredPrimary==i;
                 Box(sr.x,sr.y,sw,h,sel?Acid:A(Paper,over?.22f:.10f));
                 if(sel)Box(sr.x,sr.y,sw,3f,Ink);
                 Txt(Models[i],sr.x,sr.y,sw,h,13,sel?Ink:Paper,1,1);
-                if(over && Event.current.type==EventType.MouseDown && Event.current.button==0){
-                    preferredPrimary=i;armoryWeapon=i;Save();Event.current.Use();sound.Cue("click");
+                if(MenuRectClicked(sr)){
+                    preferredPrimary=i;armoryWeapon=i;Save();sound.Cue("click");
                 }
             }
         }
@@ -674,12 +770,12 @@ namespace Skybreak
                     float halfTab=(w-6f)*.5f;
                     for(int t=0;t<2;t++){
                         var tr=new Rect(left+(halfTab+6f)*t,y,halfTab,tabH);
-                        bool tOver=tr.Contains(Event.current.mousePosition);
+                        bool tOver=tr.Contains(ActivePointerGuiPos());
                         bool tSel=(t==0 && panel==Panel.Room) || (t==1 && panel==Panel.Join);
                         Box(tr.x,tr.y,halfTab,tabH,tSel?Acid:A(Paper,tOver?.21f:.095f));
                         Txt(t==0?"创建房间":"加入房间",tr.x,tr.y,halfTab,tabH,16,tSel?Ink:Paper,1,1);
-                        if(tOver && Event.current.type==EventType.MouseDown && Event.current.button==0){
-                            panel=t==0?Panel.Room:Panel.Join;Event.current.Use();sound.Cue("click");
+                        if(MenuRectClicked(tr)){
+                            panel=t==0?Panel.Room:Panel.Join;sound.Cue("click");
                         }
                     }
                     float ry=y+tabH+(compact?6f:8f);
@@ -816,8 +912,11 @@ namespace Skybreak
                     safeH = safe.height;
                 }
             }
-            scale=Mathf.Min(safeW/1440f,safeH/900f);
+            scale=Mathf.Max(.01f,Mathf.Min(safeW/1440f,safeH/900f));
             W=safeW/scale;H=safeH/scale;
+#if UNITY_ANDROID || UNITY_IOS
+            menuTouchGuiPos=new Vector2((menuTouchScreenPos.x-safeX)/scale,((Screen.height-menuTouchScreenPos.y)-safeY)/scale);
+#endif
             var old=GUI.matrix;
             GUI.matrix=Matrix4x4.TRS(new Vector3(safeX,safeY,0f),Quaternion.identity,new Vector3(scale,scale,1));
             if(phase==Phase.Home || pause)Menu(pause);
@@ -827,6 +926,13 @@ namespace Skybreak
                 if(Button("取消连接","ESC",W*.5f-143,H*.5f+20,286,62,true))Home();
             }
             GUI.matrix=old;
+#if UNITY_ANDROID || UNITY_IOS
+            if(Event.current.type==EventType.Repaint){
+                menuTouchDown=false;
+                menuTouchUp=false;
+                menuTouchConsumed=false;
+            }
+#endif
         }
     }
 }
