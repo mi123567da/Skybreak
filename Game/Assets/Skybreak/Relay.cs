@@ -118,6 +118,7 @@ namespace Skybreak
             public Intent command, press;
             public JumpAssist jump;
             public SlideAssist slide;
+            public float slideBoostGrace;
             public CharacterController motor;
             public OperatorRig rig;
             public Brain brain;
@@ -1088,12 +1089,17 @@ namespace Skybreak
             if (p.slide.JustSlideJumped)
             {
                 p.move = new Vector3(p.slide.DirX, 0f, p.slide.DirZ) * p.slide.JumpBoostSpeed;
+                p.slideBoostGrace = 0.28f;
+            }
+            else if (p.slideBoostGrace > 0f)
+            {
+                p.slideBoostGrace = Mathf.Max(0f, p.slideBoostGrace - dt);
             }
             bool wantCrouch = input.crouch || p.slide.Active;
             if (!wantCrouch && p.crouch)
             {
-                // 起身头顶净空检测：防止在矮掩体下方起身穿模
-                if (Physics.SphereCast(p.Pos + Vector3.up * .50f, .30f, Vector3.up, out _, StandHeight - .54f, 1, QueryTriggerInteraction.Ignore))
+                // 起身头顶净空检测：球心 0.50m + 半径 0.30m + 距离 (StandHeight-0.80m) 恰好扫到 StandHeight(1.80m)
+                if (Physics.SphereCast(p.Pos + Vector3.up * .50f, .30f, Vector3.up, out _, StandHeight - .80f, 1, QueryTriggerInteraction.Ignore))
                     wantCrouch = true;
             }
             p.crouch = wantCrouch;
@@ -1121,7 +1127,17 @@ namespace Skybreak
             else
             {
                 target = Quaternion.Euler(0, p.yaw, 0) * new Vector3(input.axis.x, 0, input.axis.y) * speed;
-                acceleration = p.grounded ? 46f : 19f;
+                if (p.slideBoostGrace > 0f)
+                {
+                    acceleration = p.slide.JustSlideJumped ? 0.001f : 4.5f;
+                    float curHoriz = p.move.magnitude;
+                    if (curHoriz > target.magnitude && target.sqrMagnitude > 0.01f)
+                        target = target.normalized * curHoriz;
+                }
+                else
+                {
+                    acceleration = p.grounded ? 46f : 19f;
+                }
             }
             // Integrate the accelerating segment, then coast if target speed was
             // reached partway through the frame. Keep a single controller sweep.
@@ -1142,7 +1158,11 @@ namespace Skybreak
             var flags = p.motor.Move(travel + adj);
             if ((flags & CollisionFlags.Above) != 0) p.fall = Mathf.Min(p.fall, 0);
             p.grounded = (flags & CollisionFlags.Below) != 0;
-            if (p == me && !wasGrounded && p.grounded) feel.AddLanding(-p.fall);
+            if (!wasGrounded && p.grounded)
+            {
+                p.slideBoostGrace = 0f;
+                if (p == me) feel.AddLanding(-p.fall);
+            }
             if (p.Pos.y < -6 && !client) Respawn(p);
         }
 

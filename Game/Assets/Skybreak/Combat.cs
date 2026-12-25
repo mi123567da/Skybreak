@@ -671,7 +671,10 @@ namespace Skybreak
         {
             float charge = p == me ? lastThrowCharge : 0.5f;
             if (p == me) lastThrowCharge = 0f;
-            Vector3 start = ComputeGrenadeStart(p.Eye, p.Aim);
+            Vector3 eye = p.Eye;
+            Vector3 start = ComputeGrenadeStart(eye, p.Aim);
+            if (Physics.SphereCast(eye, 0.08f, p.Aim, out var wallBlock, GrenadeStartOffset, 1, QueryTriggerInteraction.Ignore))
+                start = eye + p.Aim * Mathf.Max(0.08f, wallBlock.distance - 0.06f);
             Vector3 velocity = ComputeGrenadeVelocity(p.Aim, p.move, lob, charge);
             SpawnGrenade(p, start, velocity, GrenadeFuse);
             if (hosting) EmitGrenadeThrow(start, velocity, GrenadeFuse);
@@ -761,11 +764,13 @@ namespace Skybreak
             {
                 var other = roster[k];
                 if (other == p || !other.Alive || IsTeammate(p, other)) continue;
-                Vector3 toOther = (other.Pos + Vector3.up * 1.15f) - origin;
+                Vector3 targetPoint = other.Pos + Vector3.up * 1.15f;
+                Vector3 toOther = targetPoint - origin;
                 float dist = toOther.magnitude;
                 if (dist > bestDist || dist < .001f) continue;
                 float align = Vector3.Dot(ray, toOther / dist);
                 if (align < (heavy ? 0.80f : 0.72f)) continue;
+                if (Physics.Linecast(origin, targetPoint, 1, QueryTriggerInteraction.Ignore)) continue;
                 if (other.shield > 0) { if (p == me && !client) shieldHit = true; continue; }
                 bestDist = dist;
                 target = other;
@@ -975,32 +980,41 @@ namespace Skybreak
             if (a != b) a.damageDealt += amount;
             RecordAssistDamage(b, a, amount, now);
             if (b.Alive) AlertBot(b, a, head);
+            bool selfKill = a == b;
             if (!b.Alive)
             {
-                lastKillShutdown = IsShutdownStreak(b.streak);
-                a.kills++; b.deaths++; a.streak++; b.streak = 0;
-                if (a.streak > a.bestStreak) a.bestStreak = a.streak;
-                if (head) a.headKills++;
-                if (matchMode == 1 && (uint)a.faction < 2) teamScore[a.faction]++;
-                ProcessAssistsOnKill(a, b, now);
+                b.deaths++;
+                if (!selfKill)
+                {
+                    lastKillShutdown = IsShutdownStreak(b.streak);
+                    a.kills++; a.streak++;
+                    if (a.streak > a.bestStreak) a.bestStreak = a.streak;
+                    if (head) a.headKills++;
+                    if (matchMode == 1 && (uint)a.faction < 2) teamScore[a.faction]++;
+                    ProcessAssistsOnKill(a, b, now);
+                    if (!IsMelee(a.gun) && !IsGrenade(a.gun))
+                        a.stock[a.gun] = Mathf.Min(Mag[a.gun] * 5, a.stock[a.gun] + Mag[a.gun]);
+                    a.clip[WeaponGrenade] = Mathf.Min(Mag[WeaponGrenade], a.clip[WeaponGrenade] + 1);
+                }
+                b.streak = 0;
                 b.motor.enabled = false; b.respawn = 2.5f; b.reload = 0;
-                if (!IsMelee(a.gun) && !IsGrenade(a.gun))
-                    a.stock[a.gun] = Mathf.Min(Mag[a.gun] * 5, a.stock[a.gun] + Mag[a.gun]);
-                a.clip[WeaponGrenade] = Mathf.Min(Mag[WeaponGrenade], a.clip[WeaponGrenade] + 1);
             }
             EmitHit(a, b, amount, weapon, zone, !b.Alive);
             if (!b.Alive) { b.ClearAssists(); lastKillShutdown = false; }
-            if (hosting) { RecordDamage(a, b, amount, head, !b.Alive); if (!b.Alive) RecordKill(a, b, head); }
+            if (hosting) { RecordDamage(a, b, amount, head, !b.Alive); if (!b.Alive && !selfKill) RecordKill(a, b, head); }
             if (campaignStage >= 0 && b == me && !b.Alive)
             {
                 int maxD = Campaign.Stages[campaignStage].maxDeaths;
                 if (maxD > 0 && me.deaths > maxD) { Finish(); return; }
             }
-            if (matchMode == 1)
+            if (!selfKill)
             {
-                if ((uint)a.faction < 2 && teamScore[a.faction] >= goal) Finish();
+                if (matchMode == 1)
+                {
+                    if ((uint)a.faction < 2 && teamScore[a.faction] >= goal) Finish();
+                }
+                else if (a.kills >= goal) Finish();
             }
-            else if (a.kills >= goal) Finish();
         }
 
         void ShowShot(Pilot p, Vector3 end, Vector3 normal, bool flesh, bool main)

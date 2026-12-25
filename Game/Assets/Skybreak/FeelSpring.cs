@@ -98,6 +98,8 @@ namespace Skybreak
         public bool Step(bool grounded, bool crouchPressed, bool jumpTriggered, float moveX, float moveZ, float dt, out float speed)
         {
             float step = FeelSpring.SafeDt(dt);
+            if (!FeelSpring.Finite(moveX)) moveX = 0f;
+            if (!FeelSpring.Finite(moveZ)) moveZ = 0f;
             justSlideJumped = false;
             jumpBoostSpeed = 0f;
             if (cooldown > 0f) cooldown = Math.Max(0f, cooldown - step);

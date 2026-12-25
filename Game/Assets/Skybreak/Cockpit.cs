@@ -14,7 +14,7 @@ namespace Skybreak
             +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者本无第秒后开始下一局排名玩家阵亡你返回大厅松继续"
             +"默认涂炉警戒盐线陶瓷夜幕守卫武器辅助准星色觉"
             +"双三四宰场连免疫"
-            +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失下蹲高抛低战术破片雷左命选换按危蓄力乱斗分仅随属于倒计择局武器或滚轮酸黑曜石冰绯红碳纤滑铲";
+            +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失下蹲高抛低战术破片雷左命选换按危蓄力乱斗分仅随属于倒计择局武器或滚轮酸黑曜石冰绯红碳纤滑铲地图势不可挡穿甲超神五弹匣药助攻结评";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
         readonly List<Color32> panelTints=new List<Color32>(2048);
@@ -49,11 +49,16 @@ namespace Skybreak
             BuildAlphabet();
         }
         void OnAtlasChanged(Font font){if(font==atlasFont)dirtyText=true;}
+        readonly HashSet<char> uniqueGlyphs=new HashSet<char>();
+        readonly System.Text.StringBuilder glyphBuilder=new System.Text.StringBuilder(512);
+        void AppendUnique(string text){if(string.IsNullOrEmpty(text))return;for(int i=0;i<text.Length;i++)if(uniqueGlyphs.Add(text[i]))glyphBuilder.Append(text[i]);}
         void BuildAlphabet()
         {
-            string alphabet=GlyphSet+winner;
-            foreach(var pilot in roster)alphabet+=pilot.name;
-            foreach(var row in feed)alphabet+=row.a+row.b;
+            uniqueGlyphs.Clear();glyphBuilder.Clear();
+            AppendUnique(GlyphSet);AppendUnique(winner);
+            foreach(var pilot in roster)AppendUnique(pilot.name);
+            foreach(var row in feed){AppendUnique(row.a);AppendUnique(row.b);AppendUnique(row.tag);}
+            string alphabet=glyphBuilder.ToString();
             atlasFont.RequestCharactersInTexture(alphabet,GlyphSize,FontStyle.Bold);
             glyphs.Clear();
             foreach(char c in alphabet)
@@ -78,6 +83,7 @@ namespace Skybreak
             if(!hud)PrepareCockpit();
             int stamp=winner.GetHashCode();
             foreach(var pilot in roster)stamp=unchecked(31*stamp+pilot.name.GetHashCode());
+            foreach(var row in feed){if(row.a!=null)stamp=unchecked(31*stamp+row.a.GetHashCode());if(row.b!=null)stamp=unchecked(31*stamp+row.b.GetHashCode());if(row.tag!=null)stamp=unchecked(31*stamp+row.tag.GetHashCode());}
             if(dirtyText || stamp!=pilotStamp){BuildAlphabet();pilotStamp=stamp;boardCached=false;}
             hud.cull=false;
             scale=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));

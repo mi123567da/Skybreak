@@ -401,7 +401,13 @@ namespace Skybreak
                     if(bot==null){blocked.Add(peer);wire.Drop(peer);return;}
                     Remove(bot);
                 }
-                if(roster.Exists(x=>x.name==nickname))nickname=nickname.Substring(0,Math.Min(nickname.Length,8))+"-"+(nextId+1);
+                if(roster.Exists(x=>x.name==nickname)){
+                    string baseName=nickname;int suffix=1;
+                    while(roster.Exists(x=>x.name==nickname)){
+                        string tail="-"+suffix++;
+                        nickname=baseName.Substring(0,Math.Min(baseName.Length,12-tail.Length))+tail;
+                    }
+                }
                 p=AddPilot(++nextId,nickname,false,peer,PickFaction(pref));
                 p.primaryGun=p.queuedPrimary=primaryPref;
                 RecordJoin(p);
