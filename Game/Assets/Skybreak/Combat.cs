@@ -944,6 +944,11 @@ namespace Skybreak
                     if (streak >= 2) { streakBannerCount = streak; streakBannerUntil = Time.time + 1.8f; }
                 }
             }
+            if (head)
+            {
+                Vector3 n = a.Eye - b.Eye;
+                effects.HeadImpact(b.Eye, n.sqrMagnitude > .0001f ? n.normalized : Vector3.up, weapon);
+            }
             if (!died) return;
             totalKills++;
             effects.Eliminate(b.Pos);
