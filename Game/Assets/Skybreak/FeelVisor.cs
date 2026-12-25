@@ -50,9 +50,9 @@ namespace Skybreak
 
                 float radius = 120f + slot.PeakHit * 13f;
                 float span = 6.5f + slot.Intensity * 4.5f;
-                float thick = HudSizing.MinimumPixels(4.5f + slot.Intensity * 3f, scale, 2f);
-                float alpha = slot.Alpha * (0.55f + 0.35f * slot.Intensity);
-                float segHalf = 7.5f + slot.Intensity * 4f;
+                float thick = HudSizing.MinimumPixels(3.5f + slot.Intensity * 6.5f, scale, 2f);
+                float alpha = slot.Alpha * (0.52f + 0.42f * slot.Intensity);
+                float segHalf = 6.5f + slot.Intensity * 7.5f;
                 Color fill = A(Rust, alpha);
                 Color rim = A(Ink, alpha * 0.55f);
 
@@ -137,7 +137,9 @@ namespace Skybreak
         // 绘制多杀播报条（双杀 / 三杀 / 四杀 / 主宰战场）与单命连杀徽章。
         void DrawKillStreakBanner(float x, float y)
         {
-            if (combatFeedback.Streak >= 2)
+            bool topBannerActive = (pierceUntil > Time.time && pierceCount >= 2) ||
+                (streakBannerUntil > Time.time && streakBannerCount >= 2);
+            if (!topBannerActive && combatFeedback.Streak >= 2)
             {
                 float badgeY = 109f;
                 Box(x - 62f, badgeY, 124f, 24f, A(Ink, 0.76f));

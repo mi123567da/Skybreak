@@ -137,7 +137,7 @@ namespace Skybreak
         Pilot me;
         Phase phase;
         Panel panel;
-        bool pause, hosting, client, firstRunIntro;
+        bool pause, hosting, client, firstRunIntro, mapOpen;
         int firstRunStep;
         bool playing => phase == Phase.Match || phase == Phase.Podium;
         int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
@@ -305,6 +305,7 @@ namespace Skybreak
         void Pause(bool on)
         {
             pause = on; mouseTurn = Vector2.zero;
+            if (on) mapOpen = false;
             sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
             grenadeCharge = 0f; gun?.ThrowPrep(0f);
             if (on && me != null)
@@ -384,7 +385,8 @@ namespace Skybreak
             campaignStage = -1;
             matchMode = preferredMode;
             SelectStage(choice);
-            phase = Phase.Home; panel = Panel.Main; pause = false; client = hosting = false;
+            phase = Phase.Home; panel = Panel.Main; pause = false; mapOpen = false; client = hosting = false;
+            streakBannerUntil = 0f; streakBannerCount = 0;
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = grenadeCharging = false;
             grenadeCharge = lastThrowCharge = 0f; gun?.ThrowPrep(0f);
             killerId = -1;
@@ -563,7 +565,8 @@ namespace Skybreak
         {
             selected = p.gun; lastWeapon = selected == WeaponKnife ? p.primaryGun : WeaponKnife;
             ad = focusPhase = swapDelay = damageFx = hitFx = fragFx = 0;
-            killer = ""; killerId = -1;
+            killer = ""; killerId = -1; mapOpen = false;
+            streakBannerUntil = 0f; streakBannerCount = 0;
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = crouchToggled = false;
             combatFeedback.ResetAll();
             respawnFade = p.life > 1 ? .22f : 0;
@@ -573,6 +576,7 @@ namespace Skybreak
         void Restart()
         {
             phase = Phase.Match; remaining = RoundLength; winner = ""; round++; feed.Clear(); combatFeedback.ResetAll();
+            mapOpen = false; streakBannerUntil = 0f; streakBannerCount = 0;
             teamScore[0] = teamScore[1] = 0;
             teamIntro = (matchMode == 1 && !testing) ? TeamIntroSeconds : 0f;
             ClearGrenades(); effects.ClearAll();
@@ -614,7 +618,7 @@ namespace Skybreak
                     campaignLastStars = 0;
                     winner = tie ? "平局（未通关）" : "挑战失败";
                 }
-                phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+                phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
                 CursorMode(false); sound.Cue(cleared ? "victory" : "down");
                 RecordRoundEnd();
                 Debug.Log("[Skybreak] Campaign " + campaignStage + " cleared=" + cleared + " winner=" + winner);
@@ -626,7 +630,7 @@ namespace Skybreak
                 bool teamTie = teamScore[0] == teamScore[1];
                 int winTeam = teamScore[0] > teamScore[1] ? 0 : 1;
                 winner = teamTie ? "平局" : (winTeam == 0 ? "蓝队获胜" : "橙队获胜");
-                phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+                phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
                 CursorMode(false); if (!teamTie && me != null) sound.Cue(me.faction == winTeam ? "victory" : "down");
                 RecordRoundEnd();
                 Debug.Log("[Skybreak] TDM Round " + round + " blue=" + teamScore[0] + " orange=" + teamScore[1]);
@@ -634,7 +638,7 @@ namespace Skybreak
                 return;
             }
             winner = tie ? "平局" : first.name;
-            phase = Phase.Podium; remaining = Intermission; pause = false; panel = Panel.Main; packetTimer = .45f;
+            phase = Phase.Podium; remaining = Intermission; pause = false; mapOpen = false; panel = Panel.Main; packetTimer = .45f;
             CursorMode(false); if (!tie) sound.Cue(first == me ? "victory" : "down");
             RecordRoundEnd();
             Debug.Log("[Skybreak] Round " + round + " winnerSlot=" + first.id + " kills=" + first.kills);
@@ -867,10 +871,17 @@ namespace Skybreak
                 ConsumeRebindEscape(ref consumed);
                 if (!consumed)
                 {
-                    if (phase == Phase.Match && panel == Panel.Main) Pause(!pause);
+                    if (phase == Phase.Match && mapOpen) { mapOpen = false; sound?.Cue("click"); }
+                    else if (phase == Phase.Match && panel == Panel.Main) Pause(!pause);
                     else if (panel != Panel.Main) { if (panel == Panel.Settings) Save(); ResetMenuRebind(); panel = Panel.Main; }
                     else if (phase != Phase.Home) Home();
                 }
+            }
+            if (phase == Phase.Match && !pause && me != null && me.Alive && !InTeamIntro &&
+                Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame)
+            {
+                mapOpen = !mapOpen;
+                sound?.Cue("click");
             }
             if (phase == Phase.Home && (panel == Panel.Main || panel == Panel.Maps) && enter.WasPressedThisFrame() && Keyboard.current?.altKey.isPressed != true) Begin(false);
             if (wire != null) NetworkTick();

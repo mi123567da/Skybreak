@@ -272,6 +272,7 @@ namespace UnityEngine.InputSystem
         public Keyboard digit4Key=>this;
         public Keyboard digit5Key=>this;
         public Keyboard spaceKey=>this;
+        public Keyboard mKey=>this;
         public bool isPressed;
         public bool wasPressedThisFrame;
     }

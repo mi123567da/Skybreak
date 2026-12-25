@@ -287,8 +287,11 @@ namespace Skybreak
         {
             float safeAngle = IsFinite(relativeAngle) ? DeltaAngle(0f, relativeAngle) : 0f;
             float safeDamage = damage > 0 ? damage : 0f;
-            float intensity = Clamp01(0.35f + safeDamage / 60f);
-            float duration = safeDamage >= HeavyDamageThreshold ? HeavyDamageDuration : BaseDamageDuration;
+            // 按单次受击伤害（轻擦 vs 狙击/爆头重击）动态加权红弧强度与持续时间
+            float intensity = Clamp01(0.28f + safeDamage / 72f);
+            float duration = safeDamage >= HeavyDamageThreshold
+                ? HeavyDamageDuration + Clamp01((safeDamage - HeavyDamageThreshold) / 75f) * 0.45f
+                : BaseDamageDuration + Clamp01(safeDamage / HeavyDamageThreshold) * 0.13f;
 
             // 先检查同方向合并与空闲槽。
             int freeIndex = -1;

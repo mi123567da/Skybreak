@@ -22,6 +22,7 @@ namespace Skybreak
         static readonly string[] GrenadeCountLabels={"x0","x1","x2"};
         static readonly string[] DeathPickLabels={"1 AX-30","2 SG-7","3 VX-45","4 MR-12","5 SR-9"};
         static readonly string[] GrenadeDistLabels={"1m","2m","3m","4m","5m","6m","7m"};
+        static readonly Color FeedHeadColor=new Color32(255,118,56,255);
         readonly string[] slots=new string[Weapons];
         int lastSec=-1,lastGoal=-1,lastTenths=-1;
         string clockLabel,goalLabel,spawnLabel;
@@ -29,11 +30,12 @@ namespace Skybreak
         {
             float x=W*.5f,y=H*.5f;
             bool end=phase==Phase.Podium;
-            if(end || scores.IsPressed()){Board(end);return;}
+            if(end || scores.IsPressed() || mapOpen){Board(end);return;}
             if(!batching)return;
             float hurt=Mathf.Clamp01(damageFx*2);
+            float lowHpPulse=me.hp<=30?(.10f+.08f*(0.5f+0.5f*Mathf.Sin(Time.unscaledTime*6.5f))):0f;
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
-                HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),true);
+                HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,lowHpPulse)),true);
             DrawDamageIndicators(x,y);
             DrawGrenadeWarnings(x,y);
             Color dark=A(Ink,.85f);
@@ -83,18 +85,19 @@ namespace Skybreak
             for(int i=0;i<feed.Count;i++){
                 var f=feed[i];float py=34+37*i;
                 if(Time.time-f.time>5)continue;
+                Color fBorder=f.head?FeedHeadColor:Acid;
                 if(scale<.55f){
-                    Box(W-349,py,315,32,A(Ink,f.local?.94f:.82f));
-                    if(f.local)Box(W-350,py,3,32,Acid);
-                    string summary=f.a+"  "+(f.head?"爆头":"›")+"  "+f.b;
-                    Txt(summary,W-344,py,309,32,15,f.head?Rust:f.local?Acid:Paper,0,1,true);
+                    Box(W-384,py,350,32,A(Ink,f.local?.94f:.82f));
+                    if(f.local || f.head)Box(W-385,py,3,32,fBorder);
+                    string summary=f.a+"  "+(f.tag??"")+"  "+f.b;
+                    Txt(summary,W-378,py,340,32,14,f.head?FeedHeadColor:f.local?Acid:Paper,0,1,true);
                     continue;
                 }
-                Box(W-349,py,315,32,A(Ink,f.local?.9f:.63f));
-                if(f.local)Box(W-350,py,3,32,Acid);
-                Txt(f.a,W-344,py,128,32,15,f.a==me.name?Acid:Paper,2,1);
-                Txt(f.head?"爆头":"››",W-215,py,47,32,15,f.head?Rust:Muted,1,1);
-                Txt(f.b,W-161,py,121,32,15,f.b==me.name?Rust:Paper,0,1);
+                Box(W-430,py,396,32,A(Ink,f.local?.9f:.66f));
+                if(f.local || f.head)Box(W-431,py,3,32,fBorder);
+                Txt(f.a,W-424,py,96,32,14,f.a==me.name?Acid:Paper,2,1);
+                Txt(f.tag??"",W-323,py,186,32,13,f.head?FeedHeadColor:f.pierce?Acid:Muted,1,1,f.head||f.pierce);
+                Txt(f.b,W-132,py,92,32,14,f.b==me.name?Rust:Paper,0,1);
             }
             if(InTeamIntro){
                 Color tc=TeamColor(me.faction);
@@ -242,6 +245,17 @@ namespace Skybreak
                 Box(x-164,116,328,38,A(Ink,.88f*a));
                 Box(x-164,116,328,3,A(Rust,a));
                 Txt(pText,x-164,116,328,38,19,A(Acid,a),1,2,true);
+            }else if(streakBannerUntil>Time.time && streakBannerCount>=2){
+                float sRem=streakBannerUntil-Time.time;
+                float a=Mathf.Clamp01(sRem*2.8f);
+                float pop=sRem>1.55f?1f+(sRem-1.55f)*0.55f:1f;
+                int tier=streakBannerCount>=6?6:streakBannerCount;
+                string sText=tier>=6?"超神 · UNSTOPPABLE":tier==5?"五杀 · RAMPAGE":tier==4?"四杀 · QUADRA KILL":tier==3?"三杀 · TRIPLE KILL":"双杀 · DOUBLE KILL";
+                Color sAccent=tier>=6?new Color32(255,196,64,255):tier>=4?Rust:Acid;
+                float bw=328f*pop, bh=38f;
+                Box(x-bw*.5f,116,bw,bh,A(Ink,.88f*a));
+                Box(x-bw*.5f,116,bw,3,A(sAccent,a));
+                Txt(sText,x-bw*.5f,116,bw,bh,tier>=5?20:19,A(tier>=6?sAccent:Paper,a),1,2,true);
             }
             DrawKillStreakBanner(x,y);
             Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
@@ -484,7 +498,7 @@ namespace Skybreak
                     }
                 }
             }
-            else Txt("松开 TAB 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
+            else Txt("松开 TAB 或按 M / ESC 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
         }
 
         struct MapSpan { public float minX, maxX, minZ, maxZ; public byte kind; }

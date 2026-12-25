@@ -16,10 +16,11 @@ namespace Skybreak
 
     public sealed partial class Relay
     {
-        struct Elim { public string a, b; public int weapon; public HitZone zone; public bool head, local; public float time; }
+        struct Elim { public string a, b, tag; public int weapon; public HitZone zone; public bool head, local, pierce; public float time; }
+        static readonly string[] FeedWeaponTags = { "[AX-30]", "[SG-7]", "[VX-45]", "[MR-12]", "[SR-9]", "[P-19]", "[BF-1]", "[HE-1]" };
         readonly List<Elim> feed = new List<Elim>(6);
-        float predictedShot, aimBloom, pierceUntil;
-        int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount;
+        float predictedShot, aimBloom, pierceUntil, streakBannerUntil;
+        int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount, streakBannerCount;
         const float VxFalloffStart = 10f, VxFalloffSpan = 16f;
         const float SgFalloffStart = 10f, SgFalloffSpan = 12f;
         const float PistolFalloffStart = 18f, PistolFalloffSpan = 22f;
@@ -839,6 +840,19 @@ namespace Skybreak
                 pierceCount = shotKills;
                 pierceUntil = Time.time + 2.4f;
             }
+            if (w == WeaponSniper && shotKills >= 2)
+            {
+                for (int i = 0; i < feed.Count && i < shotKills; i++)
+                {
+                    var e = feed[i];
+                    if (e.weapon == WeaponSniper && e.a == p.name && !e.pierce)
+                    {
+                        e.pierce = true;
+                        e.tag = e.zone == HitZone.Head ? "[SR-9 穿甲] [爆头]" : "[SR-9 穿甲]";
+                        feed[i] = e;
+                    }
+                }
+            }
         }
 
         void Damage(Pilot a, Pilot b, int amount, HitZone zone, int weapon)
@@ -910,6 +924,9 @@ namespace Skybreak
                     killcamYaw = me.yaw;
                     killcamPitch = me.pitch;
                     killcamZoom = 0f;
+                    mapOpen = false;
+                    streakBannerUntil = 0f;
+                    streakBannerCount = 0;
                     combatFeedback.OnDeath();
                 }
             }
@@ -919,12 +936,19 @@ namespace Skybreak
                 lastDamage = damage; hitFx = died ? .32f : .17f; headFx = head; killFx = died;
                 combatFeedback.RecordHit(died ? HitKind.Kill : (head ? HitKind.Headshot : HitKind.Normal), damage, head);
                 sound.Cue(weapon == WeaponKnife ? (zone == HitZone.Backstab ? "head" : "knife_hit") : (died ? "kill" : (head ? "head" : "hit")));
-                if (died) { fragFx = 1.65f; fragLabel = b.name; combatFeedback.RegisterKill(b.name, head); }
+                if (died)
+                {
+                    fragFx = 1.65f; fragLabel = b.name; combatFeedback.RegisterKill(b.name, head);
+                    int streak = Mathf.Max(me.streak, combatFeedback.Streak);
+                    if (streak >= 2) { streakBannerCount = streak; streakBannerUntil = Time.time + 1.8f; }
+                }
             }
             if (!died) return;
             totalKills++;
             effects.Eliminate(b.Pos);
-            feed.Insert(0, new Elim { a = a.name, b = b.name, weapon = weapon, zone = zone, head = head, local = a == me || b == me, time = Time.time });
+            string wTag = (uint)weapon < (uint)FeedWeaponTags.Length ? FeedWeaponTags[weapon] : "[武器]";
+            string fTag = zone == HitZone.Backstab ? wTag + " [背刺]" : zone == HitZone.Head ? wTag + " [爆头]" : wTag;
+            feed.Insert(0, new Elim { a = a.name, b = b.name, tag = fTag, weapon = weapon, zone = zone, head = head, local = a == me || b == me, time = Time.time });
             if (feed.Count > 4) feed.RemoveAt(feed.Count - 1);
             Debug.Log("[Skybreak] Elimination " + a.id + " > " + b.id + " w=" + weapon + " zone=" + zone);
         }
