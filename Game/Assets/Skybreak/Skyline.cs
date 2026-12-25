@@ -24,31 +24,29 @@ namespace Skybreak
             var existing = parent ? parent.Find(RootName) : null;
             if (existing && existing.GetComponent<SkylineAssets>()) return;
 
-            var root = new GameObject(RootName);
-            root.transform.SetParent(parent, true);
-            var assets = root.AddComponent<SkylineAssets>();
             var shader = RuntimeAssetCache.Optional<Shader>("SkyDome", "skyline");
             if (!shader) shader = Shader.Find("Skybreak/SkyDome");
-            if (shader && shader.isSupported)
-            {
-                assets.sky = new Material(shader) { name = "Relay | Clear afternoon" };
-                assets.sky.SetVector("_SunDir", Sun);
-                RenderSettings.skybox = assets.sky;
-            }
-            ConfigureDaylight(root.transform);
             if (!shader)
             {
                 Debug.LogError("[ASSETS][MISSING] Resources/SkyDome.shader or supported Skybreak/SkyDome shader " +
                     "is required by skyline.");
                 return;
             }
-            if (!assets.sky)
+            if (!shader.isSupported)
             {
                 // 无头渲染（NullGfxDevice）下 shader.isSupported 为 false，并非 Resources 缺失。
                 if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null)
                     Debug.LogWarning($"Relay 09 shader Skybreak/SkyDome is unsupported on {SystemInfo.graphicsDeviceType}; skipping cloud shelf and canyon.");
                 return;
             }
+
+            var root = new GameObject(RootName);
+            root.transform.SetParent(parent, true);
+            var assets = root.AddComponent<SkylineAssets>();
+            assets.sky = new Material(shader) { name = "Relay | Clear afternoon" };
+            assets.sky.SetVector("_SunDir", Sun);
+            RenderSettings.skybox = assets.sky;
+            ConfigureDaylight(root.transform);
 
             assets.paint = SceneryMaterial(shader, "Relay | Distant scenery", "RELAY_SCENERY");
             assets.motion = SceneryMaterial(shader, "Relay | Air traffic", "RELAY_MOTION");

@@ -498,6 +498,108 @@ namespace Skybreak
                     "weaponMotion == 0 must zero out slide FOV boost and roll");
             });
 
+            FeelCase("Slide 2.0 slide-jump applies 1.14x boost clamped to 12.2 max and clears flag next step", () =>
+            {
+                SlideAssist s = default;
+                Assert(s.Step(true, true, false, 0f, 8.5f, 0.016f, out _), "slide failed to start");
+                s.Step(true, true, true, 0f, 11f, 0f, out float vImmediate);
+                Assert(!s.Active && vImmediate == 0f && s.JustSlideJumped, "immediate slide-jump did not end slide cleanly");
+                Assert(Math.Abs(s.JumpBoostSpeed - SlideAssist.MaxJumpBoostSpeed) < 1e-4f,
+                    "expected 12.2 cap on early slide-jump, got " + s.JumpBoostSpeed);
+
+                SlideAssist mid = default;
+                Assert(mid.Step(true, true, false, 0f, 8.5f, 0.016f, out _), "mid slide failed to start");
+                for (int i = 0; i < 6; i++)
+                    mid.Step(true, true, false, 0f, 9.5f, 0.01f, out _);
+                float t = Math.Max(0f, Math.Min(1f, mid.Remaining / SlideAssist.Duration));
+                float curExpected = SlideAssist.EndSpeed + (SlideAssist.StartSpeed - SlideAssist.EndSpeed) * (t * t);
+                Assert(curExpected > 8.5f && curExpected * SlideAssist.JumpBoostFactor < SlideAssist.MaxJumpBoostSpeed,
+                    "test setup did not land below boost cap: cur=" + curExpected);
+                Assert(!mid.Step(true, true, true, 0f, curExpected, 0.016f, out float outSpeed) && outSpeed == 0f,
+                    "mid slide-jump returned active slide speed");
+                float expectedBoost = Math.Min(curExpected * SlideAssist.JumpBoostFactor, SlideAssist.MaxJumpBoostSpeed);
+                Assert(mid.JustSlideJumped && !mid.Active && Math.Abs(mid.JumpBoostSpeed - expectedBoost) < 1e-3f,
+                    $"expected boost {expectedBoost}, got {mid.JumpBoostSpeed}");
+                mid.Step(false, false, false, 0f, expectedBoost, 0.016f, out _);
+                Assert(!mid.JustSlideJumped && mid.JumpBoostSpeed == 0f, "slide-jump flag/speed leaked into next frame");
+            });
+
+            FeelCase("Slide 2.0 FOV/Roll/Kick and Relay camera strictly zero under weaponMotion=0 and full ADS", () =>
+            {
+                var s = new FeelSpring();
+                for (int i = 0; i < 12; i++) s.StepSlideVisuals(true, 1.2f, 1f / 60f);
+                s.AddSlideKick();
+                s.Step(0.04f);
+                Assert(s.SlideBlend > 0.8f && s.SlideFovOffset(1f, 0f) > 3f && s.SlideRollOffset(1f, 0f) != 0f,
+                    "slide visual offsets should be non-zero at full motion");
+                Assert(s.SlideFovOffset(0f, 0f) == 0f && s.SlideRollOffset(0f, 0f) == 0f,
+                    "slide FOV/Roll must be exactly 0 when weaponMotion == 0");
+                Assert(s.PitchOffset(0f) == 0f && s.HeightOffset(0f) == 0f,
+                    "slide kick pitch/height must be exactly 0 when weaponMotion == 0");
+                Assert(s.SlideFovOffset(1f, 1f) == 0f && s.SlideRollOffset(1f, 1f) == 0f,
+                    "slide FOV/Roll must be exactly 0 at full ADS");
+
+                var r = CreateFeelRig();
+                r.weaponMotion = 0f;
+                r.me.gun = 0;
+                r.me.pitch = 0f;
+                r.me.yaw = 0f;
+                r.me.slide.Step(true, true, false, 0f, 8.5f, 0.016f, out _);
+                Assert(r.me.slide.Active, "rig slide did not activate");
+                for (int i = 0; i < 10; i++)
+                {
+                    r.Present(1f / 60f);
+                    float baseAds = FeelSpring.AdsFov(r.baseFov, r.zoomAmount, r.ad, r.me.gun, r.WeaponOpticOf(r.me.gun));
+                    Assert(Math.Abs(r.view.fieldOfView - Mathf.Clamp(baseAds, 18f, 120f)) < 1e-4f,
+                        $"camera FOV changed under weaponMotion=0: {r.view.fieldOfView} vs {baseAds}");
+                    Assert(r.view.transform.rotation.eulerAngles.z == 0f,
+                        "camera roll non-zero under weaponMotion=0: " + r.view.transform.rotation.eulerAngles.z);
+                    Assert(Math.Abs(r.view.transform.position.y - r.me.Eye.y) < 1e-4f,
+                        "camera height dipped under weaponMotion=0");
+                }
+            });
+
+            FeelCase("Slide 2.0 SlideAssist and FeelSpring survive zero, huge, negative, NaN and Inf dt", () =>
+            {
+                float[] badDts = { 0f, 1e-5f, 0.25f, 5f, -1f, float.NaN, float.PositiveInfinity, float.NegativeInfinity };
+                SlideAssist s = default;
+                Assert(s.Step(true, true, false, 0f, 8.5f, 0.016f, out _), "dt test slide failed to start");
+                for (int round = 0; round < 50; round++)
+                {
+                    foreach (float dt in badDts)
+                    {
+                        s.Step(round % 7 != 0, true, false, 0f, 8.5f, dt, out float v);
+                        Assert(FeelSpring.Finite(v) && v >= 0f && v <= SlideAssist.StartSpeed + 1e-3f,
+                            "slide speed invalid at dt=" + dt + ": " + v);
+                        Assert(FeelSpring.Finite(s.Remaining) && s.Remaining >= 0f && s.Remaining <= SlideAssist.Duration + 1e-5f,
+                            "slide Remaining invalid at dt=" + dt + ": " + s.Remaining);
+                        Assert(FeelSpring.Finite(s.Cooldown) && s.Cooldown >= 0f && s.Cooldown <= SlideAssist.CooldownDuration + 1e-5f,
+                            "slide Cooldown invalid at dt=" + dt + ": " + s.Cooldown);
+                    }
+                }
+
+                SlideAssist cd = default;
+                cd.Step(true, true, false, 0f, 8.5f, 0.016f, out _);
+                cd.Step(true, true, true, 0f, 10f, 0.016f, out _);
+                for (int i = 0; i < 1000; i++)
+                    cd.Step(true, false, false, 0f, 8.5f, i % 2 == 0 ? float.NaN : float.PositiveInfinity, out _);
+                for (int i = 0; i < 5; i++) cd.Step(true, false, false, 0f, 8.5f, 0.25f, out _);
+                Assert(cd.Cooldown == 0f, "cooldown deadlocked or failed to finish after normal dt steps");
+
+                var fs = new FeelSpring();
+                fs.AddSlideKick();
+                fs.StepSlideVisuals(true, 1f, 0.25f);
+                foreach (float dt in badDts)
+                {
+                    fs.Step(dt);
+                    fs.StepSlideVisuals(false, 0f, dt);
+                    Assert(FeelSpring.Finite(fs.PitchOffset(1f)) && FeelSpring.Finite(fs.HeightOffset(1f)) &&
+                           FeelSpring.Finite(fs.SlideBlend) && FeelSpring.Finite(fs.SlideFovOffset(1f, 0f)) &&
+                           FeelSpring.Finite(fs.SlideRollOffset(1f, 0f)),
+                        "FeelSpring produced NaN/Inf for dt=" + dt);
+                }
+            });
+
             Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
             return feelFailed == 0 ? 0 : 1;
         }

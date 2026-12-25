@@ -797,6 +797,7 @@ namespace Skybreak
         }
 
         readonly int[] hits = new int[Capacity];
+        readonly int[] headHits = new int[Capacity];
         readonly HitZone[] hitZones = new HitZone[Capacity];
         void Shoot(Pilot p)
         {
@@ -810,6 +811,7 @@ namespace Skybreak
             int count = w == 1 ? 9 : 1;
             bool shieldHit = false;
             System.Array.Clear(hits, 0, Capacity);
+            System.Array.Clear(headHits, 0, Capacity);
             System.Array.Clear(hitZones, 0, Capacity);
             for (int i = 0; i < count; i++)
             {
@@ -872,6 +874,7 @@ namespace Skybreak
                         else if (w == WeaponPistol && distance > PistolFalloffStart)
                             raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .65f, (distance - PistolFalloffStart) / PistolFalloffSpan));
                         hits[index] += raw;
+                        if (bestZone == HitZone.Head) headHits[index] += raw;
                         if ((byte)bestZone > (byte)hitZones[index]) hitZones[index] = bestZone;
                     }
                     if (w == 0 || i < 4 || index >= 0) EmitShot(p, origin + distance * ray, normal, index >= 0, i == 0);
@@ -881,7 +884,12 @@ namespace Skybreak
             bool anyEnemyHit = false;
             int killsBefore = p.kills;
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
-                if (hits[k] > 0) { anyEnemyHit = true; Damage(p, roster[k], hits[k], hitZones[k], w); }
+                if (hits[k] > 0)
+                {
+                    anyEnemyHit = true;
+                    HitZone finalZone = (w == 1 && hitZones[k] == HitZone.Head && headHits[k] * 2 < hits[k]) ? HitZone.Chest : hitZones[k];
+                    Damage(p, roster[k], hits[k], finalZone, w);
+                }
             if (anyEnemyHit) p.shotsHit++;
             int shotKills = p.kills - killsBefore;
             if (w == WeaponSniper && p == me && shotKills >= 2)
@@ -1040,7 +1048,7 @@ namespace Skybreak
         {
             contacts++;
             float now = Time.time;
-            if (client) RecordAssistDamage(b, a, damage, now);
+            if (client && a != null && me != null && a.id == me.id) RecordAssistDamage(b, a, damage, now);
             bool head = zone == HitZone.Head || zone == HitZone.Backstab;
             if (b == me)
             {

@@ -106,12 +106,14 @@ namespace Skybreak
                 float len = step.magnitude;
                 if (len > 0.001f && Physics.Raycast(pos, step / len, out RaycastHit hit, len + RayPadding, 1, QueryTriggerInteraction.Ignore))
                 {
-                    pos = hit.point;
+                    pos = hit.point + hit.normal * 0.09f;
                     hitPoint = hit.point;
                     hitNormal = hit.normal;
                     impacted = true;
+                    vel = Vector3.Reflect(vel, hit.normal) * (hit.normal.y > 0.6f ? 0.42f : 0.52f);
                     line.SetPosition(count++, pos);
-                    break;
+                    if (hit.normal.y > 0.6f && vel.sqrMagnitude < 0.6f) break;
+                    continue;
                 }
                 pos += step;
                 line.SetPosition(count++, pos);
@@ -120,7 +122,7 @@ namespace Skybreak
             line.positionCount = count;
             if (!line.enabled) line.enabled = true;
 
-            Vector3 markPos = impacted ? hitPoint + hitNormal * MarkerOffset : pos;
+            Vector3 markPos = (impacted && vel.sqrMagnitude < 0.6f) ? hitPoint + hitNormal * MarkerOffset : pos;
             marker.position = markPos;
             if (!marker.gameObject.activeSelf) marker.gameObject.SetActive(true);
         }

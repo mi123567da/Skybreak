@@ -337,11 +337,14 @@ namespace Skybreak
             });
         }
 
+        static int probeGeneration;
+
         public static async Task<RelayProbeResult[]> ProbeRelaysAsync(
             IEnumerable<string> relays = null,
             int timeoutMs = DefaultProbeTimeoutMs,
             CancellationToken cancellationToken = default)
         {
+            int myGen = System.Threading.Interlocked.Increment(ref probeGeneration);
             if (timeoutMs <= 0) timeoutMs = DefaultProbeTimeoutMs;
             var targets = new List<string>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -387,22 +390,25 @@ namespace Skybreak
 
             lock (Gate)
             {
-                if (relays == null || sorted.Length > 0)
+                if (myGen == probeGeneration && !cancellationToken.IsCancellationRequested)
                 {
-                    probedPeers = sorted;
-                    lastBestRttMs = bestRtt;
-                    if (string.IsNullOrEmpty(customRelay))
+                    if (relays == null || sorted.Length > 0)
                     {
-                        selectedRelayUri = bestUri;
-                        selectedRelayLabel = FormatRelayLabel(bestUri, bestRtt, false);
+                        probedPeers = sorted;
+                        lastBestRttMs = bestRtt;
+                        if (string.IsNullOrEmpty(customRelay))
+                        {
+                            selectedRelayUri = bestUri;
+                            selectedRelayLabel = FormatRelayLabel(bestUri, bestRtt, false);
+                        }
+                        else
+                        {
+                            selectedRelayUri = customRelay;
+                            selectedRelayLabel = FormatRelayLabel(customRelay, -1, true);
+                        }
                     }
-                    else
-                    {
-                        selectedRelayUri = customRelay;
-                        selectedRelayLabel = FormatRelayLabel(customRelay, -1, true);
-                    }
+                    lastProbeTickMs = ProbeClock.ElapsedMilliseconds;
                 }
-                lastProbeTickMs = ProbeClock.ElapsedMilliseconds;
             }
 
             Array.Sort(results, (a, b) =>
