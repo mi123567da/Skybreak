@@ -92,9 +92,9 @@ namespace Skybreak
         static readonly HitVisual NormalVisual = new HitVisual(
             HitKind.Normal, 2, 0.17f, 7f, 8f, 3f, 1.18f, FeedbackTone.Paper, true, "");
         static readonly HitVisual HeadshotVisual = new HitVisual(
-            HitKind.Headshot, 3, 0.26f, 9f, 11f, 3.5f, 1.38f, FeedbackTone.Acid, true, "爆头");
+            HitKind.Headshot, 3, 0.28f, 9f, 11.5f, 4f, 1.44f, FeedbackTone.Acid, true, "爆头");
         static readonly HitVisual KillVisual = new HitVisual(
-            HitKind.Kill, 4, 0.36f, 11f, 14f, 4.5f, 1.60f, FeedbackTone.Rust, true, "击杀");
+            HitKind.Kill, 4, 0.38f, 11.5f, 14.5f, 4.5f, 1.72f, FeedbackTone.Rust, true, "击杀");
 
         readonly DamageArc[] damageSlots = new DamageArc[MaxDamageSlots];
 

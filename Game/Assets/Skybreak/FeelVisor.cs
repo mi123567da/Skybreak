@@ -7,6 +7,9 @@ namespace Skybreak
     {
         static readonly string[] HeadDamageLabels = BuildPrefixedLabels("爆头  ", 256);
         static readonly string[] StreakBadges = BuildStreakBadges(64);
+        static readonly Color HeadshotGoldRed = new Color32(255, 86, 36, 255);
+        static readonly Color HeadshotGoldCore = new Color32(255, 204, 68, 255);
+        static readonly Color KillGlowColor = new Color32(255, 112, 48, 255);
 
         static string[] BuildPrefixedLabels(string prefix, int count)
         {
@@ -82,14 +85,31 @@ namespace Skybreak
             float progress = combatFeedback.HitProgress;
             float fade = Mathf.Clamp01(progress * 2.4f);
             float pop = combatFeedback.HitScale;
+            if (visual.Kind == HitKind.Kill)
+            {
+                // 击杀确认时追加一次短暂外扩弹跳，强化终结爽感。
+                pop += Mathf.Sin(progress * Mathf.PI) * 0.14f;
+            }
             float gap = visual.Spread * pop;
             float len = HudSizing.MinimumPixels(visual.Length * pop, scale, 3f);
             float width = HudSizing.MinimumPixels(visual.Thickness, scale, 1.5f);
             float rimWidth = width + HudSizing.MinimumPixels(2f, scale, 1f);
-            Color tint = A(FeedbackColor(visual.Tone), fade);
+            Color baseTone = visual.Kind == HitKind.Headshot ? HeadshotGoldRed : FeedbackColor(visual.Tone);
+            Color tint = A(baseTone, fade);
             Color rim = A(Ink, fade * 0.65f);
 
             var origin = new Vector2(x, y);
+            if (visual.Kind == HitKind.Kill)
+            {
+                // 击杀确认：先铺一层轻微发光描边增强终结层次。
+                float glowWidth = rimWidth + HudSizing.MinimumPixels(5.5f, scale, 3f);
+                Color glow = A(KillGlowColor, fade * 0.34f);
+                for (int i = 0; i < 4; i++)
+                {
+                    var dir = new Vector2(i % 2 == 0 ? 1f : -1f, i < 2 ? 1f : -1f);
+                    Line(origin + dir * (gap - 1.5f), origin + dir * (gap + len + 2.5f), glowWidth, glow);
+                }
+            }
             for (int i = 0; i < 4; i++)
             {
                 var dir = new Vector2(i % 2 == 0 ? 1f : -1f, i < 2 ? 1f : -1f);
@@ -97,15 +117,22 @@ namespace Skybreak
                 var p1 = origin + dir * (gap + len);
                 Line(p0, p1, rimWidth, rim);
                 Line(p0, p1, width, tint);
+                if (visual.Kind == HitKind.Headshot)
+                {
+                    // 爆头命中：金红加粗双线 X，叠加一条内侧偏移高亮金线。
+                    var perp = new Vector2(-dir.y, dir.x) * 2.1f;
+                    float coreW = HudSizing.MinimumPixels(1.6f, scale, 1f);
+                    Line(p0 + perp, p1 + perp, coreW, A(HeadshotGoldCore, fade * 0.96f));
+                }
             }
 
             // 爆头与击杀额外绘制外层短副翼，强化暴击与终结确认层次。
             if (visual.Kind == HitKind.Headshot || visual.Kind == HitKind.Kill)
             {
                 float wingGap = gap + len + 4f;
-                float wingLen = HudSizing.MinimumPixels(visual.Kind == HitKind.Kill ? 7f : 4.5f, scale, 2.5f);
+                float wingLen = HudSizing.MinimumPixels(visual.Kind == HitKind.Kill ? 7.5f : 5f, scale, 2.5f);
                 float wingWidth = HudSizing.MinimumPixels(2f, scale, 1f);
-                Color wingColor = A(visual.Kind == HitKind.Kill ? Acid : Paper, fade * 0.9f);
+                Color wingColor = A(visual.Kind == HitKind.Kill ? Acid : HeadshotGoldCore, fade * 0.92f);
                 for (int i = 0; i < 4; i++)
                 {
                     var dir = new Vector2(i % 2 == 0 ? 1f : -1f, i < 2 ? 1f : -1f);
