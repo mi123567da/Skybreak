@@ -25,6 +25,7 @@ namespace Skybreak
         public static bool GrenadePressed { get; private set; }
         public static bool TabHeld { get; private set; }
         public static bool PausePressed { get; private set; }
+        public static bool HasActiveTouch => curActiveCount > 0;
 
         public static bool IsActive =>
 #if UNITY_ANDROID || UNITY_IOS

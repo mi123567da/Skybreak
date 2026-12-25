@@ -41,7 +41,11 @@ namespace Skybreak
                 if(Option("-skyTrack")=="inspect")monitor=1;
                 if(Option("-steady")=="yes")flashLevel=weaponMotion=zoomAmount=0;
             }
+#if UNITY_ANDROID || UNITY_IOS
+            QualitySettings.maxQueuedFrames=2;
+#else
             QualitySettings.maxQueuedFrames=1;
+#endif
             SetPacing();
             ApplyPreset();
             // Avoid building a full managed call stack on every routine elimination.
@@ -187,9 +191,11 @@ namespace Skybreak
             var pipe=UniversalRenderPipeline.asset;
             if(pipe){
 #if UNITY_ANDROID || UNITY_IOS
-                pipe.renderScale=preset==0?.78f:preset==1?.90f:1f;
+                float targetH=preset==0?720f:preset==1?900f:1080f;
+                float capScale=preset==0?.78f:preset==1?.90f:1f;
+                pipe.renderScale=Mathf.Clamp(targetH/Mathf.Max(1f,Screen.height),0.45f,capScale);
                 pipe.msaaSampleCount=preset==2?2:1;
-                pipe.shadowDistance=preset==0?24:preset==1?34:44;
+                pipe.shadowDistance=preset==0?0:preset==1?26:38;
                 pipe.mainLightShadowmapResolution=preset==2?1024:512;
                 pipe.shadowCascadeCount=1;
 #else

@@ -98,9 +98,15 @@ namespace Skybreak
         void EnsureUI()
         {
             if(label!=null)return;
+#if UNITY_ANDROID || UNITY_IOS
+            display=Font.CreateDynamicFontFromOSFont(new[]{"Roboto","Noto Sans CJK SC","Source Han Sans CN","Droid Sans Fallback","Arial"},64);
+            body=Font.CreateDynamicFontFromOSFont(new[]{"Noto Sans CJK SC","Source Han Sans CN","Droid Sans Fallback","Roboto","Arial"},32);
+            digits=Font.CreateDynamicFontFromOSFont(new[]{"Roboto","Noto Sans CJK SC","Droid Sans Fallback","Arial"},40);
+#else
             display=Font.CreateDynamicFontFromOSFont(new[]{"Arial Black","Arial"},64);
             body=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Noto Sans CJK SC","Source Han Sans CN","Droid Sans Fallback","Roboto","Arial"},32);
             digits=Font.CreateDynamicFontFromOSFont(new[]{"Bahnschrift","Arial"},40);
+#endif
             label=new GUIStyle(GUI.skin.label) {richText=false,wordWrap=false,padding=new RectOffset(),clipping=TextClipping.Overflow};
             field=new GUIStyle(GUI.skin.textField){font=body,fontSize=22,padding=new RectOffset(15,12,0,0),alignment=TextAnchor.MiddleLeft};
             foreach(var state in new[]{field.normal,field.hover,field.active,field.focused}){state.background=Texture2D.whiteTexture;state.textColor=Ink;}

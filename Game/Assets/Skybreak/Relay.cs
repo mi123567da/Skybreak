@@ -266,7 +266,11 @@ namespace Skybreak
             view.cullingMask = ~(1 << 8);
             var worldData = view.GetUniversalAdditionalCameraData();
             worldData.renderPostProcessing = false;
+#if UNITY_ANDROID || UNITY_IOS
+            firstRunIntro = false;
+#else
             firstRunIntro = PlayerPrefs.GetInt("introSeen", 0) == 0;
+#endif
             choice = Mathf.Clamp(PlayerPrefs.GetInt("stage", 0), 0, StageCount - 1);
             if (Option("-skyProbe") != "" || Option("-skyTrack") != "")
             {
@@ -353,8 +357,9 @@ namespace Skybreak
         void CursorMode(bool aim)
         {
 #if UNITY_ANDROID || UNITY_IOS
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = false;
+            bool hasMouse = Mouse.current != null && !TouchControls.HasActiveTouch;
+            Cursor.lockState = aim && !testing && hasMouse ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !aim && !testing && hasMouse;
 #else
             Cursor.lockState = aim && !testing ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !aim && !testing;
@@ -847,8 +852,13 @@ namespace Skybreak
             float currentFov = FeelSpring.AdsFov(baseFov, zoomAmount, ad, p.gun, WeaponOpticOf(p.gun));
             float adsScale = FeelSpring.AdsSensitivityScale(baseFov, currentFov, adsMultiplier, ad);
 #if UNITY_ANDROID || UNITY_IOS
-            bool lookFromGamepad = look.activeControl?.device is Gamepad;
-            mouseTurn = lookFromGamepad ? look.ReadValue<Vector2>() * (210f * Dt) * adsScale : Vector2.zero;
+            var lookDev = look.activeControl?.device;
+            if (lookDev is Gamepad)
+                mouseTurn = look.ReadValue<Vector2>() * (210f * Dt) * adsScale;
+            else if (lookDev is Mouse && !TouchControls.HasActiveTouch)
+                mouseTurn = look.ReadValue<Vector2>() * sensitivity * adsScale;
+            else
+                mouseTurn = Vector2.zero;
             if (TouchControls.IsActive) mouseTurn += TouchControls.LookDelta * sensitivity * adsScale;
 #else
             float lookScale = look.activeControl?.device is Gamepad ? 210f * Dt : sensitivity;
@@ -878,10 +888,10 @@ namespace Skybreak
             c.crouch |= TouchControls.Crouch;
 #endif
 #if UNITY_ANDROID || UNITY_IOS
-            bool fireFromGamepad = fire.activeControl?.device is Gamepad;
-            bool scopeFromGamepad = scope.activeControl?.device is Gamepad;
-            bool rawFire = (fireFromGamepad && (fire.IsPressed() || fire.WasPressedThisFrame())) || TouchControls.Fire;
-            bool rawScope = (scopeFromGamepad && scope.IsPressed()) || TouchControls.Scope;
+            bool allowExtFire = fire.activeControl?.device is Gamepad || (fire.activeControl?.device is Mouse && !TouchControls.HasActiveTouch);
+            bool allowExtScope = scope.activeControl?.device is Gamepad || (scope.activeControl?.device is Mouse && !TouchControls.HasActiveTouch);
+            bool rawFire = (allowExtFire && (fire.IsPressed() || fire.WasPressedThisFrame())) || TouchControls.Fire;
+            bool rawScope = (allowExtScope && scope.IsPressed()) || TouchControls.Scope;
             bool rawReload = reload.WasPressedThisFrame() || TouchControls.ReloadPressed;
 #else
             bool rawFire = fire.IsPressed() || fire.WasPressedThisFrame();
