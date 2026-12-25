@@ -120,5 +120,61 @@ namespace Skybreak.Editor
             Debug.Log("[SKY] " + report.summary.result + " " + report.summary.totalSize + " bytes");
             if(report.summary.result!=BuildResult.Succeeded) throw new Exception("Windows build failed");
         }
+
+        [MenuItem("Skybreak/Build Android")]
+        public static void Android()
+        {
+            Prepare();
+            PlayerSettings.companyName = "Skybreak";
+            PlayerSettings.productName = "Skybreak";
+            PlayerSettings.bundleVersion = "0.6.0";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "games.skybreak.relay09");
+            PlayerSettings.Android.bundleVersionCode = 60;
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android, ManagedStrippingLevel.Low);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
+            PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            PlayerSettings.allowedAutorotateToPortrait = false;
+            PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+            PlayerSettings.allowedAutorotateToLandscapeLeft = true;
+            PlayerSettings.allowedAutorotateToLandscapeRight = true;
+            EditorUserBuildSettings.buildAppBundle = false;
+
+            const string IconPath = "Assets/Skybreak/Icons/SkybreakIcon.png";
+            if (File.Exists(IconPath))
+            {
+                var icon = AssetDatabase.LoadAssetAtPath<Texture2D>(IconPath);
+                if (icon != null)
+                {
+                    var sizes = PlayerSettings.GetIconSizes(NamedBuildTarget.Android, IconKind.Application);
+                    if (sizes != null && sizes.Length > 0)
+                    {
+                        var icons = new Texture2D[sizes.Length];
+                        for (int i = 0; i < icons.Length; i++) icons[i] = icon;
+                        PlayerSettings.SetIcons(NamedBuildTarget.Android, icons, IconKind.Application);
+                    }
+                    Debug.Log("[SKY] Applied Android icon from " + IconPath);
+                }
+            }
+
+            AssetDatabase.SaveAssets();
+
+            if (Application.isBatchMode) EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            StageBaker.BakeAll();
+
+            var dest = Path.GetFullPath("../Builds/Android/Skybreak-v0.6.0-Android-arm64.apk");
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                target = BuildTarget.Android,
+                locationPathName = dest,
+                options = BuildOptions.CompressWithLz4
+            });
+            Debug.Log("[SKY] Android " + report.summary.result + " " + report.summary.totalSize + " bytes");
+            if (report.summary.result != BuildResult.Succeeded) throw new Exception("Android build failed");
+        }
     }
 }

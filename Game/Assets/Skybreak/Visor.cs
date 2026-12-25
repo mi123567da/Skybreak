@@ -29,7 +29,11 @@ namespace Skybreak
         {
             float x=W*.5f,y=H*.5f;
             bool end=phase==Phase.Podium;
-            if(end || scores.IsPressed()){Board(end);return;}
+            if(end || scores.IsPressed()
+#if UNITY_ANDROID || UNITY_IOS
+                || TouchControls.TabHeld
+#endif
+            ){Board(end);return;}
             if(!batching)return;
             float hurt=Mathf.Clamp01(damageFx*2);
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))

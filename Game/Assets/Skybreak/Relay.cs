@@ -184,6 +184,13 @@ namespace Skybreak
         void Start()
         {
             Application.runInBackground = true;
+#if UNITY_ANDROID || UNITY_IOS
+            if (Application.isMobilePlatform)
+            {
+                Application.targetFrameRate = 60;
+                Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            }
+#endif
             ConfigureVideo();
             LoadAccessibilitySettings();
             Physics.IgnoreLayerCollision(9, 9);
@@ -295,8 +302,13 @@ namespace Skybreak
         }
         void CursorMode(bool aim)
         {
+#if UNITY_ANDROID || UNITY_IOS
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = false;
+#else
             Cursor.lockState = aim && !testing ? CursorLockMode.Locked : CursorLockMode.None;
             Cursor.visible = !aim && !testing;
+#endif
             mouseGuard = Time.unscaledTime + .17f;
         }
         void Pause(bool on)
@@ -677,8 +689,34 @@ namespace Skybreak
         {
             var c = new Intent { yaw = p.yaw, pitch = p.pitch, gun = selected };
             mouseTurn = Vector2.zero;
-            if (pause || !p.Alive || Time.unscaledTime < mouseGuard) { sniperReleaseArmed = false; return c; }
+            if (pause || !p.Alive || Time.unscaledTime < mouseGuard) {
+                sniperReleaseArmed = false;
+#if UNITY_ANDROID || UNITY_IOS
+                TouchControls.Reset();
+#endif
+                return c;
+            }
             if (driver) return Drive(p);
+#if UNITY_ANDROID || UNITY_IOS
+            TouchControls.Sample(true);
+            if (TouchControls.PausePressed) { Pause(true); return c; }
+            if (TouchControls.GrenadePressed && !IsFfaPrimaryOnly && p.clip[WeaponGrenade] > 0)
+            {
+                SelectWeapon(WeaponGrenade);
+                swapDelay = .12f;
+            }
+            if (TouchControls.SwapPressed && swapDelay <= 0)
+            {
+                int slotCount = IsFfaFreeSwitch ? (IsFfaPrimaryOnly ? PrimaryCount : (p.clip[WeaponGrenade] > 0 ? 8 : 7)) : (IsFfaPrimaryOnly ? 1 : (p.clip[WeaponGrenade] > 0 ? 4 : 3));
+                if (slotCount > 1)
+                {
+                    int curSlot = Mathf.Clamp(SlotIndexOf(p, selected), 0, slotCount - 1);
+                    int nextSlot = (curSlot + 1) % slotCount;
+                    SelectWeapon(WeaponOfSlot(p, nextSlot));
+                    swapDelay = .12f;
+                }
+            }
+#endif
             if (IsFfaFreeSwitch)
             {
                 if (primary.WasPressedThisFrame()) SelectWeapon(0);
@@ -737,11 +775,21 @@ namespace Skybreak
             }
             float lookScale = look.activeControl?.device is Gamepad ? 210f * Dt : sensitivity;
             float currentFov = FeelSpring.AdsFov(baseFov, zoomAmount, ad, p.gun, WeaponOpticOf(p.gun));
-            mouseTurn = look.ReadValue<Vector2>() * lookScale * FeelSpring.AdsSensitivityScale(baseFov, currentFov, adsMultiplier, ad);
+            float adsScale = FeelSpring.AdsSensitivityScale(baseFov, currentFov, adsMultiplier, ad);
+            mouseTurn = look.ReadValue<Vector2>() * lookScale * adsScale;
+#if UNITY_ANDROID || UNITY_IOS
+            if (TouchControls.IsActive) mouseTurn += TouchControls.LookDelta * sensitivity * adsScale;
+#endif
             c.yaw = Mathf.Repeat(p.yaw + mouseTurn.x, 360);
             c.pitch = Mathf.Clamp(p.pitch - mouseTurn.y, -85, 85);
             c.axis = Vector2.ClampMagnitude(walk.ReadValue<Vector2>(), 1);
+#if UNITY_ANDROID || UNITY_IOS
+            if (TouchControls.IsActive) c.axis = Vector2.ClampMagnitude(c.axis + TouchControls.Axis, 1f);
+#endif
             c.gun = selected; c.jump = jump.WasPressedThisFrame();
+#if UNITY_ANDROID || UNITY_IOS
+            c.jump |= TouchControls.JumpPressed;
+#endif
             if (crouchMode == 1)
             {
                 if (crouchAction != null && crouchAction.WasPressedThisFrame()) crouchToggled = !crouchToggled;
@@ -752,9 +800,17 @@ namespace Skybreak
             {
                 c.crouch = crouchAction != null && crouchAction.IsPressed();
             }
+#if UNITY_ANDROID || UNITY_IOS
+            c.crouch |= TouchControls.Crouch;
+#endif
             bool rawFire = fire.IsPressed() || fire.WasPressedThisFrame();
             bool rawScope = scope.IsPressed();
             bool rawReload = reload.WasPressedThisFrame();
+#if UNITY_ANDROID || UNITY_IOS
+            rawFire |= TouchControls.Fire;
+            rawScope |= TouchControls.Scope;
+            rawReload |= TouchControls.ReloadPressed;
+#endif
             c.reload = !IsMelee(c.gun) && !IsGrenade(c.gun) && rawReload;
 
             // SR-9 狙击开火模式：「右键松手开火」安全状态机
@@ -831,7 +887,11 @@ namespace Skybreak
                 c.attack = rawFire;
                 c.focus = rawScope;
             }
-            c.sprint = !c.crouch && run.IsPressed() && c.axis.y > 0 && (IsMelee(c.gun) || IsGrenade(c.gun) || (!c.focus && !c.attack));
+            c.sprint = !c.crouch && (run.IsPressed()
+#if UNITY_ANDROID || UNITY_IOS
+                || TouchControls.Sprint
+#endif
+                ) && c.axis.y > 0 && (IsMelee(c.gun) || IsGrenade(c.gun) || (!c.focus && !c.attack));
             return c;
         }
         void Update()

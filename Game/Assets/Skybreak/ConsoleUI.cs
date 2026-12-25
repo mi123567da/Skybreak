@@ -26,7 +26,7 @@ namespace Skybreak
         {
             if(label!=null)return;
             display=Font.CreateDynamicFontFromOSFont(new[]{"Arial Black","Arial"},64);
-            body=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Arial"},32);
+            body=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft YaHei UI","Microsoft YaHei","DengXian","SimHei","Noto Sans CJK SC","Source Han Sans CN","Droid Sans Fallback","Roboto","Arial"},32);
             digits=Font.CreateDynamicFontFromOSFont(new[]{"Bahnschrift","Arial"},40);
             label=new GUIStyle(GUI.skin.label) {richText=false,wordWrap=false,padding=new RectOffset(),clipping=TextClipping.Overflow};
             field=new GUIStyle(GUI.skin.textField){font=body,fontSize=22,padding=new RectOffset(15,12,0,0),alignment=TextAnchor.MiddleLeft};
@@ -725,12 +725,30 @@ namespace Skybreak
         void OnGUI()
         {
             if(view==null || actions==null || scenario=="detail" || track!=null && track.noUI)return;
-            if(playing && !pause)return;
+            if(playing && !pause){
+                EnsureUI();
+#if UNITY_ANDROID || UNITY_IOS
+                TouchControls.DrawHud(body);
+#endif
+                return;
+            }
             EnsureUI();
-            scale=Mathf.Min(Screen.width/1440f,Screen.height/900f);
-            W=Screen.width/scale;H=Screen.height/scale;
+            float safeX = 0f, safeY = 0f, safeW = Screen.width, safeH = Screen.height;
+            if (Application.isMobilePlatform)
+            {
+                Rect safe = Screen.safeArea;
+                if (safe.width > 1f && safe.height > 1f)
+                {
+                    safeX = safe.x;
+                    safeY = Screen.height - safe.yMax;
+                    safeW = safe.width;
+                    safeH = safe.height;
+                }
+            }
+            scale=Mathf.Min(safeW/1440f,safeH/900f);
+            W=safeW/scale;H=safeH/scale;
             var old=GUI.matrix;
-            GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
+            GUI.matrix=Matrix4x4.TRS(new Vector3(safeX,safeY,0f),Quaternion.identity,new Vector3(scale,scale,1));
             if(phase==Phase.Home || pause)Menu(pause);
             else if(phase==Phase.Connect){
                 Box(0,0,W,H,A(Ink,.78f));Txt("正在连接  "+address,0,H*.5f-110,W,64,32,Paper,1,1);
