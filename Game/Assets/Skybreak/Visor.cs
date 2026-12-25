@@ -23,6 +23,7 @@ namespace Skybreak
         static readonly string[] DeathPickLabels={"1 AX-30","2 SG-7","3 VX-45","4 MR-12","5 SR-9"};
         static readonly string[] GrenadeDistLabels={"1m","2m","3m","4m","5m","6m","7m"};
         static readonly Color FeedHeadColor=new Color32(255,118,56,255);
+        static readonly Color MvpGold=new Color32(255,206,68,255);
         readonly string[] slots=new string[Weapons];
         int lastSec=-1,lastGoal=-1,lastTenths=-1;
         string clockLabel,goalLabel,spawnLabel;
@@ -447,6 +448,7 @@ namespace Skybreak
             int mvpId=ordered.Count>0?ordered[0].id:-1;
             if(tdm){
                 float rowY=top+168;
+                float rowH=end?33:36, rowStep=end?35:38, maxRowY=end?top+482:top+530;
                 for(int team=0;team<2;team++){
                     Color tc=TeamColor(team);
                     Box(left+25,rowY,rowW,26,A(tc,.22f));
@@ -457,28 +459,48 @@ namespace Skybreak
                     foreach(var p in ordered){
                         if(p.faction!=team)continue;
                         var c=p==me?Acid:Paper;
-                        Box(left+25,rowY,rowW,36,A(Paper,p==me?.13f:.038f));
-                        Txt((++teamRank).ToString("00"),left+37,rowY,80,36,18,c,0,1);
-                        string tag=(p.id==mvpId?"  [MVP]":"")+(p==me?"  /  你":p.bot?"  ·  AI":"");
-                        Txt(p.name+tag,left+131,rowY,killCol-145,36,18,c,0,1);
-                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,36,20,c,0,1);
-                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,36,20,c,0,1);
-                        rowY+=38;
-                        if(rowY>top+530)break;
+                        Box(left+25,rowY,rowW,rowH,A(Paper,p==me?.13f:.038f));
+                        Txt((++teamRank).ToString("00"),left+37,rowY,80,rowH,18,c,0,1);
+                        bool isMvp=end && p.id==mvpId;
+                        string tag=p==me?"  /  你":p.bot?"  ·  AI":"";
+                        Txt(p.name+tag,left+131,rowY,killCol-(isMvp?218:145),rowH,18,c,0,1);
+                        if(isMvp){
+                            float mx=left+killCol-74;
+                            Box(mx,rowY+5,64,rowH-10,A(MvpGold,.18f));
+                            Box(mx,rowY+5,3,rowH-10,MvpGold);
+                            Txt("[MVP]",mx,rowY+5,64,rowH-10,13,MvpGold,1,2,true);
+                        }
+                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,rowH,20,c,0,1);
+                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,rowH,20,c,0,1);
+                        rowY+=rowStep;
+                        if(rowY>maxRowY)break;
                     }
                     rowY+=6;
                 }
             }else{
                 int rank=0;
+                float rowH=end?39:44, rowStep=end?42:47;
                 foreach(var p in ordered){
-                    float row=top+170+rank*47;var c=p==me?Acid:Paper;
-                    Box(left+25,row,rowW,44,A(Paper,p==me?.13f:.038f));
-                    Txt((++rank).ToString("00"),left+37,row,80,44,20,c,0,1);
-                    Txt(p.name+(p==me?"    /    你":p.bot?"    ·    AI":""),left+131,row,killCol-145,44,20,c,0,1);
-                    Txt(p.kills.ToString(),left+killCol+4,row,108,44,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,44,22,c,0,1);
+                    float row=top+170+rank*rowStep;var c=p==me?Acid:Paper;
+                    Box(left+25,row,rowW,rowH,A(Paper,p==me?.13f:.038f));
+                    Txt((++rank).ToString("00"),left+37,row,80,rowH,20,c,0,1);
+                    bool isMvp=end && p.id==mvpId;
+                    string tag=p==me?"    /    你":p.bot?"    ·    AI":"";
+                    Txt(p.name+tag,left+131,row,killCol-(isMvp?224:145),rowH,20,c,0,1);
+                    if(isMvp){
+                        float mx=left+killCol-78;
+                        Box(mx,row+7,68,rowH-14,A(MvpGold,.18f));
+                        Box(mx,row+7,3,rowH-14,MvpGold);
+                        Txt("[MVP]",mx,row+7,68,rowH-14,14,MvpGold,1,2,true);
+                    }
+                    Txt(p.kills.ToString(),left+killCol+4,row,108,rowH,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,rowH,22,c,0,1);
                 }
             }
             if(end){
+                float sy=top+514;
+                Box(left+25,sy,rowW,34,A(Paper,.065f));
+                Box(left+25,sy,3,34,MvpGold);
+                Txt(GetPodiumSummaryText(),left+38,sy,rowW-24,34,15,Paper,1,1,true);
                 float x=left+25,y=top+558;
                 bool over=ExitHovered();
                 Box(x,y,220,47,A(Paper,over?.22f:.078f));

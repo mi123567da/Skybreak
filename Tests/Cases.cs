@@ -1003,6 +1003,92 @@ namespace Skybreak
                 Check(Math.Abs(srAds - sr * 0.75f) < 0.02f, $"SR-9 ADS punch {srAds:F3} != 0.75x hip {sr:F3}");
                 Check(Math.Abs(srCrouchAds - sr * 0.5625f) < 0.02f, $"SR-9 ADS+crouch punch {srCrouchAds:F3} != 0.5625x hip {sr:F3}");
             });
+            Case("v0.6.0 Wave 10 match combat stats accumulate accurately and reset on restart", () =>
+            {
+                var r = Practice(1);
+                var shooter = r.me;
+                var target = r.roster.First(p => p != shooter);
+                shooter.Place(Vector3.zero); shooter.yaw = 0f; shooter.pitch = 0f; shooter.shield = 0f;
+                shooter.primaryGun = 0; shooter.gun = 0; shooter.clip[0] = 30; shooter.cool = 0f; shooter.reload = 0f;
+                target.Place(new Vector3(0f, 0f, 5f)); target.yaw = 180f; target.shield = 0f; target.hp = 100;
+                UnityEngine.Random.testSpread = Vector2.zero;
+
+                // First shot hits head for 52 damage (not lethal yet)
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 1 && shooter.shotsHit == 1, $"expected 1/1 shot hit, got {shooter.shotsHit}/{shooter.shotsFired}");
+                Check(shooter.damageDealt == 52, $"expected 52 damageDealt, got {shooter.damageDealt}");
+                Check(shooter.headKills == 0 && shooter.bestStreak == 0, "non-lethal hit must not increment headKills or bestStreak");
+
+                // Second shot finishes with a headshot kill
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 2 && shooter.shotsHit == 2, $"expected 2/2 shot hit, got {shooter.shotsHit}/{shooter.shotsFired}");
+                Check(shooter.damageDealt == 104, $"expected 104 damageDealt, got {shooter.damageDealt}");
+                Check(shooter.headKills == 1 && shooter.bestStreak == 1, $"expected headKills=1 bestStreak=1, got {shooter.headKills}/{shooter.bestStreak}");
+
+                // Third shot misses into empty space
+                shooter.yaw = 90f;
+                r.Shoot(shooter);
+                Check(shooter.shotsFired == 3 && shooter.shotsHit == 2, $"expected 2/3 after miss, got {shooter.shotsHit}/{shooter.shotsFired}");
+
+                string summary = r.GetPodiumSummaryText();
+                Check(summary.Contains("命中率 67%"), $"expected 67% accuracy in summary: {summary}");
+                Check(summary.Contains("爆头率 100%"), $"expected 100% headshot rate in summary: {summary}");
+                Check(summary.Contains("最高连杀 1") && summary.Contains("总伤害 104"), $"unexpected summary text: {summary}");
+
+                // Restart cleanly resets all stats and cached summary
+                r.Restart();
+                Check(shooter.shotsFired == 0 && shooter.shotsHit == 0 && shooter.headKills == 0 && shooter.bestStreak == 0 && shooter.damageDealt == 0,
+                    "Restart must zero all combat stats");
+                string resetSummary = r.GetPodiumSummaryText();
+                Check(resetSummary == "命中率 0% · 爆头率 0% · 最高连杀 0 · 总伤害 0", $"unexpected reset summary: {resetSummary}");
+            });
+            Case("v0.6.0 Wave 10 weapon inspect triggers and cancels immediately on fire, ADS, reload, or swap", () =>
+            {
+                var r = Practice(1);
+                var p = r.me;
+                p.shield = 0f; p.reload = 0f; r.focusPhase = 0f; r.swapDelay = 0f; r.mouseGuard = 0f;
+                p.primaryGun = 0; p.gun = 0; r.selected = 0;
+
+                // Trigger inspect
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting && r.inspectRemain > 1.4f, "F-key inspect did not start for firearm");
+
+                // Interrupt on fire
+                r.fire.pressed = true;
+                r.ReadControls(p);
+                r.fire.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "fire did not cancel inspect immediately");
+
+                // Trigger again and interrupt on ADS
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before ADS test");
+                r.scope.pressed = true;
+                r.ReadControls(p);
+                r.scope.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "ADS did not cancel inspect immediately");
+
+                // Trigger again and interrupt on reload
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before reload test");
+                r.reload.pressed = true;
+                r.ReadControls(p);
+                r.reload.pressed = false;
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "reload did not cancel inspect immediately");
+
+                // Trigger again and interrupt on weapon swap
+                r.inspect.pressed = true;
+                r.ReadControls(p);
+                r.inspect.pressed = false;
+                Check(r.IsInspecting, "inspect did not re-trigger before swap test");
+                r.SelectWeapon(WeaponKnife);
+                Check(!r.IsInspecting && r.inspectRemain == 0f, "weapon swap did not cancel inspect immediately");
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

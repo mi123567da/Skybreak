@@ -55,7 +55,7 @@ namespace Skybreak
     public class ViewGun : Component
     {
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s){}
-        public void Fire(){} public void Inspect(){} public void MeleeSwing(bool heavy){}
+        public void Fire(){} public void Inspect(){} public void CancelInspect(){} public void MeleeSwing(bool heavy){}
         public void ThrowPrep(float c){} public void ThrowRelease(){}
         public void SetSkin(string key){} public void SetOptic(int w,int o){} public void Showcase(int w,float yaw,float pitch,float zoom){}
         public Vector3 Muzzle=>transform.position;
@@ -271,6 +271,7 @@ namespace UnityEngine.InputSystem
         public Keyboard digit3Key=>this;
         public Keyboard digit4Key=>this;
         public Keyboard digit5Key=>this;
+        public Keyboard fKey=>this;
         public Keyboard spaceKey=>this;
         public Keyboard mKey=>this;
         public bool isPressed;
