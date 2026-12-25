@@ -205,7 +205,7 @@ namespace Skybreak
                 }
                 {
                     var h=Host(7);var last=h.roster.Last();
-                    var badHello=Packet(Msg.Hello,w=>{w.Write("INTRUDER");w.Write((byte)0);}).Concat(new byte[]{0x01}).ToArray();
+                    var badHello=Packet(Msg.Hello,w=>{w.Write("INTRUDER");w.Write((byte)0);w.Write((byte)0);}).Concat(new byte[]{0x01}).ToArray();
                     h.wire.incoming.Enqueue((9,badHello));h.NetworkTick();
                     Check(h.wire.dropped.Contains(9)&&h.ByPeer(9)==null&&h.roster.Contains(last)&&h.wire.sent.Count==0,
                         "hello with trailing payload mutated room or sent snapshot");
@@ -805,6 +805,49 @@ namespace Skybreak
                 mate.shield=0;int beforeHp=mate.hp;
                 r.Damage(r.me,mate,115,HitZone.Chest,WeaponSniper);
                 Check(mate.hp==beforeHp,"TDM friendly fire must deal 0 damage");
+            });
+            Case("v0.6.0 200ms lag compensation rewinds remote hit and clamps beyond 200ms",()=>{
+                var h=Host(0);var c=Attach(h,Create("REM"),1);
+                var shooter=h.ByPeer(1);var target=h.me;
+                shooter.Place(Vector3.zero);shooter.yaw=0;shooter.pitch=0;shooter.shield=0;shooter.cool=0;
+                target.shield=0;
+                Time.unscaledTime=10.00f;target.Place(new Vector3(0,0,10));RecordPoseHistory(target,10.00f);
+                Time.unscaledTime=10.10f;target.body.position=new Vector3(0,0,10);RecordPoseHistory(target,10.10f);
+                Time.unscaledTime=10.20f;target.body.position=new Vector3(4,0,10);RecordPoseHistory(target,10.20f);
+                shooter.rttEstimate=0.20f; // 100ms one-way rewind -> samples 10.10s at (0,0,10)
+                int hpBefore=target.hp;
+                h.Shoot(shooter);
+                Check(target.hp<hpBefore,"expected 100ms lag-comp rewind to hit target at previous position");
+                // Beyond 200ms window must clamp to now - 0.20s
+                Time.unscaledTime=10.45f;target.body.position=new Vector3(8,0,10);RecordPoseHistory(target,10.45f);
+                Check(SamplePoseAt(target,10.00f,10.45f,out var clampedPos,out _,out _),"expected clamped pose sample");
+                Check(clampedPos.x>3.9f,"lag-comp rewind exceeded 200ms clamp, got x="+clampedPos.x);
+            });
+            Case("v0.6.0 Msg.Hello syncs primary gun and Msg.Loadout queues next-life primary",()=>{
+                var h=Host(0);
+                var c=Create("SNIPER");c.preferredPrimary=WeaponSniper;
+                Attach(h,c,1);
+                var p=h.ByPeer(1);
+                Check(p.primaryGun==WeaponSniper && p.gun==WeaponSniper,"Msg.Hello did not sync preferredPrimary");
+                c.SendLoadout(2);ToHost(c,h);
+                Check(p.queuedPrimary==2,"Msg.Loadout did not queue next-life primary");
+                h.Respawn(p);
+                Check(p.primaryGun==2 && p.gun==2,"Respawn did not apply queuedPrimary");
+            });
+            Case("v0.6.0 Msg.GrenadeThrow broadcasts flying grenade to client",()=>{
+                var h=Host(0);var c=Attach(h,Create("GREN"),1);
+                h.me.shield=0;h.me.cool=0;h.me.gun=WeaponGrenade;h.me.clip[WeaponGrenade]=2;
+                h.wire.sent.Clear();
+                h.ThrowGrenade(h.me,false);
+                ToClient(h,c);
+                Check(h.grenades.Count==1 && c.grenades.Count==1,"client did not spawn broadcast grenade");
+            });
+            Case("v0.6.0 steady ReceiveSnapshot reuses pooled records without list/hashset churn",()=>{
+                var h=Host(2);var c=Attach(h,Create("POOL"),1);
+                h.wire.sent.Clear();h.SendSnapshot();ToClient(h,c);
+                int beforeCount=c.roster.Count;
+                for(int n=0;n<30;n++){h.wire.sent.Clear();h.SendSnapshot();ToClient(h,c);}
+                Check(c.roster.Count==beforeCount && c.snapshotCount>=31,"pooled ReceiveSnapshot lost roster integrity");
             });
             RunTimingChecks();
             RunFeelChecks();

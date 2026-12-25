@@ -272,18 +272,19 @@ namespace Skybreak
                 Slider("开镜视野缩小",x,cy+step*2f,w,ref zoomAmount,0,22,Mathf.RoundToInt(zoomAmount)+"°");
                 Slider("枪身晃动",x,cy+step*3f,w,ref weaponMotion,0,1,Percent(weaponMotion));
                 Slider("枪焰与受击亮度",x,cy+step*4f,w,ref flashLevel,0,1,Percent(flashLevel));
-                float sniperY=cy+step*5f+2f;
-                float sniperH=compact?40f:44f;
+                float sniperY=cy+step*5f;
+                float sniperH=compact?36f:40f;
                 if(Stepper("狙击开火模式",SniperModeNames[Mathf.Clamp(sniperFireMode,0,1)],ref sniperFireMode,0,1,x,sniperY,w,sniperH,true))Save();
-                float actionY=sniperY+sniperH+6f;
-                float actionH=compact?38f:40f;
+                float crouchY=sniperY+sniperH+4f;
+                if(Stepper("下蹲操作模式",CrouchModeNames[Mathf.Clamp(crouchMode,0,1)],ref crouchMode,0,1,x,crouchY,w,sniperH,true))Save();
+                float actionY=crouchY+sniperH+5f;
+                float actionH=compact?34f:38f;
                 if(Button("极简动态","关闭缩放、晃动与枪焰",x,actionY,w,actionH)){
                     zoomAmount=weaponMotion=flashLevel=0;
                     Save();
                 }
                 ApplyComfort();
-                Txt("狙击可切换左键开火或右键松手开火；单枪倍镜见武器库。",x,actionY+actionH+4f,w,20,14,Acid,0,1);
-                Txt("始终保持地平线稳定，冲刺时视野不变。",x,actionY+actionH+24f,w,20,15,Muted);
+                Txt("狙击/下蹲模式均可即时生效；单枪倍镜见武器库，地平线恒稳。",x,actionY+actionH+3f,w,20,13,Acid,0,1);
             }else if(page==3){
                 Slider("准星大小",x,cy,w,ref crosshairSize,.65f,1.8f,Percent(crosshairSize));
                 float colorY=cy+56f;

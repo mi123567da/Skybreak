@@ -12,7 +12,7 @@ namespace Skybreak
             "click", "reload", "hit", "head", "kill", "down",
             "spawn", "victory", "hurt", "switch", "empty", "jump", "reload_done",
             "bolt", "butterfly", "knife_slash", "knife_heavy", "knife_hit",
-            "pin", "throw", "explode"
+            "pin", "throw", "bounce", "explode"
         };
 
         const int Takes = 3, Weapons = 8;
@@ -274,10 +274,23 @@ namespace Skybreak
             Play(mine ? local : world, mine ? shots[weapon, take] : field[weapon, take], pos, gain, spread, now);
         }
 
-        public void Step(Vector3 pos, bool mine)
+        public void Step(Vector3 pos, bool mine, bool crouch = false)
         {
             if (rack == null || !isActiveAndEnabled) return;
-            Play(mine ? local : world, steps[foot++ & 3], pos, mine ? .123f : .15f, .085f, AudioSettings.dspTime);
+            float gain = (mine ? .123f : .15f) * (crouch ? .55f : 1f);
+            Play(mine ? local : world, steps[foot++ & 3], pos, gain, .085f, AudioSettings.dspTime);
+        }
+
+        public void Explode(Vector3 pos)
+        {
+            if (rack == null || !isActiveAndEnabled || !cues.TryGetValue("explode", out var clip)) return;
+            Play(world, clip, pos, .78f, .04f, AudioSettings.dspTime);
+        }
+
+        public void Bounce(Vector3 pos)
+        {
+            if (rack == null || !isActiveAndEnabled || !cues.TryGetValue("bounce", out var clip)) return;
+            Play(world, clip, pos, .28f, .09f, AudioSettings.dspTime);
         }
 
         public void Cue(string id)
@@ -707,6 +720,10 @@ namespace Skybreak
                     case "throw":
                         s.Dust(0, .24, 280, 2100, 1.12f, .025, 3.8);
                         s.Tone(.01, .16, 420, 145, .24f, .01, 4.2);
+                        break;
+                    case "bounce":
+                        s.Tone(0, .065, 1680, 920, .38f, .001, 7.5);
+                        s.Dust(0, .04, 620, 3200, .42f, .002, 6.2);
                         break;
                     case "explode":
                         s.Dust(0, .12, 160, 4800, 2.4f, .001, 5.2);

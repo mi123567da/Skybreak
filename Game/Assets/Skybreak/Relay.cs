@@ -27,9 +27,12 @@ namespace Skybreak
         static readonly string[] Maps = { "中继站", "锻造厂", "临港码头", "穹顶花园", "深层仓库" };
         internal const int MaxDifficulty = 3;
         internal static readonly string[] DifficultyNames = { "简单", "中等", "困难", "噩梦" };
-        internal static readonly string[] ModeNames = { "自由混战", "团队竞技" };
+        internal static readonly string[] ModeNames = { "自由大乱斗", "团队分队" };
+        internal static readonly string[] FfaEquipNames = { "全装备（主/副/刀/雷）", "仅主武器" };
+        internal static readonly string[] FfaSwitchNames = { "死后可换（一条命一枪）", "局内随时切主枪（1-5）" };
         internal static readonly string[] TeamChoiceNames = { "自动分配", "蓝队", "橙队" };
         internal static readonly string[] SniperModeNames = { "左键开火（默认）", "右键松手开火" };
+        internal static readonly string[] CrouchModeNames = { "长按下蹲（默认）", "切换下蹲" };
         static readonly string[] Sectors = { "RELAY 09", "FOUNDRY 17", "HARBOR 24", "EDEN 31", "VAULT 05" };
         internal const string DefaultWeaponSkin = "GunFinish";
         internal static readonly string[] WeaponSkinKeys = {
@@ -85,11 +88,16 @@ namespace Skybreak
             public int gun;
         }
 
+        internal struct PoseSample { public float time; public Vector3 pos; public float yaw, crouchBlend; }
+        internal const int HistoryCapacity = 16;
         sealed class Pilot
         {
-            public int id, peer, life, kills, deaths, hp, gun, primaryGun, streak, faction;
+            public int id, peer, life, kills, deaths, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
             public int[] clip = new int[Weapons], stock = new int[Weapons];
             public float[] weaponCool = new float[Weapons];
+            public readonly PoseSample[] history = new PoseSample[HistoryCapacity];
+            public int historyHead, historyCount;
+            public float lastHistoryTime = -1f, rttEstimate;
             public bool held, heldAlt;
             public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket, crouchBlend;
             public Vector3 move, targetPos, correction;
@@ -111,6 +119,7 @@ namespace Skybreak
                 motor.enabled = false; body.position = at; targetPos = at;
                 if (Alive) motor.enabled = true;
                 correction = Vector3.zero;
+                historyHead = historyCount = 0; lastHistoryTime = -1f;
             }
         }
 
@@ -125,9 +134,14 @@ namespace Skybreak
         int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
         int campaignIndex => campaignStage;
         bool ShowingArmoryPreview => (phase == Phase.Home || pause) && panel == Panel.Settings && (page == 3 || page == 4);
-        int matchMode = 0, preferredMode = 0, teamChoice = 0, sniperFireMode = 0, preferredPrimary = 0;
+        int matchMode = 0, preferredMode = 0, matchFfaRule = 0, ffaPrimaryOnly = 0, ffaFreeSwitch = 0, teamChoice = 0, sniperFireMode = 0, crouchMode = 0, preferredPrimary = 0;
+        bool IsFfaPrimaryOnly => matchMode == 0 && (matchFfaRule & 1) != 0;
+        bool IsFfaFreeSwitch => matchMode == 0 && (matchFfaRule & 2) != 0;
+        int CurrentFfaRuleBits => (Mathf.Clamp(ffaPrimaryOnly, 0, 1)) | (Mathf.Clamp(ffaFreeSwitch, 0, 1) << 1);
         readonly int[] teamScore = new int[2];
-        bool sniperReleaseArmed, sniperFiredThisScope, aimingTeammate;
+        bool sniperReleaseArmed, sniperFiredThisScope, aimingTeammate, crouchToggled, grenadeCharging, grenadeLob;
+        float grenadeCharge, lastThrowCharge;
+        Material grenadeMat;
         int killerId = -1, killerWeapon = 0;
         HitZone killerZone = HitZone.Chest;
         float killerDist, killcamYaw, killcamPitch, killcamZoom;
@@ -148,7 +162,7 @@ namespace Skybreak
         System.Random rng = new System.Random();
         float Rand(float low, float high) => Mathf.Lerp(low, high, (float)rng.NextDouble());
         InputActionMap actions;
-        InputAction walk, look, jump, fire, scope, run, crouchAction, reload, primary, second, third, fourth, quickSwitch, inspect, wheel, escape, scores, enter;
+        InputAction walk, look, jump, fire, scope, run, crouchAction, reload, primary, second, third, fourth, fifth, sixth, seventh, eighth, quickSwitch, inspect, wheel, escape, scores, enter;
         Vector2 mouseTurn;
         float Dt => Mathf.Min(.055f, Time.deltaTime);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -162,9 +176,12 @@ namespace Skybreak
             difficulty = Mathf.Clamp(PlayerPrefs.GetInt("skill", 1), 0, MaxDifficulty);
             practiceBots = Mathf.Clamp(PlayerPrefs.GetInt("opponents", 3), 1, 7);
             preferredMode = Mathf.Clamp(PlayerPrefs.GetInt("matchMode", 0), 0, 1);
+            ffaPrimaryOnly = Mathf.Clamp(PlayerPrefs.GetInt("ffaPrimaryOnly", 0), 0, 1);
+            ffaFreeSwitch = Mathf.Clamp(PlayerPrefs.GetInt("ffaFreeSwitch", 0), 0, 1);
             teamChoice = Mathf.Clamp(PlayerPrefs.GetInt("teamChoice", 0), 0, 2);
             tdmGoal = Mathf.Clamp(PlayerPrefs.GetInt("tdmGoal", 25), 15, 50);
             sniperFireMode = Mathf.Clamp(PlayerPrefs.GetInt("sniperFireMode", 0), 0, 1);
+            crouchMode = Mathf.Clamp(PlayerPrefs.GetInt("crouchMode", 0), 0, 1);
             preferredPrimary = Mathf.Clamp(PlayerPrefs.GetInt("primaryGun", 0), 0, PrimaryCount - 1);
             sensitivity = SafePreference(PlayerPrefs.GetFloat("sens", .105f), .105f, .025f, .30f);
             baseFov = SafePreference(PlayerPrefs.GetFloat("fov", 68), 68, 58, 85);
@@ -212,6 +229,7 @@ namespace Skybreak
         partial void SaveVideo();
         partial void UpdateVideo();
         partial void FocusVideo(bool focused);
+        partial void ReleaseVideo();
         partial void LoadAccessibilitySettings();
         partial void SaveAccessibilitySettings();
         partial void ConfigureAccessibilityBindings();
@@ -234,6 +252,7 @@ namespace Skybreak
             InputAction Key(string path) => actions.AddAction(path, InputActionType.Button, "<Keyboard>/" + path);
             jump = Key("space"); run = Key("leftShift"); crouchAction = Key("leftCtrl"); reload = Key("r"); escape = Key("escape");
             primary = Key("1"); second = Key("2"); third = Key("3"); fourth = Key("4");
+            fifth = Key("5"); sixth = Key("6"); seventh = Key("7"); eighth = Key("8");
             quickSwitch = Key("q"); inspect = Key("f");
             scores = Key("tab"); enter = Key("enter");
             fire = actions.AddAction("Fire", InputActionType.Button, "<Mouse>/leftButton");
@@ -245,7 +264,9 @@ namespace Skybreak
         void OnDestroy()
         {
             StopBattleRecord("destroyed");
-            ReleaseAccessibility(); StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
+            ClearGrenades(true);
+            if (grenadeMat != null) { Destroy(grenadeMat); grenadeMat = null; }
+            ReleaseVideo(); ReleaseAccessibility(); StopTrack(); ReleaseHud(); Disconnect(); actions?.Dispose(); Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
         }
         void OnApplicationQuit()
         {
@@ -267,7 +288,8 @@ namespace Skybreak
         void Pause(bool on)
         {
             pause = on; mouseTurn = Vector2.zero;
-            sniperReleaseArmed = sniperFiredThisScope = false;
+            sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
+            grenadeCharge = 0f; gun?.ThrowPrep(0f);
             if (on && me != null)
             {
                 me.focus = false; me.command.focus = false; me.press.focus = false; focusPhase = 0;
@@ -283,9 +305,12 @@ namespace Skybreak
             difficulty = Mathf.Clamp(difficulty, 0, MaxDifficulty);
             practiceBots = Mathf.Clamp(practiceBots, 1, 7);
             preferredMode = Mathf.Clamp(preferredMode, 0, 1);
+            ffaPrimaryOnly = Mathf.Clamp(ffaPrimaryOnly, 0, 1);
+            ffaFreeSwitch = Mathf.Clamp(ffaFreeSwitch, 0, 1);
             teamChoice = Mathf.Clamp(teamChoice, 0, 2);
             tdmGoal = Mathf.Clamp(tdmGoal, 15, 50);
             sniperFireMode = Mathf.Clamp(sniperFireMode, 0, 1);
+            crouchMode = Mathf.Clamp(crouchMode, 0, 1);
             preferredPrimary = Mathf.Clamp(preferredPrimary, 0, PrimaryCount - 1);
             sensitivity = SafePreference(sensitivity, .105f, .025f, .30f);
             baseFov = SafePreference(baseFov, 68, 58, 85);
@@ -296,9 +321,12 @@ namespace Skybreak
             PlayerPrefs.SetInt("skill", difficulty);
             PlayerPrefs.SetInt("opponents", practiceBots);
             PlayerPrefs.SetInt("matchMode", preferredMode);
+            PlayerPrefs.SetInt("ffaPrimaryOnly", ffaPrimaryOnly);
+            PlayerPrefs.SetInt("ffaFreeSwitch", ffaFreeSwitch);
             PlayerPrefs.SetInt("teamChoice", teamChoice);
             PlayerPrefs.SetInt("tdmGoal", tdmGoal);
             PlayerPrefs.SetInt("sniperFireMode", sniperFireMode);
+            PlayerPrefs.SetInt("crouchMode", crouchMode);
             PlayerPrefs.SetInt("primaryGun", preferredPrimary);
             PlayerPrefs.SetString("callsign", playerName);
             PlayerPrefs.SetString("address", address);
@@ -329,7 +357,8 @@ namespace Skybreak
             matchMode = preferredMode;
             SelectStage(choice);
             phase = Phase.Home; panel = Panel.Main; pause = false; client = hosting = false;
-            sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = false;
+            sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = grenadeCharging = false;
+            grenadeCharge = lastThrowCharge = 0f; gun?.ThrowPrep(0f);
             killerId = -1;
             ResetMenuRebind();
             mouseTurn = Vector2.zero; feel.Reset();
@@ -365,6 +394,7 @@ namespace Skybreak
             Home(); Save();
             campaignStage = stageIndex;
             matchMode = 0;
+            matchFfaRule = 0;
             choice = cfg.mapIndex;
             SelectStage(choice);
             if (starts == null || starts.Length < 2) { Home("场地资源不完整，请重新选择关卡"); return; }
@@ -386,6 +416,7 @@ namespace Skybreak
             if (!navReady) { nav.Bake(starts); navReady = true; }
             int opponents = host ? botCount : practiceBots;
             matchMode = preferredMode;
+            matchFfaRule = matchMode == 0 ? CurrentFfaRuleBits : 0;
             if (campaignStage < 0)
             {
                 goal = matchMode == 1 ? tdmGoal : 12;
@@ -463,7 +494,7 @@ namespace Skybreak
             p.motor.height = StandHeight; p.motor.center = new Vector3(0, StandHeight * .5f, 0);
             for (int w = 0; w < Weapons; w++)
             {
-                p.clip[w] = IsGrenade(w) ? 1 : Mag[w];
+                p.clip[w] = IsGrenade(w) ? (IsFfaPrimaryOnly ? 0 : 1) : Mag[w];
                 p.stock[w] = (IsMelee(w) || IsGrenade(w)) ? 0 : Mag[w] * (w == 1 ? 5 : 4);
                 p.weaponCool[w] = 0f;
             }
@@ -485,7 +516,8 @@ namespace Skybreak
             }
             else
             {
-                p.primaryGun = Mathf.Clamp(p.primaryGun, 0, PrimaryCount - 1);
+                if (p.queuedPrimary >= 0) { p.primaryGun = Mathf.Clamp(p.queuedPrimary, 0, PrimaryCount - 1); p.queuedPrimary = -1; }
+                else p.primaryGun = Mathf.Clamp(p.primaryGun, 0, PrimaryCount - 1);
             }
             p.gun = p.primaryGun;
             p.shield = 2.1f; p.respawn = p.reload = p.fall = p.sinceHurt = p.streak = 0;
@@ -504,7 +536,7 @@ namespace Skybreak
             selected = p.gun; lastWeapon = selected == WeaponKnife ? p.primaryGun : WeaponKnife;
             ad = focusPhase = swapDelay = damageFx = hitFx = fragFx = 0;
             killer = ""; killerId = -1;
-            sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = false;
+            sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = crouchToggled = false;
             combatFeedback.ResetAll();
             respawnFade = p.life > 1 ? .22f : 0;
             predictedShot = aimBloom = 0; p.jump.Reset(); feel.Reset(); ResetInputClock();
@@ -584,17 +616,26 @@ namespace Skybreak
             next = Mathf.Clamp(next, 0, Weapons - 1);
             if (me != null)
             {
-                if (IsPrimary(next)) next = Mathf.Clamp(me.primaryGun, 0, PrimaryCount - 1);
+                if (IsFfaPrimaryOnly && !IsPrimary(next)) return;
+                if (IsPrimary(next) && !IsFfaFreeSwitch) next = Mathf.Clamp(me.primaryGun, 0, PrimaryCount - 1);
                 if (IsGrenade(next) && me.clip[WeaponGrenade] <= 0) return;
             }
             if (next == selected) return;
             lastWeapon = selected;
             selected = next;
-            sniperReleaseArmed = sniperFiredThisScope = false;
+            sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
+            grenadeCharge = 0f; gun?.ThrowPrep(0f);
             ApplyWeaponSkin();
         }
         int SlotIndexOf(Pilot p, int weapon)
         {
+            if (IsFfaFreeSwitch)
+            {
+                if (IsPrimary(weapon)) return Mathf.Clamp(weapon, 0, PrimaryCount - 1);
+                if (weapon == WeaponPistol) return 5;
+                if (weapon == WeaponKnife) return 6;
+                return 7;
+            }
             if (IsPrimary(weapon)) return 0;
             if (weapon == WeaponPistol) return 1;
             if (weapon == WeaponKnife) return 2;
@@ -602,6 +643,7 @@ namespace Skybreak
         }
         int WeaponOfSlot(Pilot p, int slot)
         {
+            if (IsFfaFreeSwitch) return Mathf.Clamp(slot, 0, Weapons - 1);
             if (slot == 0) return Mathf.Clamp(p.primaryGun, 0, PrimaryCount - 1);
             if (slot == 1) return WeaponPistol;
             if (slot == 2) return WeaponKnife;
@@ -613,24 +655,56 @@ namespace Skybreak
             mouseTurn = Vector2.zero;
             if (pause || !p.Alive || Time.unscaledTime < mouseGuard) { sniperReleaseArmed = false; return c; }
             if (driver) return Drive(p);
-            if (primary.WasPressedThisFrame()) SelectWeapon(p.primaryGun);
-            if (second.WasPressedThisFrame()) SelectWeapon(WeaponPistol);
-            if (third.WasPressedThisFrame()) SelectWeapon(WeaponKnife);
-            if (fourth.WasPressedThisFrame()) SelectWeapon(WeaponGrenade);
+            if (IsFfaFreeSwitch)
+            {
+                if (primary.WasPressedThisFrame()) SelectWeapon(0);
+                if (second.WasPressedThisFrame()) SelectWeapon(1);
+                if (third.WasPressedThisFrame()) SelectWeapon(2);
+                if (fourth.WasPressedThisFrame()) SelectWeapon(3);
+                if (fifth != null && fifth.WasPressedThisFrame()) SelectWeapon(4);
+                if (!IsFfaPrimaryOnly)
+                {
+                    if (sixth != null && sixth.WasPressedThisFrame()) SelectWeapon(WeaponPistol);
+                    if (seventh != null && seventh.WasPressedThisFrame()) SelectWeapon(WeaponKnife);
+                    if (eighth != null && eighth.WasPressedThisFrame()) SelectWeapon(WeaponGrenade);
+                }
+            }
+            else
+            {
+                if (primary.WasPressedThisFrame()) SelectWeapon(p.primaryGun);
+                if (!IsFfaPrimaryOnly)
+                {
+                    if (second.WasPressedThisFrame()) SelectWeapon(WeaponPistol);
+                    if (third.WasPressedThisFrame()) SelectWeapon(WeaponKnife);
+                    if (fourth.WasPressedThisFrame()) SelectWeapon(WeaponGrenade);
+                }
+            }
             if (quickSwitch.WasPressedThisFrame())
             {
-                int target = lastWeapon == selected ? (selected == WeaponKnife ? p.primaryGun : WeaponKnife) : lastWeapon;
-                if (IsGrenade(target) && p.clip[WeaponGrenade] <= 0) target = selected == p.primaryGun ? WeaponKnife : p.primaryGun;
-                SelectWeapon(target);
+                if (IsFfaPrimaryOnly && !IsFfaFreeSwitch) { }
+                else if (IsFfaPrimaryOnly)
+                {
+                    int target = IsPrimary(lastWeapon) && lastWeapon != selected ? lastWeapon : (selected + 1) % PrimaryCount;
+                    SelectWeapon(target);
+                }
+                else
+                {
+                    int target = lastWeapon == selected ? (selected == WeaponKnife ? p.primaryGun : WeaponKnife) : lastWeapon;
+                    if (IsGrenade(target) && p.clip[WeaponGrenade] <= 0) target = selected == p.primaryGun ? WeaponKnife : p.primaryGun;
+                    SelectWeapon(target);
+                }
             }
             float scroll = wheel.ReadValue<float>();
             if (Mathf.Abs(scroll) > .01f && swapDelay <= 0)
             {
-                int slotCount = p.clip[WeaponGrenade] > 0 ? 4 : 3;
-                int curSlot = Mathf.Clamp(SlotIndexOf(p, selected), 0, slotCount - 1);
-                int nextSlot = (curSlot + slotCount + (scroll > 0 ? -1 : 1)) % slotCount;
-                SelectWeapon(WeaponOfSlot(p, nextSlot));
-                swapDelay = .12f;
+                int slotCount = IsFfaFreeSwitch ? (IsFfaPrimaryOnly ? PrimaryCount : (p.clip[WeaponGrenade] > 0 ? 8 : 7)) : (IsFfaPrimaryOnly ? 1 : (p.clip[WeaponGrenade] > 0 ? 4 : 3));
+                if (slotCount > 1)
+                {
+                    int curSlot = Mathf.Clamp(SlotIndexOf(p, selected), 0, slotCount - 1);
+                    int nextSlot = (curSlot + slotCount + (scroll > 0 ? -1 : 1)) % slotCount;
+                    SelectWeapon(WeaponOfSlot(p, nextSlot));
+                    swapDelay = .12f;
+                }
             }
             if (inspect.WasPressedThisFrame() && selected == WeaponKnife && p.gun == WeaponKnife)
             {
@@ -644,7 +718,16 @@ namespace Skybreak
             c.pitch = Mathf.Clamp(p.pitch - mouseTurn.y, -85, 85);
             c.axis = Vector2.ClampMagnitude(walk.ReadValue<Vector2>(), 1);
             c.gun = selected; c.jump = jump.WasPressedThisFrame();
-            c.crouch = crouchAction != null && crouchAction.IsPressed();
+            if (crouchMode == 1)
+            {
+                if (crouchAction != null && crouchAction.WasPressedThisFrame()) crouchToggled = !crouchToggled;
+                if (c.jump || (run.WasPressedThisFrame() && c.axis.y > .1f)) crouchToggled = false;
+                c.crouch = crouchToggled;
+            }
+            else
+            {
+                c.crouch = crouchAction != null && crouchAction.IsPressed();
+            }
             bool rawFire = fire.IsPressed() || fire.WasPressedThisFrame();
             bool rawScope = scope.IsPressed();
             bool rawReload = reload.WasPressedThisFrame();
@@ -685,9 +768,42 @@ namespace Skybreak
                     sniperReleaseArmed = sniperFiredThisScope = false;
                 }
             }
+            else if (IsGrenade(c.gun) && p.gun == WeaponGrenade && !testing)
+            {
+                sniperReleaseArmed = sniperFiredThisScope = false;
+                bool holding = (rawFire || rawScope) && p.cool <= 0f && p.clip[WeaponGrenade] > 0;
+                if (holding)
+                {
+                    if (!grenadeCharging)
+                    {
+                        grenadeCharging = true;
+                        grenadeLob = rawScope && !rawFire;
+                        grenadeCharge = 0f;
+                    }
+                    grenadeCharge = Mathf.MoveTowards(grenadeCharge, 1f, Dt * 1.45f);
+                    gun?.ThrowPrep(grenadeCharge);
+                    c.attack = false;
+                    c.focus = false;
+                }
+                else if (grenadeCharging)
+                {
+                    lastThrowCharge = grenadeCharge;
+                    c.attack = !grenadeLob;
+                    c.focus = grenadeLob;
+                    grenadeCharging = false;
+                    grenadeCharge = 0f;
+                    gun?.ThrowPrep(0f);
+                }
+                else
+                {
+                    c.attack = false;
+                    c.focus = false;
+                }
+            }
             else
             {
                 sniperReleaseArmed = sniperFiredThisScope = false;
+                if (grenadeCharging) { grenadeCharging = false; grenadeCharge = 0f; gun?.ThrowPrep(0f); }
                 c.attack = rawFire;
                 c.focus = rawScope;
             }
@@ -742,11 +858,24 @@ namespace Skybreak
                 else if (hosting && (packetTimer -= Time.unscaledDeltaTime) <= 0) { packetTimer = .5f; SendSnapshot(); }
                 return;
             }
+            if (!me.Alive && !pause && !testing)
+            {
+                var kb = Keyboard.current;
+                int pick = kb == null ? -1 : kb.digit1Key.wasPressedThisFrame ? 0 : kb.digit2Key.wasPressedThisFrame ? 1 : kb.digit3Key.wasPressedThisFrame ? 2 : kb.digit4Key.wasPressedThisFrame ? 3 : kb.digit5Key.wasPressedThisFrame ? 4 : -1;
+                if (pick >= 0 && pick != preferredPrimary)
+                {
+                    preferredPrimary = pick;
+                    Save();
+                    if (client) SendLoadout(preferredPrimary);
+                    sound.Cue("click");
+                }
+            }
             var input = ReadControls(me);
             if (client)
             {
                 if (me.Alive) { Move(me, input, dt); PredictEffects(me, input, dt); }
                 Submit(input);
+                TickGrenades(dt);
                 foreach (var p in roster) if (p != me)
                     {
                         p.body.position = Vector3.Lerp(p.Pos, p.targetPos, 1 - Mathf.Exp(-dt * 21));
@@ -767,6 +896,7 @@ namespace Skybreak
                     int life = p.life;
                     Move(p, active, dt);
                     if (life != p.life) continue;
+                    RecordPoseHistory(p, Time.time);
                     active.attack |= p.tap && p.press.gun == active.gun && p.press.attack;
                     if (IsMelee(active.gun) || IsGrenade(active.gun)) active.focus |= p.tap && p.press.gun == active.gun && p.press.focus;
                     Simulate(p, active, dt);
@@ -887,7 +1017,7 @@ namespace Skybreak
                 if (p.rig != null) p.rig.Pose(p.pitch, p.pace, p.Alive, p.gun, p.shield > 0, p.crouch);
                 if (p.Alive && (!p.crouch || p.pace > .26f) && p.pace > .18f && (p.grounded || (client && p != me)) && (p.steps -= dt) <= 0)
                 {
-                    p.steps = p.crouch ? Mathf.Lerp(.70f, .44f, p.pace) : Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me);
+                    p.steps = p.crouch ? Mathf.Lerp(.70f, .44f, p.pace) : Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me, p.crouch);
                 }
             }
             if (ShowingArmoryPreview) { UpdateArmoryPreview(); return; }

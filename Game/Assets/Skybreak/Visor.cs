@@ -15,6 +15,11 @@ namespace Skybreak
         }
         static string Number(int n)=>n>=0 && n<Plain.Length ? Plain[n] : n.ToString();
         static string TwoDigits(int n)=>n>=0 && n<Padded.Length ? Padded[n] : n.ToString("00");
+        static readonly string[] SlotPrimaryLabels={"1 AX-30","1 SG-7","1 VX-45","1 MR-12","1 SR-9"};
+        static readonly string[] SlotGrenadeLabels={"4 HE-1 0","4 HE-1 1","4 HE-1 2"};
+        static readonly string[] GrenadeCountLabels={"x0","x1","x2"};
+        static readonly string[] DeathPickLabels={"1 AX-30","2 SG-7","3 VX-45","4 MR-12","5 SR-9"};
+        static readonly string[] GrenadeDistLabels={"1m","2m","3m","4m","5m","6m","7m"};
         readonly string[] slots=new string[Weapons];
         int lastSec=-1,lastGoal=-1,lastTenths=-1;
         string clockLabel,goalLabel,spawnLabel;
@@ -28,6 +33,7 @@ namespace Skybreak
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
                 HudPanel(0,0,W,H,A(Rust,flashLevel*Mathf.Max(hurt*.44f,me.hp<=30?.18f:0)),true);
             DrawDamageIndicators(x,y);
+            DrawGrenadeWarnings(x,y);
             Color dark=A(Ink,.85f);
             float top=23;
             bool tdm=matchMode==1;
@@ -94,7 +100,16 @@ namespace Skybreak
                 Txt(deathLine,0,y+30,W,70,26,Paper,1,1,true);
                 int tenths=Mathf.CeilToInt(Mathf.Max(0,me.respawn)*10);
                 if(lastTenths!=tenths){spawnLabel="重新部署    "+(tenths*.1f).ToString("0.0")+" s";lastTenths=tenths;}
-                Txt(spawnLabel,0,y+100,W,48,21,Acid,1,1,true);
+                Txt(spawnLabel,0,y+96,W,44,21,Acid,1,1,true);
+                Txt("下命主枪 · 按 1-5 快捷切换",0,y+146,W,26,14,Muted,1,1,true);
+                float pw=110f, pg=10f, totalW=pw*5f+pg*4f, sx=x-totalW*.5f, sy=y+178f;
+                for(int k=0;k<PrimaryCount;k++){
+                    bool sel=k==preferredPrimary;
+                    float px=sx+k*(pw+pg);
+                    Box(px,sy,pw,32,A(Ink,sel?.94f:.72f));
+                    if(sel)Box(px,sy,pw,3,Acid);
+                    Txt(DeathPickLabels[k],px,sy,pw,32,14,sel?Acid:Paper,1,1);
+                }
                 return;
             }
             if(respawnFade>0)Box(0,0,W,H,A(Ink,.76f*respawnFade/.22f));
@@ -125,7 +140,8 @@ namespace Skybreak
                 Txt("近战",bx+152,by+6,178,42,30,Acid,2,1);
                 Txt("F 检视 · 右键重击",bx+142,by+48,188,24,13,Muted,2,1);
             }else if(utility){
-                Txt("x"+Number(me.clip[gunIndex]),bx+152,by+4,178,44,34,me.clip[gunIndex]>0?Acid:Rust,2,2);
+                int gc=Mathf.Clamp(me.clip[gunIndex],0,GrenadeCountLabels.Length-1);
+                Txt(GrenadeCountLabels[gc],bx+152,by+4,178,44,34,me.clip[gunIndex]>0?Acid:Rust,2,2);
                 Txt("左键高抛 · 右键低抛",bx+136,by+48,196,24,13,Muted,2,1);
             }else{
                 Txt(TwoDigits(me.clip[gunIndex]),bx+148,by+4,100,70,45,empty?Rust:Acid,2,2);
@@ -141,7 +157,8 @@ namespace Skybreak
                 float px=bx+s*slotStep;
                 Box(px,by-27,slotW,23,A(Ink,activeSlot?.92f:hasItem?.68f:.38f));
                 if(activeSlot)Box(px,by-27,slotW,2,Acid);
-                string label=s==0?"1 "+Models[wId]:s==1?"2 P-19":s==2?"3 BF-1":"4 HE-1 "+Number(me.clip[WeaponGrenade]);
+                int gc=Mathf.Clamp(me.clip[WeaponGrenade],0,SlotGrenadeLabels.Length-1);
+                string label=s==0?SlotPrimaryLabels[Mathf.Clamp(wId,0,PrimaryCount-1)]:s==1?"2 P-19":s==2?"3 BF-1":SlotGrenadeLabels[gc];
                 Txt(label,px,by-27,slotW,23,11,activeSlot?Acid:hasItem?Paper:Muted,1,1);
             }
             if(!melee && !utility && (me.reload>0 || empty)){
@@ -166,6 +183,11 @@ namespace Skybreak
                 float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.85f));
                 Box(x-dot*.3f,y-dot*.3f,dot*.6f,dot*.6f,aimColor);
+                if(utility && grenadeCharging){
+                    Box(x-46,y+28,92,5,A(Ink,.82f));
+                    Box(x-46,y+28,92*grenadeCharge,5,Acid);
+                    Txt("蓄力",x-46,y+35,92,20,12,Acid,1,1,true);
+                }
             }else if(useSniperReticle && !HudSizing.UseHipReticle(ad)){
                 // Precision sniper scope reticle with stadia ticks.
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
@@ -214,6 +236,29 @@ namespace Skybreak
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(aimColor,.9f));
             }
             DrawHitConfirmation(x,y);
+        }
+        void DrawGrenadeWarnings(float x,float y)
+        {
+            if(!me.Alive || grenades.Count==0)return;
+            for(int i=0;i<grenades.Count;i++){
+                var g=grenades[i];
+                if(g.owner!=null && IsTeammate(me,g.owner))continue;
+                Vector3 diff=g.pos-me.Pos;
+                float dist=diff.magnitude;
+                if(dist>GrenadeRadius+0.5f)continue;
+                float ang=Mathf.DeltaAngle(me.yaw,Mathf.Atan2(diff.x,diff.z)*Mathf.Rad2Deg)*Mathf.Deg2Rad;
+                float sin=Mathf.Sin(ang), cos=Mathf.Cos(ang);
+                float radius=152f;
+                float gx=x+sin*radius, gy=y-cos*radius;
+                float pulse=0.68f+0.32f*Mathf.Sin(Time.unscaledTime*(g.fuse<0.7f?26f:14f));
+                Color warn=A(Rust,pulse);
+                Box(gx-28,gy-22,56,42,A(Ink,.86f));
+                Box(gx-28,gy-22,56,3,warn);
+                int dm=Mathf.Clamp(Mathf.RoundToInt(dist),1,GrenadeDistLabels.Length);
+                Txt("危!",gx-28,gy-18,56,18,13,warn,1,1);
+                Txt(GrenadeDistLabels[dm-1],gx-28,gy-2,56,18,13,Paper,1,1);
+                Box(gx-22,gy+15,44*Mathf.Clamp01(g.fuse/GrenadeFuse),3,warn);
+            }
         }
         Vector2 PointerOffset()
         {

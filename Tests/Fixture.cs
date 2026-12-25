@@ -38,7 +38,8 @@ namespace Skybreak
     {
         public readonly List<string> cues=new List<string>();
         public void Init(){} public void Menu(bool on){} public void Cue(string key)=>cues.Add(key);
-        public void Shot(Vector3 eye,int gun,bool local){} public void Step(Vector3 p,bool local){}
+        public void Shot(Vector3 eye,int gun,bool local){} public void Step(Vector3 p,bool local,bool crouch=false){}
+        public void Explode(Vector3 pos)=>cues.Add("explode"); public void Bounce(Vector3 pos){}
     }
     public class ImpactFX : Component
     {
@@ -113,9 +114,10 @@ namespace UnityEngine
     public enum PrimitiveType { Sphere }
     public struct Color32 { public byte r,g,b,a; public Color32(byte r,byte g,byte b,byte a){this.r=r;this.g=g;this.b=b;this.a=a;} }
     public class Collider:Component { public static implicit operator bool(Collider c)=>c!=null; }
-    public class Material { public Color32 color; public static implicit operator bool(Material m)=>m!=null; }
-    public class Renderer:Component { public Material material; public static implicit operator bool(Renderer r)=>r!=null; }
-    public class MonoBehaviour:Component { protected static void Destroy(GameObject g)=>g.removed=true; protected static void Destroy(Component c){} }
+    public class Material { public string name; public Color32 color; public Material(){} public Material(Material m){} public static implicit operator bool(Material m)=>m!=null; }
+    public class Renderer:Component { public Material material, sharedMaterial; public static implicit operator bool(Renderer r)=>r!=null; }
+    public class TrailRenderer:Renderer { public float time, startWidth, endWidth; public bool emitting; public Color32 startColor, endColor; public void Clear(){} }
+    public class MonoBehaviour:Component { protected static void Destroy(GameObject g)=>g.removed=true; protected static void Destroy(Component c){} protected static void Destroy(Material m){} }
     public class GameObject
     {
         public string name;
@@ -263,7 +265,13 @@ namespace UnityEngine.InputSystem
     {
         public static Keyboard current=new Keyboard();
         public Keyboard altKey=>this;
+        public Keyboard digit1Key=>this;
+        public Keyboard digit2Key=>this;
+        public Keyboard digit3Key=>this;
+        public Keyboard digit4Key=>this;
+        public Keyboard digit5Key=>this;
         public bool isPressed;
+        public bool wasPressedThisFrame;
     }
 }
 namespace UnityEngine.Rendering.Universal

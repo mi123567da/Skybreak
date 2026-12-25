@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 
 namespace Skybreak
@@ -143,16 +144,51 @@ namespace Skybreak
             SetPacing();
             ClearStats();
         }
+        Volume ultraVolume;
+        VolumeProfile ultraProfile;
+        void ApplyUltraPostProcess()
+        {
+            bool ultra=preset==2 && !testing;
+            if(view!=null){
+                view.allowHDR=ultra;
+                var vd=view.GetUniversalAdditionalCameraData();
+                if(vd!=null)vd.renderPostProcessing=ultra;
+            }
+            if(gunCam!=null){
+                gunCam.allowHDR=false;
+                var gd=gunCam.GetUniversalAdditionalCameraData();
+                if(gd!=null)gd.renderPostProcessing=false;
+            }
+            if(ultra && ultraVolume==null && view!=null){
+                var go=new GameObject("Skybreak Ultra PostProcess");
+                go.transform.SetParent(transform,false);
+                ultraVolume=go.AddComponent<Volume>();
+                ultraVolume.isGlobal=true;
+                ultraVolume.priority=1f;
+                ultraProfile=ScriptableObject.CreateInstance<VolumeProfile>();
+                var tone=ultraProfile.Add<Tonemapping>(true);
+                tone.mode.Override(TonemappingMode.ACES);
+                var bloom=ultraProfile.Add<Bloom>(true);
+                bloom.threshold.Override(1.15f);
+                bloom.intensity.Override(0.22f);
+                bloom.scatter.Override(0.55f);
+                bloom.highQualityFiltering.Override(false);
+                ultraVolume.sharedProfile=ultraProfile;
+            }
+            if(ultraVolume!=null)ultraVolume.enabled=ultra;
+        }
         void ApplyPreset()
         {
             var pipe=UniversalRenderPipeline.asset;
-            if(!pipe)return;
-            pipe.renderScale=preset==0?.85f:1;
-            pipe.msaaSampleCount=preset==0?2:4;
-            pipe.shadowDistance=preset==0?36:preset==1?48:58;
-            pipe.mainLightShadowmapResolution=preset==2?4096:2048;
-            pipe.shadowCascadeCount=2;
-            ApplyAccessibilityVideo();
+            if(pipe){
+                pipe.renderScale=preset==0?.85f:1;
+                pipe.msaaSampleCount=preset==0?2:4;
+                pipe.shadowDistance=preset==0?36:preset==1?48:58;
+                pipe.mainLightShadowmapResolution=preset==2?4096:2048;
+                pipe.shadowCascadeCount=2;
+                ApplyAccessibilityVideo();
+            }
+            ApplyUltraPostProcess();
         }
         partial void ConfigureCameras()
         {
@@ -164,7 +200,16 @@ namespace Skybreak
                 data.renderPostProcessing=false;
                 data.renderShadows=camera==view;
             }
+            ApplyUltraPostProcess();
             ApplyComfort();
+        }
+        partial void ReleaseVideo()
+        {
+            if(ultraVolume!=null){Destroy(ultraVolume.gameObject);ultraVolume=null;}
+            if(ultraProfile!=null){Destroy(ultraProfile);ultraProfile=null;}
+            if(armoryBackdrop!=null){Destroy(armoryBackdrop);armoryBackdrop=null;}
+            if(armoryBackdropMat!=null){Destroy(armoryBackdropMat);armoryBackdropMat=null;}
+            if(armoryBackdropTex!=null){Destroy(armoryBackdropTex);armoryBackdropTex=null;}
         }
         void ApplyComfort()
         {

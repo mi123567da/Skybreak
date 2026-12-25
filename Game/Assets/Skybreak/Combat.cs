@@ -28,8 +28,10 @@ namespace Skybreak
         const int MeleeSlashDamage = 50, MeleeThrustDamage = 75, MeleeBackstabDamage = 120;
         const float GrenadeFuse = 2.0f, GrenadeRadius = 6.5f;
         const int GrenadeMaxDamage = 105, GrenadeMinDamage = 22;
-        struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; }
+        internal const float MaxLagComp = 0.20f;
+        struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; public TrailRenderer trail; }
         readonly List<Grenade> grenades = new List<Grenade>(8);
+        readonly Stack<Transform> grenadePool = new Stack<Transform>(8);
 
         internal static string HitZoneName(HitZone zone)
         {
@@ -154,15 +156,27 @@ namespace Skybreak
             if (brain.target != null && brain.target.Alive)
             {
                 var enemy = brain.target;
-                Vector3 delta = enemy.Pos + Vector3.up * skill.aimHeight + brain.error - p.Eye;
+                float aimH = Mathf.Lerp(skill.aimHeight, skill.aimHeight * 0.68f, enemy.crouchBlend);
+                Vector3 delta = enemy.Pos + Vector3.up * aimH + brain.error - p.Eye;
                 float distance = delta.magnitude;
                 var aim = Quaternion.LookRotation(delta).eulerAngles;
                 input.yaw = Mathf.MoveTowardsAngle(p.yaw, aim.y, dt * skill.yawSpeed);
                 input.pitch = Mathf.MoveTowardsAngle(p.pitch, Mathf.DeltaAngle(0, aim.x), dt * skill.pitchSpeed);
                 if (now > brain.rest && now > brain.burst) { brain.burst = now + Rand(skill.burstMin, skill.burstMax); brain.rest = brain.burst + Rand(skill.restMin, skill.restMax); }
                 input.attack = now > brain.react && now < brain.burst && Vector3.Angle(delta, p.Aim) < skill.fireAngle;
-                // 一条命锁定主枪：机器人仅在自身 primaryGun 与 P-19 副手枪之间切换，严禁凭空换主枪
-                if (p.gun == WeaponKnife && distance > 4.5f) input.gun = p.primaryGun;
+                // 机器人与人类 100% 遵守同一套武器规则：
+                // - 局内切主枪开启时，机器人也会按交战距离合法切换 5 把主枪（遵循正常切枪冷却）
+                // - 仅主武器模式禁用副手枪与近战；一条命一主枪模式则严格锁死本命主枪
+                if (IsFfaFreeSwitch)
+                {
+                    int desiredPrimary = distance < 8f ? ((p.id & 1) == 0 ? 1 : 2) : distance > 22f ? ((p.id & 1) == 0 ? WeaponSniper : 3) : 0;
+                    if (IsFfaPrimaryOnly) input.gun = desiredPrimary;
+                    else if (p.gun == WeaponKnife && distance > 4.5f) input.gun = desiredPrimary;
+                    else if (IsPrimary(p.gun) && p.clip[p.gun] == 0 && p.clip[WeaponPistol] > 0 && distance < 14f) input.gun = WeaponPistol;
+                    else input.gun = desiredPrimary;
+                }
+                else if (IsFfaPrimaryOnly) input.gun = p.primaryGun;
+                else if (p.gun == WeaponKnife && distance > 4.5f) input.gun = p.primaryGun;
                 else if (p.gun == WeaponPistol && p.clip[p.primaryGun] > 0 && distance > 12f) input.gun = p.primaryGun;
                 else if (IsPrimary(p.gun) && p.clip[p.gun] == 0 && p.clip[WeaponPistol] > 0 && distance < 14f) input.gun = WeaponPistol;
                 else if (!IsPrimary(p.gun) && p.gun != WeaponPistol && p.gun != WeaponKnife) input.gun = p.primaryGun;
@@ -176,6 +190,8 @@ namespace Skybreak
                 Vector3 moveGoal = skill.tacticalRetreat
                     ? BotTactics.ResolveGoal(p.id, p.Pos, brain.goal, enemy.Pos, p.hp, brain.sees, p.sinceHurt, now, desired, out retreat)
                     : brain.goal;
+                if (matchDifficulty >= 2 && !retreat && p.grounded && p.gun != WeaponKnife && distance > 11f && distance < 40f && now < brain.burst)
+                    input.crouch = true;
                 stride = retreat || distance > desired + 3 || p.reload > 0 ? nav.Steer(p.id, p.Pos, moveGoal) + flank * (retreat ? .12f : now < brain.evadeUntil ? .78f : .28f) :
                     (distance < desired * .54f ? -delta.normalized * .6f : Vector3.zero) + flank * evade;
                 stride = BotTactics.ClampStride(p.Pos, stride, flank, ref brain.sign);
@@ -210,7 +226,8 @@ namespace Skybreak
             var brain = bot.brain ?? (bot.brain = new Brain());
             BotSkill skill = SkillFor(matchDifficulty);
             float reaction = skill.alertReact * (head ? .8f : 1);
-            brain.target = attacker; brain.sees = true; brain.goal = attacker.Pos; brain.error = Vector3.zero;
+            brain.target = attacker; brain.sees = true; brain.goal = attacker.Pos;
+            brain.error = Random.insideUnitSphere * (0.42f * skill.scatter);
             brain.react = Time.time + reaction; brain.nextThink = Time.time + .06f;
             brain.burst = brain.rest = 0; brain.sign = rng.Next(2) == 0 ? 1 : -1;
             brain.evadeUntil = Time.time + skill.evadeDur;
@@ -284,9 +301,14 @@ namespace Skybreak
             for (int n = 0; n < Weapons; n++)
                 if (p.weaponCool[n] > 0) p.weaponCool[n] = Mathf.Max(0, p.weaponCool[n] - dt);
 
-            // 服务端/主机强校验：一条命仅允许使用本命主枪 + 手枪 + 蝴蝶刀 + 破片手雷
+            // 服务端/主机强校验：根据当前模式（全装备/仅主武器、死后可换/局内切主枪）校验武器合法性
             int reqGun = Mathf.Clamp(input.gun, 0, Weapons - 1);
-            if (IsPrimary(reqGun) && reqGun != p.primaryGun) reqGun = p.primaryGun;
+            if (IsFfaPrimaryOnly && !IsPrimary(reqGun)) reqGun = p.primaryGun;
+            if (IsPrimary(reqGun))
+            {
+                if (IsFfaFreeSwitch) p.primaryGun = reqGun;
+                else if (reqGun != p.primaryGun) reqGun = p.primaryGun;
+            }
             if (IsGrenade(reqGun) && p.clip[WeaponGrenade] <= 0) reqGun = p.gun == WeaponGrenade ? p.primaryGun : p.gun;
             bool melee = IsMelee(reqGun), utility = IsGrenade(reqGun);
             bool trigger = input.attack && (!IsSemiAuto(reqGun) && !utility || !p.held || p.tap);
@@ -477,31 +499,137 @@ namespace Skybreak
             return false;
         }
 
-        void ClearGrenades()
+        static void RecordPoseHistory(Pilot p, float now)
+        {
+            if (p == null || !p.Alive) return;
+            if (p.historyCount > 0 && now - p.lastHistoryTime < 0.015f) return;
+            p.history[p.historyHead] = new PoseSample { time = now, pos = p.Pos, yaw = p.yaw, crouchBlend = p.crouchBlend };
+            p.historyHead = (p.historyHead + 1) % HistoryCapacity;
+            if (p.historyCount < HistoryCapacity) p.historyCount++;
+            p.lastHistoryTime = now;
+        }
+
+        static bool SamplePoseAt(Pilot p, float targetTime, float now, out Vector3 pos, out float yaw, out float crouchBlend)
+        {
+            pos = p.Pos; yaw = p.yaw; crouchBlend = p.crouchBlend;
+            if (p == null || p.historyCount <= 0) return false;
+            float clamped = Mathf.Clamp(targetTime, now - MaxLagComp, now);
+            int newest = (p.historyHead - 1 + HistoryCapacity) % HistoryCapacity;
+            int oldest = (p.historyHead - p.historyCount + HistoryCapacity) % HistoryCapacity;
+            if (clamped >= p.history[newest].time)
+            {
+                var s = p.history[newest];
+                pos = s.pos; yaw = s.yaw; crouchBlend = s.crouchBlend; return true;
+            }
+            if (clamped <= p.history[oldest].time)
+            {
+                var s = p.history[oldest];
+                pos = s.pos; yaw = s.yaw; crouchBlend = s.crouchBlend; return true;
+            }
+            for (int n = 0; n < p.historyCount - 1; n++)
+            {
+                int i0 = (oldest + n) % HistoryCapacity;
+                int i1 = (oldest + n + 1) % HistoryCapacity;
+                var a = p.history[i0]; var b = p.history[i1];
+                if (clamped >= a.time && clamped <= b.time)
+                {
+                    float span = b.time - a.time;
+                    float t = span > 1e-5f ? (clamped - a.time) / span : 0f;
+                    pos = Vector3.Lerp(a.pos, b.pos, t);
+                    yaw = Mathf.LerpAngle(a.yaw, b.yaw, t);
+                    crouchBlend = Mathf.Lerp(a.crouchBlend, b.crouchBlend, t);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        Transform AcquireGrenadeVisual(Vector3 start, out TrailRenderer trail)
+        {
+            trail = null;
+            if (testing) return null;
+            Transform vis;
+            if (grenadePool.Count > 0)
+            {
+                vis = grenadePool.Pop();
+                vis.position = start;
+                vis.rotation = Quaternion.Euler(0f, 0f, 0f);
+                vis.gameObject.SetActive(true);
+                trail = vis.gameObject.GetComponent<TrailRenderer>();
+                if (trail != null) { trail.Clear(); trail.emitting = true; }
+                return vis;
+            }
+            var obj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            obj.name = "HE-1 Grenade";
+            var col = obj.GetComponent<Collider>();
+            if (col) Destroy(col);
+            obj.transform.position = start;
+            obj.transform.localScale = new Vector3(0.115f, 0.155f, 0.115f);
+            var r = obj.GetComponent<Renderer>();
+            if (r)
+            {
+                if (grenadeMat == null)
+                {
+                    grenadeMat = new Material(r.sharedMaterial) { name = "HE-1 Shared" };
+                    grenadeMat.color = new Color32(235, 110, 42, 255);
+                }
+                r.sharedMaterial = grenadeMat;
+            }
+            trail = obj.AddComponent<TrailRenderer>();
+            trail.time = 0.36f;
+            trail.startWidth = 0.07f;
+            trail.endWidth = 0.01f;
+            if (grenadeMat != null) trail.sharedMaterial = grenadeMat;
+            trail.startColor = new Color32(255, 168, 72, 210);
+            trail.endColor = new Color32(140, 140, 148, 0);
+            trail.emitting = true;
+            return obj.transform;
+        }
+
+        void ReleaseGrenadeVisual(Transform vis, TrailRenderer trail)
+        {
+            if (vis == null) return;
+            if (trail != null) { trail.emitting = false; trail.Clear(); }
+            vis.gameObject.SetActive(false);
+            grenadePool.Push(vis);
+        }
+
+        void ClearGrenades(bool destroyPool = false)
         {
             for (int i = 0; i < grenades.Count; i++)
-                if (grenades[i].visual != null) Destroy(grenades[i].visual.gameObject);
+            {
+                if (destroyPool)
+                {
+                    if (grenades[i].visual != null) Destroy(grenades[i].visual.gameObject);
+                }
+                else ReleaseGrenadeVisual(grenades[i].visual, grenades[i].trail);
+            }
             grenades.Clear();
+            if (destroyPool)
+            {
+                while (grenadePool.Count > 0)
+                {
+                    var pooled = grenadePool.Pop();
+                    if (pooled != null) Destroy(pooled.gameObject);
+                }
+            }
+        }
+
+        void SpawnGrenade(Pilot owner, Vector3 start, Vector3 velocity, float fuse)
+        {
+            var vis = AcquireGrenadeVisual(start, out var trail);
+            grenades.Add(new Grenade { owner = owner, pos = start, vel = velocity, fuse = fuse, visual = vis, trail = trail });
         }
 
         void ThrowGrenade(Pilot p, bool lob)
         {
+            float charge = p == me ? lastThrowCharge : 0.5f;
+            if (p == me) lastThrowCharge = 0f;
+            float speedScale = Mathf.Lerp(0.84f, 1.24f, Mathf.Clamp01(charge));
             Vector3 start = p.Eye + p.Aim * 0.48f;
-            Vector3 velocity = p.Aim * (lob ? 10.5f : 18.5f) + Vector3.up * (lob ? 2.4f : 3.8f) + p.move * 0.25f;
-            Transform vis = null;
-            if (!testing)
-            {
-                var obj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                obj.name = "HE-1 Grenade";
-                var col = obj.GetComponent<Collider>();
-                if (col) Destroy(col);
-                obj.transform.position = start;
-                obj.transform.localScale = Vector3.one * 0.14f;
-                var r = obj.GetComponent<Renderer>();
-                if (r && r.material) r.material.color = new Color32(235, 110, 42, 255);
-                vis = obj.transform;
-            }
-            grenades.Add(new Grenade { owner = p, pos = start, vel = velocity, fuse = GrenadeFuse, visual = vis });
+            Vector3 velocity = p.Aim * ((lob ? 10.5f : 18.5f) * speedScale) + Vector3.up * ((lob ? 2.4f : 3.8f) * Mathf.Lerp(0.92f, 1.12f, Mathf.Clamp01(charge))) + p.move * 0.25f;
+            SpawnGrenade(p, start, velocity, GrenadeFuse);
+            if (hosting) EmitGrenadeThrow(start, velocity, GrenadeFuse);
         }
 
         internal static int GrenadeBlastDamage(float dist)
@@ -527,18 +655,24 @@ namespace Skybreak
                 {
                     g.pos = hit.point + hit.normal * .09f;
                     g.vel = Vector3.Reflect(g.vel, hit.normal) * (hit.normal.y > .6f ? .42f : .52f);
+                    if (g.vel.sqrMagnitude > 1.5f) sound.Bounce(g.pos);
                     if (hit.normal.y > .6f && g.vel.sqrMagnitude < .6f) g.vel *= .4f;
                 }
                 else
                 {
                     g.pos += step;
                 }
-                if (g.visual != null) g.visual.position = g.pos;
+                if (g.visual != null)
+                {
+                    g.visual.position = g.pos;
+                    float spin = g.fuse * 540f;
+                    g.visual.rotation = Quaternion.Euler(spin, spin * 0.7f, 0f);
+                }
                 if (g.fuse <= 0f)
                 {
-                    if (g.visual != null) Destroy(g.visual.gameObject);
+                    ReleaseGrenadeVisual(g.visual, g.trail);
                     grenades.RemoveAt(i);
-                    DetonateGrenade(g.owner, g.pos);
+                    if (!client) DetonateGrenade(g.owner, g.pos);
                 }
                 else
                 {
@@ -644,11 +778,15 @@ namespace Skybreak
                     distance = hit.distance; normal = hit.normal;
                 }
                 int index = -1; HitZone bestZone = HitZone.None;
+                bool useRewind = !client && p.peer >= 0 && !p.bot && p.rttEstimate > 0.005f;
+                float rewindTime = useRewind ? Time.time - Mathf.Clamp(p.rttEstimate * 0.5f, 0f, MaxLagComp) : Time.time;
                 for (int k = 0; k < roster.Count; k++)
                 {
                     var other = roster[k];
                     if (other == p || !other.Alive || other.shield > 0 || IsTeammate(p, other)) continue;
-                    if (!TestHitZones(origin, ray, other.Pos, other.yaw, distance, out float d, out HitZone z, other.crouchBlend)) continue;
+                    Vector3 tPos = other.Pos; float tYaw = other.yaw; float tCrouch = other.crouchBlend;
+                    if (useRewind) SamplePoseAt(other, rewindTime, Time.time, out tPos, out tYaw, out tCrouch);
+                    if (!TestHitZones(origin, ray, tPos, tYaw, distance, out float d, out HitZone z, tCrouch)) continue;
                     distance = d; index = k; bestZone = z; normal = -ray;
                 }
                 if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, distance, p)) shieldHit = true;

@@ -10,7 +10,7 @@ namespace Skybreak
 {
     public sealed partial class Relay
     {
-        enum Msg : byte { Hello=11, Input, Snapshot, Shot, Damage, Explode }
+        enum Msg : byte { Hello=11, Input, Snapshot, Shot, Damage, Explode, GrenadeThrow, Loadout }
         LanWire wire;
         readonly System.Collections.Generic.HashSet<int> blocked=new System.Collections.Generic.HashSet<int>();
         int snapshotCount;
@@ -273,12 +273,26 @@ namespace Skybreak
         void EmitExplosion(Vector3 pos)
         {
             effects.Explode(pos);
-            sound.Cue("explode");
+            sound.Explode(pos);
             if(hosting){
                 eventBuffer.Begin(Msg.Explode);
                 eventBuffer.Write(pos);
                 Broadcast(eventBuffer.Finish());
             }
+        }
+        void EmitGrenadeThrow(Vector3 pos,Vector3 vel,float fuse)
+        {
+            if(!hosting || wire==null)return;
+            eventBuffer.Begin(Msg.GrenadeThrow);
+            eventBuffer.Write(pos);eventBuffer.Write(vel);eventBuffer.Write(fuse);
+            Broadcast(eventBuffer.Finish());
+        }
+        void SendLoadout(int primaryGun)
+        {
+            if(!client || wire==null)return;
+            eventBuffer.Begin(Msg.Loadout);
+            eventBuffer.Write((byte)Mathf.Clamp(primaryGun,0,PrimaryCount-1));
+            wire.Send(0,eventBuffer.Finish());
         }
         static void PatchRecipientId(byte[] packet,int id)
         {
@@ -287,7 +301,8 @@ namespace Skybreak
         }
         void WriteSnapshotBody(PacketBuffer w,int recipientId)
         {
-            w.Write(recipientId);w.Write(round);w.Write((byte)stage);w.Write((byte)matchMode);
+            byte modeWire=(byte)((matchMode&1)|((matchFfaRule&3)<<1));
+            w.Write(recipientId);w.Write(round);w.Write((byte)stage);w.Write(modeWire);
             w.Write(teamScore[0]);w.Write(teamScore[1]);
             w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
             w.Write(winner);w.Write((byte)roster.Count);
@@ -346,7 +361,7 @@ namespace Skybreak
                 }
                 if(blocked.Contains(peer))continue;
                 if(bytes.Length==0){
-                    if(client)wire.Send(0,Packet(Msg.Hello,w=>{w.Write(playerName);w.Write((byte)Mathf.Clamp(teamChoice,0,2));}));
+                    if(client)wire.Send(0,Packet(Msg.Hello,w=>{w.Write(playerName);w.Write((byte)Mathf.Clamp(teamChoice,0,2));w.Write((byte)Mathf.Clamp(preferredPrimary,0,PrimaryCount-1));}));
                     continue;
                 }
                 try{
@@ -378,15 +393,24 @@ namespace Skybreak
             if(msg==Msg.Hello && p==null){
                 string nickname=CleanName(r.ReadString());
                 int pref=r.ReadByte();
-                if(pref>2 || r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException();
+                int primaryPref=r.ReadByte();
+                if(pref>2 || primaryPref>=PrimaryCount || r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException();
                 if(roster.Count>=Capacity){
                     var bot=roster.FindLast(other=>other.bot);
                     if(bot==null){blocked.Add(peer);wire.Drop(peer);return;}
                     Remove(bot);
                 }
                 if(roster.Exists(x=>x.name==nickname))nickname=nickname.Substring(0,Math.Min(nickname.Length,8))+"-"+(nextId+1);
-                p=AddPilot(++nextId,nickname,false,peer,PickFaction(pref));RecordJoin(p);
+                p=AddPilot(++nextId,nickname,false,peer,PickFaction(pref));
+                p.primaryGun=p.queuedPrimary=primaryPref;
+                RecordJoin(p);
                 Respawn(p);SendSnapshot(); Debug.Log("[Skybreak] Join peer="+peer+" slot="+p.id+" faction="+p.faction);return;
+            }
+            if(p!=null && msg==Msg.Loadout){
+                int nextPrimary=r.ReadByte();
+                if(nextPrimary>=PrimaryCount)throw new InvalidDataException();
+                p.queuedPrimary=nextPrimary;
+                return;
             }
             if(p==null || msg!=Msg.Input)throw new InvalidDataException();
             int life=ReadInt(r,1,MaxWireId);
@@ -397,7 +421,12 @@ namespace Skybreak
             if(life!=p.life)return;
             c.jump|=p.command.jump;c.reload|=p.command.reload;
             if((c.attack && !p.command.attack) || ((IsMelee(c.gun) || IsGrenade(c.gun)) && c.focus && !p.command.focus)){p.press=c;p.tap=true;}
-            p.command=c;p.lastPacket=Time.unscaledTime;
+            float nowNet=Time.unscaledTime;
+            if(p.lastPacket>0f){
+                float gap=nowNet-p.lastPacket;
+                if(gap>0.004f && gap<0.40f)p.rttEstimate=Mathf.Lerp(p.rttEstimate>0f?p.rttEstimate:gap,gap,0.2f);
+            }
+            p.command=c;p.lastPacket=nowNet;
         }
         void ReadHost(Msg msg,BinaryReader r)
         {
@@ -418,7 +447,11 @@ namespace Skybreak
             else if(msg==Msg.Explode){
                 var pos=ReadVec(r);
                 effects.Explode(pos);
-                sound.Cue("explode");
+                sound.Explode(pos);
+            }
+            else if(msg==Msg.GrenadeThrow){
+                var pos=ReadVec(r);var vel=ReadVec(r);float fuse=ReadRange(r,0.05f,GrenadeFuse+0.5f);
+                SpawnGrenade(null,pos,vel,fuse);
             }else throw new InvalidDataException();
         }
         sealed class SnapshotPilot
@@ -430,18 +463,27 @@ namespace Skybreak
             public float yaw,pitch,pace,shield,respawn,reload,cool;
             public readonly int[] clip=new int[Weapons], stock=new int[Weapons];
         }
+        static SnapshotPilot[] CreateSnapshotPool()
+        {
+            var pool=new SnapshotPilot[Capacity];
+            for(int i=0;i<Capacity;i++)pool[i]=new SnapshotPilot();
+            return pool;
+        }
+        readonly SnapshotPilot[] incomingPool=CreateSnapshotPool();
         void ReceiveSnapshot(BinaryReader r)
         {
-            // Parse the complete message into detached records first. A malformed
-            // snapshot must not leave half of a room applied to the client.
+            // Parse the complete message into pre-allocated records first (zero managed heap
+            // allocation per snapshot). A malformed snapshot must not leave half a room applied.
             int mine=ReadInt(r,1,MaxWireId), epoch=ReadInt(r,1,MaxWireId);
             bool first=phase==Phase.Connect, newRound=round!=epoch||first;
             // Only a fresh connection may acquire a different local slot.
             if(!first && (me==null || mine!=me.id))throw new InvalidDataException();
             int field=r.ReadByte();
             if(field>=StageCount || !first && stage!=field)throw new InvalidDataException();
-            int nextMode=r.ReadByte();
-            if(nextMode>1)throw new InvalidDataException();
+            int modeWire=r.ReadByte();
+            if(modeWire>7)throw new InvalidDataException();
+            int nextMode=modeWire&1;
+            int nextFfaRule=nextMode==0?((modeWire>>1)&3):0;
             int nextBlue=ReadInt(r,0,MaxWireScore), nextOrange=ReadInt(r,0,MaxWireScore);
             float nextRemaining=ReadRange(r,0,RoundLength);
             int nextGoal=ReadInt(r,1,100);
@@ -451,41 +493,40 @@ namespace Skybreak
             string nextWinner=ended?CleanWinner(rawWinner):"";
             int count=r.ReadByte();
             if(count<1||count>Capacity)throw new InvalidDataException();
-            var incoming=new System.Collections.Generic.List<SnapshotPilot>(count);
-            var ids=new System.Collections.Generic.HashSet<int>();
-            var names=new System.Collections.Generic.HashSet<string>();
             bool mineSeen=false;
             for(int i=0;i<count;i++){
                 int idVal=ReadInt(r,1,MaxWireId), lifeVal=ReadInt(r,1,MaxWireId);
                 string nameVal=CleanName(r.ReadString());
                 bool botVal=ReadFlag(r);
                 int facVal=r.ReadByte(); if(facVal>1)throw new InvalidDataException();
-                var item=new SnapshotPilot{
-                    id=idVal,life=lifeVal,name=nameVal,bot=botVal,faction=facVal,position=ReadVec(r),
-                    yaw=Read(r,10000),pitch=ReadRange(r,-90,90),pace=ReadRange(r,0,2),
-                    hp=ReadInt(r,0,100),kills=ReadInt(r,0,MaxWireScore),deaths=ReadInt(r,0,MaxWireScore),
-                    gun=ReadInt(r,0,Weapons-1),primaryGun=r.ReadByte(),shield=ReadRange(r,0,2.1f),respawn=ReadRange(r,0,2.5f),
-                    sprint=ReadFlag(r),focus=ReadFlag(r),crouch=ReadFlag(r)
-                };
+                var item=incomingPool[i];
+                item.id=idVal;item.life=lifeVal;item.name=nameVal;item.bot=botVal;item.faction=facVal;
+                item.position=ReadVec(r);
+                item.yaw=Read(r,10000);item.pitch=ReadRange(r,-90,90);item.pace=ReadRange(r,0,2);
+                item.hp=ReadInt(r,0,100);item.kills=ReadInt(r,0,MaxWireScore);item.deaths=ReadInt(r,0,MaxWireScore);
+                item.gun=ReadInt(r,0,Weapons-1);item.primaryGun=r.ReadByte();item.shield=ReadRange(r,0,2.1f);item.respawn=ReadRange(r,0,2.5f);
+                item.sprint=ReadFlag(r);item.focus=ReadFlag(r);item.crouch=ReadFlag(r);
                 if(item.primaryGun>=PrimaryCount)throw new InvalidDataException();
                 item.reload=ReadRange(r,0,ReloadTime[item.gun]);
                 item.cool=ReadRange(r,0,1.45f);
-                if(!ids.Add(item.id)||!names.Add(item.name)||item.id==mine&&item.bot)throw new InvalidDataException();
+                if(item.id==mine&&item.bot)throw new InvalidDataException();
+                for(int j=0;j<i;j++)if(incomingPool[j].id==item.id||incomingPool[j].name==item.name)throw new InvalidDataException();
                 for(int n=0;n<Weapons;n++){
                     item.clip[n]=ReadInt(r,0,Mag[n]);item.stock[n]=ReadInt(r,0,5*Mag[n]);
                 }
-                mineSeen|=item.id==mine;incoming.Add(item);
+                mineSeen|=item.id==mine;
             }
             if(!mineSeen)throw new InvalidDataException();
 
             if(first){easyTierPendingPort=0;easyTierPendingCode=null;notice="";SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
             float snapshotSpan=!newRound && lastSnapshotRemaining>=0 ? lastSnapshotRemaining-nextRemaining : 0;
             float snapshotDt=snapshotSpan>.0005f ? snapshotSpan : MatchSnapshotPeriod;
-            round=epoch;matchMode=nextMode;teamScore[0]=nextBlue;teamScore[1]=nextOrange;
+            round=epoch;matchMode=nextMode;matchFfaRule=nextFfaRule;teamScore[0]=nextBlue;teamScore[1]=nextOrange;
             remaining=nextRemaining;goal=nextGoal;winner=nextWinner;
             if(newRound)effects.ClearAll();
-            foreach(var p in roster)p.received=false;
-            foreach(var item in incoming){
+            for(int i=0;i<roster.Count;i++)roster[i].received=false;
+            for(int i=0;i<count;i++){
+                var item=incomingPool[i];
                 var p=ById(item.id);
                 if(p==null)p=AddPilot(item.id,item.name,item.bot,item.id==mine?-1:0,item.faction);
                 if(p.received)throw new InvalidDataException();

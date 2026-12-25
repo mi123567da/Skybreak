@@ -80,7 +80,6 @@ namespace Skybreak
                 candidates.Add(Path.Combine(baseDir, "..", "Tools", "EasyTier", "easytier-core.exe"));
                 candidates.Add(Path.Combine(baseDir, "..", "..", "Tools", "EasyTier", "easytier-core.exe"));
             }
-            candidates.Add(@"F:\EasyTier\easytier-core.exe");
 
             foreach (string path in candidates)
             {
