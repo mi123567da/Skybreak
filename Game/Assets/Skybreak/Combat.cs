@@ -193,9 +193,16 @@ namespace Skybreak
                 Vector3 moveGoal = skill.tacticalRetreat
                     ? BotTactics.ResolveGoal(p.id, p.Pos, brain.goal, enemy.Pos, p.hp, brain.sees, p.sinceHurt, now, desired, out retreat)
                     : brain.goal;
+                bool lowHpPeek = skill.tacticalRetreat && p.hp < BotTactics.LowHpEvadeThreshold && p.sinceHurt < BotTactics.LowHpEvadeWindow;
+                if (lowHpPeek)
+                {
+                    evade = Mathf.Max(evade, skill.evadeBoost) * 1.22f;
+                    retreat = true;
+                }
                 if (matchDifficulty >= 2 && !retreat && p.grounded && p.gun != WeaponKnife && distance > 11f && distance < 40f && now < brain.burst)
                     input.crouch = true;
-                stride = retreat || distance > desired + 3 || p.reload > 0 ? nav.Steer(p.id, p.Pos, moveGoal) + flank * (retreat ? .12f : now < brain.evadeUntil ? .78f : .28f) :
+                float flankWeight = retreat ? (lowHpPeek ? .48f : .12f) : now < brain.evadeUntil ? .78f : .28f;
+                stride = retreat || distance > desired + 3 || p.reload > 0 ? nav.Steer(p.id, p.Pos, moveGoal) + flank * flankWeight :
                     (distance < desired * .54f ? -delta.normalized * .6f : Vector3.zero) + flank * evade;
                 stride = BotTactics.ClampStride(p.Pos, stride, flank, ref brain.sign);
             }

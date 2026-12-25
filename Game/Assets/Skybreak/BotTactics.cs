@@ -11,6 +11,8 @@ namespace Skybreak
     public static class BotTactics
     {
         public const int LowHpThreshold = 38;
+        public const int LowHpEvadeThreshold = 35;
+        public const float LowHpEvadeWindow = 1.2f;
         public const int CriticalHpThreshold = 22;
         public const int RetreatExitHp = 58;
         public const float StuckWindow = 0.45f;
@@ -298,6 +300,7 @@ namespace Skybreak
             if (hp <= 0) return false;
             if (!wasRetreating)
                 return (hp <= LowHpThreshold && seesThreat)
+                    || (hp < LowHpEvadeThreshold && sinceHurt < LowHpEvadeWindow)
                     || (hp <= CriticalHpThreshold && sinceHurt < 4.5f);
             if (hp >= RetreatExitHp) return false;
             if (!seesThreat && sinceHurt >= 5.0f) return false;

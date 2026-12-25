@@ -222,8 +222,10 @@ namespace Skybreak
             }
             if(!melee && !utility && (me.reload>0 || empty)){
                 if(me.reload>0){
-                    Txt("换弹中",0,y+70,W,34,16,Paper,1,1,true);
-                    Box(x-56,y+108,112,4,dark);Box(x-56,y+108,112*(1-me.reload/Mathf.Max(.1f,ReloadTime[me.gun])),4,Acid);
+                    float ratio=Mathf.Clamp01(1f-me.reload/Mathf.Max(.1f,ReloadTime[gunIndex]));
+                    Txt("换弹中",x-58,y+34,116,16,11,Paper,1,1,true);
+                    Box(x-58,y+52,116,5,dark);
+                    Box(x-58,y+52,116*ratio,5,Acid);
                 }else{
                     float pulse=.72f+.28f*Mathf.Sin(Time.unscaledTime*10f);
                     Box(x-76,y+72,152,28,A(Ink,.84f*pulse));
