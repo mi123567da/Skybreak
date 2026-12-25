@@ -17,9 +17,11 @@ namespace Skybreak
         Texture2D fade;
         float W,H,scale;
         bool rebindMode;
+#if UNITY_ANDROID || UNITY_IOS
         bool menuTouchDown,menuTouchHeld,menuTouchUp,menuTouchConsumed;
         Vector2 menuTouchScreenPos,menuTouchGuiPos;
         int menuSliderTouchId;
+#endif
         void SampleMenuTouch()
         {
 #if UNITY_ANDROID || UNITY_IOS
@@ -35,9 +37,9 @@ namespace Skybreak
         }
         void ResetMenuTouch()
         {
+#if UNITY_ANDROID || UNITY_IOS
             menuTouchDown=menuTouchHeld=menuTouchUp=menuTouchConsumed=false;
             menuSliderTouchId=0;
-#if UNITY_ANDROID || UNITY_IOS
             TouchControls.ResetMenuPointer();
 #endif
         }
@@ -53,8 +55,10 @@ namespace Skybreak
             var ev=Event.current;
             if(ev.type==EventType.MouseDown && ev.button==0 && r.Contains(ev.mousePosition)){
                 ev.Use();
+#if UNITY_ANDROID || UNITY_IOS
                 menuTouchDown=false;
                 menuTouchConsumed=true;
+#endif
                 return true;
             }
 #if UNITY_ANDROID || UNITY_IOS
@@ -71,8 +75,10 @@ namespace Skybreak
             var ev=Event.current;
             if(ev.type==EventType.MouseDown && ev.button==0){
                 ev.Use();
+#if UNITY_ANDROID || UNITY_IOS
                 menuTouchDown=false;
                 menuTouchConsumed=true;
+#endif
                 return true;
             }
 #if UNITY_ANDROID || UNITY_IOS
@@ -187,7 +193,11 @@ namespace Skybreak
             var rect=new Rect(x,y+24,w,28);
             int id=GUIUtility.GetControlID(FocusType.Passive);
             var ev=Event.current;
-            if(rect.Contains(ev.mousePosition)&&ev.type==EventType.MouseDown){GUIUtility.hotControl=id;menuTouchDown=false;menuTouchConsumed=true;}
+            if(rect.Contains(ev.mousePosition)&&ev.type==EventType.MouseDown){GUIUtility.hotControl=id;
+#if UNITY_ANDROID || UNITY_IOS
+                menuTouchDown=false;menuTouchConsumed=true;
+#endif
+            }
             if(GUIUtility.hotControl==id){
                 if(ev.type==EventType.MouseDrag || ev.type==EventType.MouseDown){
                     value=Mathf.Lerp(min,max,Mathf.Clamp01((ev.mousePosition.x-x)/w));ev.Use();
@@ -318,7 +328,10 @@ namespace Skybreak
                 if(ev.type==EventType.MouseDown && ev.button==0){
                     if(ev.clickCount>=2){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
                     else{previewDragging=true;previewDragPos=ev.mousePosition;}
-                    ev.Use();menuTouchDown=false;menuTouchConsumed=true;
+                    ev.Use();
+#if UNITY_ANDROID || UNITY_IOS
+                    menuTouchDown=false;menuTouchConsumed=true;
+#endif
                 }else if(ev.type==EventType.ScrollWheel){
                     previewZoom=Mathf.Clamp(previewZoom-ev.delta.y*.035f,-.20f,.26f);
                     ev.Use();

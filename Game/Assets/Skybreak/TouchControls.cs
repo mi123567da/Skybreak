@@ -811,7 +811,8 @@ namespace Skybreak
             DrawCircleBtn(btnFireLeft, "左火", fireLeftTouchId >= 0);
             DrawCircleBtn(btnScope, "开镜", Scope);
             DrawCircleBtn(btnJump, "跳", jumpFlash > 0f);
-            DrawCircleBtn(btnCrouch, "蹲", Crouch);
+            bool slideCue = Sprint && !Crouch;
+            DrawCircleBtn(btnCrouch, slideCue ? "滑铲" : "蹲", Crouch || slideCue);
             DrawCircleBtn(btnReload, "换弹", reloadFlash > 0f);
             DrawRectBtn(btnSwap, "换枪", swapFlash > 0f);
             DrawRectBtn(btnGrenade, "手雷", grenadeFlash > 0f);
