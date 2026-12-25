@@ -493,9 +493,9 @@ namespace Skybreak
             Vector3 vmOffset = viewmodelStyle == 2 ? M(26f, -40f, -32f) : viewmodelStyle == 1 ? M(14f, -24f, -16f) : Vector3.zero;
             float vmScale = viewmodelStyle == 2 ? Mathf.Lerp(.82f, 1f, aim) : viewmodelStyle == 1 ? Mathf.Lerp(.91f, 1f, aim) : 1f;
             Vector3 angles = (restAngles + tilt * motion) * free;
-            angles += V(-1.22f + .93f * aim, .09f, .12f) * kick;
+            angles += V(-1.68f + 1.08f * aim, .24f, .28f) * kick;
             Vector3 pivot = (hip + vmOffset + drift * motion) * free + M(0,0,eye) * aim;
-            pivot += M(0, 1.25f * free, -7.8f + 4f * aim) * kick;
+            pivot += M(0, 1.55f * free, -9.6f + 4.8f * aim) * kick;
             Quaternion rotation = Quaternion.Euler(angles);
             Quaternion inverse = Quaternion.Inverse(rotation);
             mount.localScale = Vector3.one * vmScale;

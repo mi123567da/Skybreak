@@ -107,7 +107,7 @@ namespace Skybreak
             public int historyHead, historyCount;
             public float lastHistoryTime = -1f, rttEstimate;
             public bool held, heldAlt;
-            public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket, crouchBlend;
+            public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket, crouchBlend, mapRevealUntil;
             public Vector3 move, targetPos, correction;
             public float targetYaw, targetPitch;
             public string name;

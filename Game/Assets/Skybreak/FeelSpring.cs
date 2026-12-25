@@ -143,12 +143,12 @@ namespace Skybreak
 
         static readonly WeaponKickProfile[] Profiles =
         {
-            new WeaponKickProfile(-62f, 24f, 16f, 26f),  // 0: AX-30 自动步枪（轻脆上跳）
-            new WeaponKickProfile(-138f, 15f, 34f, 17f), // 1: SG-7  霰弹枪（沉重爆发）
-            new WeaponKickProfile(-48f, 32f, 22f, 34f),  // 2: VX-45 冲锋枪（高频轻震）
-            new WeaponKickProfile(-117f, 20f, 12f, 24f), // 3: MR-12 精确步枪（利落上抬）
-            new WeaponKickProfile(-168f, 14f, 18f, 18f), // 4: SR-9  栓动狙击枪（沉稳重后坐）
-            new WeaponKickProfile(-54f, 28f, 14f, 28f),  // 5: P-19  战术手枪（利落轻跳）
+            new WeaponKickProfile(-96f, 21f, 30f, 22f),  // 0: AX-30 自动步枪（扎实上跳 + 适度水平微偏）
+            new WeaponKickProfile(-185f, 14f, 48f, 15f), // 1: SG-7  霰弹枪（沉重爆发 + 震散横偏）
+            new WeaponKickProfile(-72f, 27f, 38f, 26f),  // 2: VX-45 冲锋枪（高频连射爬升 + 灵动左右摆动）
+            new WeaponKickProfile(-152f, 18f, 24f, 20f), // 3: MR-12 精确步枪（利落重上抬 + 紧凑水平偏）
+            new WeaponKickProfile(-215f, 13f, 32f, 16f), // 4: SR-9  栓动狙击枪（炮感重后坐 + 拉栓微偏）
+            new WeaponKickProfile(-78f, 24f, 24f, 24f),  // 5: P-19  战术手枪（清脆上跳 + 轻微侧偏）
             new WeaponKickProfile(-24f, 28f, 18f, 26f),  // 6: BF-1  蝴蝶刀（轻快挥斩反馈）
             new WeaponKickProfile(-32f, 20f, 12f, 22f)   // 7: HE-1  破片手雷（投掷前甩反馈）
         };

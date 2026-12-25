@@ -753,6 +753,7 @@ namespace Skybreak
         readonly HitZone[] hitZones = new HitZone[Capacity];
         void Shoot(Pilot p)
         {
+            p.mapRevealUntil = Time.time + 1.5f;
             var origin = p.Eye; int w = p.gun;
             // Resolve the first ray from the press without changing the pilot's
             // latest pose. Damage can publish the final snapshot inside Shoot.
