@@ -107,11 +107,15 @@ namespace Skybreak
                 Check(!HudSizing.UseHipReticle(1f),"ADS at 1");
             });
             Case("weapon skin keys normalize and fall back cleanly",()=>{
-                Check(WeaponSkinKeys.Length==4 && WeaponSkinNames.Length==4,"skin catalog mismatch");
+                Check(WeaponSkinKeys.Length==8 && WeaponSkinNames.Length==8,"skin catalog mismatch");
                 Check(NormalizeWeaponSkinKey("GunFinish")=="GunFinish","default skin");
                 Check(NormalizeWeaponSkinKey("GunFinish_ForgeSignal")=="GunFinish_ForgeSignal","forge skin");
                 Check(NormalizeWeaponSkinKey("GunFinish_Saltline")=="GunFinish_Saltline","saltline skin");
                 Check(NormalizeWeaponSkinKey("GunFinish_Nightfall")=="GunFinish_Nightfall","nightfall skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_Skybreak")=="GunFinish_Skybreak","skybreak skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_ObsidianGold")=="GunFinish_ObsidianGold","obsidian gold skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_ArcticCyan")=="GunFinish_ArcticCyan","arctic cyan skin");
+                Check(NormalizeWeaponSkinKey("GunFinish_CrimsonCarbon")=="GunFinish_CrimsonCarbon","crimson carbon skin");
                 Check(NormalizeWeaponSkinKey(null)=="GunFinish","null fallback");
                 Check(NormalizeWeaponSkinKey("")=="GunFinish","empty fallback");
                 Check(NormalizeWeaponSkinKey("GunFinish_Unknown")=="GunFinish","unknown fallback");
@@ -119,6 +123,8 @@ namespace Skybreak
                 Check(WeaponSkinIndexOf("GunFinish_ForgeSignal")==1,"forge index");
                 Check(WeaponSkinIndexOf("GunFinish_Saltline")==2,"saltline index");
                 Check(WeaponSkinIndexOf("GunFinish_Nightfall")==3,"nightfall index");
+                Check(WeaponSkinIndexOf("GunFinish_Skybreak")==4,"skybreak index");
+                Check(WeaponSkinIndexOf("GunFinish_CrimsonCarbon")==7,"crimson index");
                 Check(WeaponSkinIndexOf("missing")==0,"fallback index");
             });
             Case("menu layouts never overlap controls or clip the back button",()=>{

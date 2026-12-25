@@ -589,22 +589,67 @@ namespace Skybreak
             return safe;
         }
 
+        static string SkinAtlasOf(string key) => key switch
+        {
+            "GunFinish_Skybreak" => "GunFinish_Nightfall",
+            "GunFinish_ObsidianGold" => "GunFinish_Nightfall",
+            "GunFinish_ArcticCyan" => "GunFinish_Saltline",
+            "GunFinish_CrimsonCarbon" => "GunFinish_ForgeSignal",
+            _ => key
+        };
+
+        void ApplySkinFinish(string key)
+        {
+            if (metal == null || alloy == null) return;
+            Color mTint = Color.white, aTint = Color.white;
+            float mSmooth = .36f, mMetal = .20f, aSmooth = .54f, aMetal = .58f;
+            switch (key)
+            {
+                case "GunFinish_ForgeSignal":
+                    mSmooth = .38f; mMetal = .24f; aSmooth = .58f; aMetal = .62f; break;
+                case "GunFinish_Saltline":
+                    mSmooth = .48f; mMetal = .14f; aSmooth = .60f; aMetal = .52f; break;
+                case "GunFinish_Nightfall":
+                    mSmooth = .34f; mMetal = .28f; aSmooth = .56f; aMetal = .64f; break;
+                case "GunFinish_Skybreak":
+                    mTint = new Color(.84f, 1.00f, .76f, 1f); mSmooth = .52f; mMetal = .38f;
+                    aTint = new Color(.80f, 1.00f, .44f, 1f); aSmooth = .68f; aMetal = .72f; break;
+                case "GunFinish_ObsidianGold":
+                    mTint = new Color(1.00f, .90f, .66f, 1f); mSmooth = .62f; mMetal = .55f;
+                    aTint = new Color(1.00f, .84f, .42f, 1f); aSmooth = .78f; aMetal = .86f; break;
+                case "GunFinish_ArcticCyan":
+                    mTint = new Color(.82f, .96f, 1.00f, 1f); mSmooth = .58f; mMetal = .34f;
+                    aTint = new Color(.66f, .94f, 1.00f, 1f); aSmooth = .74f; aMetal = .68f; break;
+                case "GunFinish_CrimsonCarbon":
+                    mTint = new Color(1.00f, .74f, .72f, 1f); mSmooth = .50f; mMetal = .42f;
+                    aTint = new Color(1.00f, .60f, .54f, 1f); aSmooth = .68f; aMetal = .76f; break;
+            }
+            metal.SetColor("_BaseColor", mTint);
+            metal.SetFloat("_Smoothness", mSmooth);
+            metal.SetFloat("_Metallic", mMetal);
+            alloy.SetColor("_BaseColor", aTint);
+            alloy.SetFloat("_Smoothness", aSmooth);
+            alloy.SetFloat("_Metallic", aMetal);
+        }
+
         bool TryLoadGunFinish(string key, out Texture2D map, out Texture2D ownedCopy, out string loadedKey)
         {
             string requested = Relay.NormalizeWeaponSkinKey(key);
+            string atlas = SkinAtlasOf(requested);
             loadedKey = requested;
             Texture2D source = null;
             try
             {
-                source = RuntimeAssetCache.Required<Texture2D>(requested, "view gun");
+                source = RuntimeAssetCache.Required<Texture2D>(atlas, "view gun");
             }
-            catch (System.InvalidOperationException) when (requested != Relay.DefaultWeaponSkin)
+            catch (System.InvalidOperationException) when (atlas != Relay.DefaultWeaponSkin)
             {
-                Debug.LogWarning($"[Skybreak] Missing weapon skin '{requested}', falling back to '{Relay.DefaultWeaponSkin}'.");
+                Debug.LogWarning($"[Skybreak] Missing weapon skin '{atlas}', falling back to '{Relay.DefaultWeaponSkin}'.");
                 loadedKey = Relay.DefaultWeaponSkin;
+                atlas = Relay.DefaultWeaponSkin;
                 try
                 {
-                    source = RuntimeAssetCache.Required<Texture2D>(loadedKey, "view gun");
+                    source = RuntimeAssetCache.Required<Texture2D>(atlas, "view gun");
                 }
                 catch (System.InvalidOperationException)
                 {
@@ -628,7 +673,7 @@ namespace Skybreak
                 // Only this view model loads the source. Keep editor asset references intact.
                 if (!Application.isEditor)
                 {
-                    RuntimeAssetCache.Forget<Texture2D>(loadedKey);
+                    RuntimeAssetCache.Forget<Texture2D>(atlas);
                     Resources.UnloadAsset(source);
                 }
             }
@@ -655,6 +700,12 @@ namespace Skybreak
                 return;
             }
             if (target == skinKey && skinMap != null) return;
+            if (SkinAtlasOf(target) == SkinAtlasOf(skinKey) && skinMap != null)
+            {
+                skinKey = target;
+                ApplySkinFinish(skinKey);
+                return;
+            }
             if (!TryLoadGunFinish(target, out Texture2D nextMap, out Texture2D nextOwned, out string loadedKey))
                 return;
             if (loadedKey == skinKey && skinMap != null)
@@ -676,6 +727,7 @@ namespace Skybreak
             skinMap = nextMap;
             ownedSkinMap = nextOwned;
             skinKey = loadedKey;
+            ApplySkinFinish(skinKey);
         }
 
         void BuildMaterials()
@@ -708,6 +760,7 @@ namespace Skybreak
             fabric = Surface("ripstop", lit, .10f, .05f);
             dotInk = Surface("collimator", unlit);
             flameInk = Surface("amber", unlit);
+            ApplySkinFinish(skinKey);
             ApplyFlashColor();
         }
 

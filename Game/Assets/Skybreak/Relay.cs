@@ -39,13 +39,21 @@ namespace Skybreak
             "GunFinish",
             "GunFinish_ForgeSignal",
             "GunFinish_Saltline",
-            "GunFinish_Nightfall"
+            "GunFinish_Nightfall",
+            "GunFinish_Skybreak",
+            "GunFinish_ObsidianGold",
+            "GunFinish_ArcticCyan",
+            "GunFinish_CrimsonCarbon"
         };
         internal static readonly string[] WeaponSkinNames = {
             "默认涂装",
             "锻炉警戒",
             "盐线陶瓷",
-            "夜幕守卫"
+            "夜幕守卫",
+            "断空酸橙",
+            "黑金曜石",
+            "极光冰蓝",
+            "绯红碳纤"
         };
         internal static string NormalizeWeaponSkinKey(string key)
         {
@@ -152,6 +160,7 @@ namespace Skybreak
         Vector3 killerLastPos;
         float remaining, ad, swapDelay, lastNet, packetTimer, mouseGuard;
         float adsMultiplier = .70f, zoomAmount = 15, weaponMotion = .4f, flashLevel = .32f;
+        internal float FlashLevel => flashLevel;
         float focusPhase, respawnFade;
         float damageFx, fragFx, hitFx, hurtAngle, sensitivity, volume, baseFov, readyNotice;
         string winner = "", killer = "", fragLabel = "", notice = "", playerName, address, localAddress;

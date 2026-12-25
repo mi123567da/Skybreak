@@ -230,7 +230,7 @@ namespace Skybreak
             Color aimColor=aimingTeammate?TeamColor(me.faction):CrosshairTint;
             if(aimingTeammate)Txt("友军",x-40,y+24,80,24,14,aimColor,1,1,true);
             int optic=WeaponOpticOf(gunIndex);
-            bool useSniperReticle=(gunIndex==4 && optic==0) || optic==4;
+            int effectiveOptic=optic>0?optic:(gunIndex==4?4:(gunIndex==3?2:1));
             if(melee || utility){
                 float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.85f));
@@ -240,25 +240,6 @@ namespace Skybreak
                     Box(x-46,y+28,92*grenadeCharge,5,Acid);
                     Txt("蓄力",x-46,y+35,92,20,12,Acid,1,1,true);
                 }
-            }else if(useSniperReticle && !HudSizing.UseHipReticle(ad)){
-                // Precision sniper scope reticle with stadia ticks.
-                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
-                float lineW=HudSizing.MinimumPixels(1.5f,scale,1f);
-                Color scopeInk=A(Ink,.72f*focus);
-                Color scopeTint=A(aimColor,.92f*focus);
-                float gap=10f, span=220f;
-                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
-                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
-                Line(new Vector2(x,y-span),new Vector2(x,y-gap),lineW,scopeInk);
-                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
-                for(int k=1;k<=4;k++){
-                    float off=gap+k*26f;
-                    Line(new Vector2(x-4,y+off),new Vector2(x+4,y+off),lineW,scopeInk);
-                    Line(new Vector2(x-off,y-3),new Vector2(x-off,y+3),lineW,scopeInk);
-                    Line(new Vector2(x+off,y-3),new Vector2(x+off,y+3),lineW,scopeInk);
-                }
-                float dot=HudSizing.MinimumPixels(3.5f*crosshairSize,scale,2f);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
             }else if(HudSizing.UseHipReticle(ad)){
                 float dist=(6+(gunIndex==1?17:gunIndex==4?20:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
                 float gap=HudSizing.MinimumPixels(dist,scale,4f);
@@ -274,18 +255,87 @@ namespace Skybreak
                 float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
                 Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.8f));
                 Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,aimColor);
-            }else{
+            }else if(effectiveOptic==4){
+                // 8× 狙击镜：密位刻度细十字 + 暗边高亮中心点（暗部敌人轮廓也能清晰锁定）。
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
-                float gap=HudSizing.MinimumPixels(Mathf.Lerp(5.5f,3.5f,focus)*crosshairSize,scale,3f);
-                float length=HudSizing.MinimumPixels(Mathf.Lerp(7f,5f,focus)*crosshairSize,scale,4f);
-                float lineWidth=HudSizing.MinimumPixels(2.2f*crosshairSize,scale,1.5f);
-                float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-                Color reticle=A(aimColor,.78f+.18f*focus);
-                Line(new Vector2(x-gap-length,y),new Vector2(x-gap,y),lineWidth,reticle);
-                Line(new Vector2(x+gap,y),new Vector2(x+gap+length,y),lineWidth,reticle);
-                Line(new Vector2(x,y-gap-length),new Vector2(x,y-gap),lineWidth,reticle);
-                Line(new Vector2(x,y+gap),new Vector2(x,y+gap+length),lineWidth,reticle);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(aimColor,.9f));
+                float lineW=HudSizing.MinimumPixels(1.5f,scale,1f);
+                Color scopeInk=A(Ink,.76f*focus);
+                Color scopeTint=A(aimColor,.96f*focus);
+                float gap=10f, span=220f;
+                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
+                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
+                Line(new Vector2(x,y-span),new Vector2(x,y-gap),lineW,scopeInk);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
+                for(int k=1;k<=4;k++){
+                    float off=gap+k*26f;
+                    Line(new Vector2(x-4.5f,y+off),new Vector2(x+4.5f,y+off),lineW,scopeInk);
+                    Line(new Vector2(x-off,y-3.5f),new Vector2(x-off,y+3.5f),lineW,scopeInk);
+                    Line(new Vector2(x+off,y-3.5f),new Vector2(x+off,y+3.5f),lineW,scopeInk);
+                }
+                float halo=HudSizing.MinimumPixels(6f*crosshairSize,scale,3f);
+                float dot=HudSizing.MinimumPixels(3.5f*crosshairSize,scale,2f);
+                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.78f*focus));
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
+            }else if(effectiveOptic==3){
+                // 4× 精确镜：双线测距十字 + 2 档风偏/弹道刻度 + 高亮中心点。
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float lineW=HudSizing.MinimumPixels(1.6f,scale,1f);
+                Color scopeInk=A(Ink,.72f*focus);
+                Color scopeTint=A(aimColor,.94f*focus);
+                float gap=8f, span=115f;
+                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
+                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
+                Line(new Vector2(x,y-span*.75f),new Vector2(x,y-gap),lineW,scopeInk);
+                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
+                for(int k=1;k<=2;k++){
+                    float off=gap+k*24f;
+                    Line(new Vector2(x-4f,y+off),new Vector2(x+4f,y+off),lineW,scopeInk);
+                    Line(new Vector2(x-off,y-3f),new Vector2(x-off,y+3f),lineW,scopeInk);
+                    Line(new Vector2(x+off,y-3f),new Vector2(x+off,y+3f),lineW,scopeInk);
+                }
+                float halo=HudSizing.MinimumPixels(5.6f*crosshairSize,scale,3f);
+                float dot=HudSizing.MinimumPixels(3.4f*crosshairSize,scale,2f);
+                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.75f*focus));
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
+            }else if(effectiveOptic==2){
+                // 2× 战术镜：ACOG 风格倒 V 尖端瞄准标 + 弹道下坠刻度。
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float arm=9.5f*crosshairSize;
+                float outerW=HudSizing.MinimumPixels(3.8f*crosshairSize,scale,2f);
+                float innerW=HudSizing.MinimumPixels(2f*crosshairSize,scale,1.2f);
+                Color rim=A(Ink,.74f*focus);
+                Color tint=A(aimColor,.92f*focus);
+                Vector2 apex=new Vector2(x,y);
+                Vector2 left=new Vector2(x-arm,y+arm*.95f);
+                Vector2 right=new Vector2(x+arm,y+arm*.95f);
+                Line(left,apex,outerW,rim); Line(apex,right,outerW,rim);
+                Line(left,apex,innerW,tint); Line(apex,right,innerW,tint);
+                float stadiaW=HudSizing.MinimumPixels(1.5f,scale,1f);
+                Line(new Vector2(x,y+arm*1.3f),new Vector2(x,y+arm*3.8f),stadiaW,rim);
+                Line(new Vector2(x-5f,y+arm*2.1f),new Vector2(x+5f,y+arm*2.1f),stadiaW,rim);
+                Line(new Vector2(x-3.5f,y+arm*3.1f),new Vector2(x+3.5f,y+arm*3.1f),stadiaW,rim);
+            }else{
+                // 1× 全息红点：EOTech 风格圆环 + 四向微刻度 + 清晰中心红点。
+                float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
+                float rad=Mathf.Lerp(21f,17f,focus)*crosshairSize;
+                float ringW=HudSizing.MinimumPixels(1.8f*crosshairSize,scale,1.2f);
+                Color ringColor=A(aimColor,.62f+.22f*focus);
+                const int segs=16;
+                for(int i=0;i<segs;i++){
+                    float a0=i*(Mathf.PI*2f/segs), a1=(i+1)*(Mathf.PI*2f/segs);
+                    Vector2 p0=new Vector2(x+Mathf.Cos(a0)*rad,y+Mathf.Sin(a0)*rad);
+                    Vector2 p1=new Vector2(x+Mathf.Cos(a1)*rad,y+Mathf.Sin(a1)*rad);
+                    Line(p0,p1,ringW,ringColor);
+                }
+                float tick=4.5f*crosshairSize;
+                Line(new Vector2(x-rad-tick,y),new Vector2(x-rad+1f,y),ringW,ringColor);
+                Line(new Vector2(x+rad-1f,y),new Vector2(x+rad+tick,y),ringW,ringColor);
+                Line(new Vector2(x,y-rad-tick),new Vector2(x,y-rad+1f),ringW,ringColor);
+                Line(new Vector2(x,y+rad-1f),new Vector2(x,y+rad+tick),ringW,ringColor);
+                float halo=HudSizing.MinimumPixels(5.4f*crosshairSize,scale,2.5f);
+                float dot=HudSizing.MinimumPixels(3.4f*crosshairSize,scale,1.8f);
+                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.72f));
+                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(aimColor,.96f));
             }
             DrawHitConfirmation(x,y);
         }
