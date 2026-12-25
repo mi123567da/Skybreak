@@ -147,10 +147,14 @@ namespace Skybreak
                         phase == UnityEngine.InputSystem.TouchPhase.Canceled ||
                         phase == UnityEngine.InputSystem.TouchPhase.None)
                         continue;
-                    activeNow = true;
-                    rawBegan = t.began || phase == UnityEngine.InputSystem.TouchPhase.Began;
-                    pos = t.screenPosition;
-                    break;
+                    bool isBegan = t.began || phase == UnityEngine.InputSystem.TouchPhase.Began;
+                    if (!activeNow || isBegan)
+                    {
+                        activeNow = true;
+                        rawBegan = isBegan;
+                        pos = t.screenPosition;
+                        if (isBegan) break;
+                    }
                 }
             }
 
@@ -168,10 +172,14 @@ namespace Skybreak
                         if (!pressed || phase == UnityEngine.InputSystem.TouchPhase.Ended ||
                             phase == UnityEngine.InputSystem.TouchPhase.Canceled)
                             continue;
-                        activeNow = true;
-                        rawBegan = phase == UnityEngine.InputSystem.TouchPhase.Began;
-                        pos = t.position.ReadValue();
-                        break;
+                        bool isBegan = phase == UnityEngine.InputSystem.TouchPhase.Began;
+                        if (!activeNow || isBegan)
+                        {
+                            activeNow = true;
+                            rawBegan = isBegan;
+                            pos = t.position.ReadValue();
+                            if (isBegan) break;
+                        }
                     }
                 }
             }
@@ -184,10 +192,14 @@ namespace Skybreak
                     var lt = UnityEngine.Input.GetTouch(i);
                     if (lt.phase == UnityEngine.TouchPhase.Ended || lt.phase == UnityEngine.TouchPhase.Canceled)
                         continue;
-                    activeNow = true;
-                    rawBegan = lt.phase == UnityEngine.TouchPhase.Began;
-                    pos = lt.position;
-                    break;
+                    bool isBegan = lt.phase == UnityEngine.TouchPhase.Began;
+                    if (!activeNow || isBegan)
+                    {
+                        activeNow = true;
+                        rawBegan = isBegan;
+                        pos = lt.position;
+                        if (isBegan) break;
+                    }
                 }
             }
 #endif
@@ -623,11 +635,11 @@ namespace Skybreak
             }
 #endif
 
-            // 第四通道兜底：Pointer.current 主指针（兼容部分安卓模拟触摸或平板触控笔）
+            // 第四通道兜底：Pointer.current 非鼠标主指针（兼容触控笔等，严禁拦截外接物理鼠标）
             if (!anyTouchSampled)
             {
                 var ptr = Pointer.current;
-                if (ptr != null && ptr.press.isPressed)
+                if (ptr != null && !(ptr is Mouse) && ptr.press.isPressed)
                 {
                     Vector2 pos = ptr.position.ReadValue();
                     Vector2 delta = ptr.delta.ReadValue();

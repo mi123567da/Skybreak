@@ -186,6 +186,7 @@ namespace Skybreak
             }
             if(ultraVolume!=null)ultraVolume.enabled=ultra;
         }
+        float presetRenderScale=1f;
         void ApplyPreset()
         {
             var pipe=UniversalRenderPipeline.asset;
@@ -193,13 +194,13 @@ namespace Skybreak
 #if UNITY_ANDROID || UNITY_IOS
                 float targetH=preset==0?720f:preset==1?900f:1080f;
                 float capScale=preset==0?.78f:preset==1?.90f:1f;
-                pipe.renderScale=Mathf.Clamp(targetH/Mathf.Max(1f,Screen.height),0.45f,capScale);
+                presetRenderScale=Mathf.Clamp(targetH/Mathf.Max(1f,Screen.height),0.45f,capScale);
                 pipe.msaaSampleCount=preset==2?2:1;
                 pipe.shadowDistance=preset==0?0:preset==1?26:38;
                 pipe.mainLightShadowmapResolution=preset==2?1024:512;
                 pipe.shadowCascadeCount=1;
 #else
-                pipe.renderScale=preset==0?.85f:1;
+                presetRenderScale=preset==0?.85f:1f;
                 pipe.msaaSampleCount=preset==0?2:4;
                 pipe.shadowDistance=preset==0?36:preset==1?48:58;
                 pipe.mainLightShadowmapResolution=preset==2?4096:2048;

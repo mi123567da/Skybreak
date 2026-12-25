@@ -54,11 +54,12 @@ namespace Skybreak
         {
             var ev=Event.current;
             if(ev.type==EventType.MouseDown && ev.button==0 && r.Contains(ev.mousePosition)){
-                ev.Use();
 #if UNITY_ANDROID || UNITY_IOS
+                if(menuTouchConsumed)return false;
                 menuTouchDown=false;
                 menuTouchConsumed=true;
 #endif
+                ev.Use();
                 return true;
             }
 #if UNITY_ANDROID || UNITY_IOS
@@ -329,8 +330,9 @@ namespace Skybreak
             if(w<220 || h<200)return;
             int pw=page==4?armoryWeapon:(me!=null?me.gun:armoryWeapon);
             var rect=new Rect(x,y,w,h);
+            var resetRect=new Rect(x+w-128,y+12,114,38);
             var ev=Event.current;
-            if(rect.Contains(ev.mousePosition)){
+            if(rect.Contains(ev.mousePosition) && !resetRect.Contains(ev.mousePosition)){
                 if(ev.type==EventType.MouseDown && ev.button==0){
                     if(ev.clickCount>=2){previewYaw=-32f;previewPitch=6f;previewZoom=0f;}
                     else{previewDragging=true;previewDragPos=ev.mousePosition;}
@@ -356,7 +358,7 @@ namespace Skybreak
             }
 #if UNITY_ANDROID || UNITY_IOS
             if(ev.type==EventType.Repaint){
-                if(menuTouchDown && !menuTouchConsumed && rect.Contains(menuTouchGuiPos)){
+                if(menuTouchDown && !menuTouchConsumed && rect.Contains(menuTouchGuiPos) && !resetRect.Contains(menuTouchGuiPos)){
                     previewDragging=true;previewDragPos=menuTouchGuiPos;menuTouchDown=false;menuTouchConsumed=true;
                 }else if(previewDragging){
                     if(menuTouchHeld){

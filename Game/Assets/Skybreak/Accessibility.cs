@@ -166,7 +166,9 @@ namespace Skybreak
         partial void ApplyAccessibilityVideo()
         {
             var pipe=UniversalRenderPipeline.asset;
-            if(pipe)pipe.renderScale=Mathf.Clamp(renderScalePercent,70,100)/100f;
+            if(!pipe)return;
+            float target=Mathf.Clamp(presetRenderScale*(Mathf.Clamp(renderScalePercent,70,100)/100f),0.45f,1f);
+            if(Mathf.Abs(pipe.renderScale-target)>0.001f)pipe.renderScale=target;
         }
 
         partial void ConfigureAccessibilityBindings()
