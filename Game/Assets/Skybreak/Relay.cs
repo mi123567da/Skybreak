@@ -1085,6 +1085,10 @@ namespace Skybreak
                 sound.Cue("slide");
                 feel.AddSlideKick();
             }
+            if (p.slide.JustSlideJumped)
+            {
+                p.move = new Vector3(p.slide.DirX, 0f, p.slide.DirZ) * p.slide.JumpBoostSpeed;
+            }
             bool wantCrouch = input.crouch || p.slide.Active;
             if (!wantCrouch && p.crouch)
             {
@@ -1261,15 +1265,19 @@ namespace Skybreak
             focusPhase = Mathf.MoveTowards(focusPhase, wantScope ? 1 : 0, dt * (me.gun == WeaponSniper ? 6.8f : 5.8f));
             ad = focusPhase * focusPhase * (3 - 2 * focusPhase);
             feel.Step(dt);
+            float slideLateral = me.slide.Active ? Vector3.Dot(me.move, Quaternion.Euler(0, me.yaw, 0) * Vector3.right) : 0f;
+            feel.StepSlideVisuals(me.slide.Active, slideLateral, dt);
             Vector3 eye = me.Eye + Vector3.up * feel.HeightOffset(weaponMotion);
             float viewPitch = Mathf.Clamp(me.pitch + feel.PitchOffset(weaponMotion), -89f, 89f);
-            view.transform.SetPositionAndRotation(eye, Quaternion.Euler(viewPitch, me.yaw + feel.YawOffset(weaponMotion), 0));
-            view.fieldOfView = FeelSpring.AdsFov(baseFov, zoomAmount, ad, me.gun, WeaponOpticOf(me.gun));
+            float slideRoll = feel.SlideRollOffset(weaponMotion, ad);
+            view.transform.SetPositionAndRotation(eye, Quaternion.Euler(viewPitch, me.yaw + feel.YawOffset(weaponMotion), slideRoll));
+            float targetFov = FeelSpring.AdsFov(baseFov, zoomAmount, ad, me.gun, WeaponOpticOf(me.gun)) + feel.SlideFovOffset(weaponMotion, ad);
+            view.fieldOfView = Mathf.Clamp(targetFov, 18f, 120f);
             gunCam.fieldOfView = Mathf.Lerp(68, 48, ad);
             gun.SetSkin(WeaponSkinKeyOf(me.gun));
             gun.SetOptic(me.gun, WeaponOpticOf(me.gun));
             float progress = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
-            gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint);
+            gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint, feel.SlideBlend);
             if (grenadeArc != null)
             {
                 bool showArc = !pause && IsGrenade(me.gun) && me.clip[WeaponGrenade] > 0;

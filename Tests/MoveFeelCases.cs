@@ -463,6 +463,41 @@ namespace Skybreak
                     "slide kick must zero out when weaponMotion == 0");
             });
 
+            FeelCase("slide jump grants 1.14x momentum carry clamped to max", () =>
+            {
+                SlideAssist s = default;
+                Assert(s.Step(true, true, false, 8.5f, 0f, 0.016f, out _), "slide should start");
+                s.Step(true, true, true, 8.5f, 0f, 0.016f, out float afterJump);
+                Assert(!s.Active && afterJump == 0f && s.JustSlideJumped, "jump should trigger slide-jump state");
+                Assert(s.JumpBoostSpeed > SlideAssist.StartSpeed && s.JumpBoostSpeed <= SlideAssist.MaxJumpBoostSpeed + 1e-4f,
+                    "slide-jump speed should carry 1.14x momentum clamped to MaxJumpBoostSpeed, got=" + s.JumpBoostSpeed);
+            });
+
+            FeelCase("slide tolerates brief micro-airborne slope bump within grace window", () =>
+            {
+                SlideAssist s = default;
+                Assert(s.Step(true, true, false, 0f, 8.5f, 0.016f, out _), "slide should start");
+                s.Step(false, true, false, 0f, 10f, 0.03f, out float v1);
+                Assert(s.Active && v1 > SlideAssist.EndSpeed, "brief 30ms airborne bump must not cancel slide");
+                s.Step(true, true, false, 0f, 9f, 0.016f, out _);
+                Assert(s.Active, "re-grounding resets grace window and keeps slide alive");
+                s.Step(false, true, false, 0f, 9f, 0.10f, out float v2);
+                Assert(!s.Active && v2 == 0f, "sustained airborne > 80ms should end slide");
+            });
+
+            FeelCase("slide visuals zero out under ADS or zero weaponMotion", () =>
+            {
+                var spring = new FeelSpring();
+                for (int i = 0; i < 10; i++) spring.StepSlideVisuals(true, 1.2f, 0.016f);
+                Assert(spring.SlideBlend > 0.8f, "slideBlend should ramp quickly");
+                Assert(spring.SlideFovOffset(1f, 0f) > 3.0f && spring.SlideRollOffset(1f, 0f) > 2.0f,
+                    "hip-fire slide should produce positive FOV boost and camera roll");
+                Assert(spring.SlideFovOffset(1f, 1f) == 0f && spring.SlideRollOffset(1f, 1f) == 0f,
+                    "full ADS must zero out slide FOV boost and roll");
+                Assert(spring.SlideFovOffset(0f, 0f) == 0f && spring.SlideRollOffset(0f, 0f) == 0f,
+                    "weaponMotion == 0 must zero out slide FOV boost and roll");
+            });
+
             Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
             return feelFailed == 0 ? 0 : 1;
         }
