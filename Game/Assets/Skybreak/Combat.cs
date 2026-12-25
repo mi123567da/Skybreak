@@ -267,7 +267,7 @@ namespace Skybreak
                 {
                     predictedShot = Delay[WeaponGrenade];
                     gun.ThrowRelease();
-                    sound.Cue("throw");
+                    sound.Cue("nade_throw");
                 }
                 return;
             }
@@ -278,13 +278,20 @@ namespace Skybreak
                 predictedShot = Delay[p.gun]; Kick(p, false);
             }
         }
+        static bool IsLowAmmo(int weapon, int clip)
+        {
+            if (IsMelee(weapon) || IsGrenade(weapon) || clip <= 0) return false;
+            int mag = Mag[weapon];
+            int threshold = mag <= 5 ? 1 : Mathf.FloorToInt(mag * 0.25f);
+            return clip <= threshold;
+        }
         void Kick(Pilot p, bool heavyMelee = false)
         {
             if (IsMelee(p.gun))
             {
                 feel.PunchWeapon(p.gun, 0f, p.crouchBlend);
                 gun.MeleeSwing(heavyMelee);
-                sound.Cue(heavyMelee ? "knife_heavy" : "knife_slash");
+                sound.Cue(heavyMelee ? "knife_heavy" : "knife_swing");
                 return;
             }
             float factor = p.gun == 0 ? 1 : p.gun == 1 ? 2.15f : p.gun == 2 ? .85f : p.gun == WeaponSniper ? 2.4f : p.gun == WeaponPistol ? 1.15f : 1.55f;
@@ -293,6 +300,8 @@ namespace Skybreak
             gun.Fire();
             sound.Shot(p.Eye, p.gun, true);
             if (p.gun == WeaponSniper) sound.Cue("bolt");
+            int remAmmo = client ? p.clip[p.gun] - 1 : p.clip[p.gun];
+            if (IsLowAmmo(p.gun, remAmmo)) sound.Cue("low_ammo");
         }
         // Carry only the portion of this frame past an active deadline.
         // Idle time must not accumulate into a burst when fire is pressed again.
@@ -338,7 +347,7 @@ namespace Skybreak
                 // 切回大狙等慢射速武器时严格继承该武器剩余冷却，杜绝 Q 切枪卡连发漏洞；切蝴蝶刀则仅需流畅拔刀时间
                 p.cool = Mathf.Max(.28f, p.weaponCool[p.gun]);
                 p.reload = 0;
-                if (p == me) sound.Cue(IsMelee(p.gun) ? "butterfly" : IsGrenade(p.gun) ? "pin" : "switch");
+                if (p == me) sound.Cue(IsMelee(p.gun) ? "knife_draw" : IsGrenade(p.gun) ? "pin" : "switch");
             }
             int w = p.gun;
             if (IsMelee(w))
@@ -367,7 +376,7 @@ namespace Skybreak
                 {
                     feel.PunchWeapon(WeaponGrenade, 0f);
                     gun.ThrowRelease();
-                    sound.Cue("throw");
+                    sound.Cue("nade_throw");
                     if (p.clip[w] <= 0) SelectWeapon(p.primaryGun);
                 }
                 else if (p.clip[w] <= 0)
@@ -738,7 +747,7 @@ namespace Skybreak
                 target = other;
             }
             if (p == me && !client) Kick(p, heavy);
-            else if (p != me) { p.rig?.Fire(); sound.Cue(heavy ? "knife_heavy" : "knife_slash"); }
+            else if (p != me) { p.rig?.Fire(); sound.Cue(heavy ? "knife_heavy" : "knife_swing"); }
             if (shieldHit && target == null) { combatFeedback.RecordHit(HitKind.Shielded, 0); return; }
             if (target == null) return;
 
@@ -847,6 +856,7 @@ namespace Skybreak
             {
                 pierceCount = shotKills;
                 pierceUntil = Time.time + 2.4f;
+                sound.Cue("pierce_multi");
             }
             if (w == WeaponSniper && shotKills >= 2)
             {
@@ -943,12 +953,12 @@ namespace Skybreak
             {
                 lastDamage = damage; hitFx = died ? .32f : .17f; headFx = head; killFx = died;
                 combatFeedback.RecordHit(died ? HitKind.Kill : (head ? HitKind.Headshot : HitKind.Normal), damage, head);
-                sound.Cue(weapon == WeaponKnife ? (zone == HitZone.Backstab ? "head" : "knife_hit") : (died ? "kill" : (head ? "head" : "hit")));
+                sound.Cue(weapon == WeaponKnife ? "knife_hit" : (died ? "kill" : (head ? "head" : "hit")));
                 if (died)
                 {
                     fragFx = 1.65f; fragLabel = b.name; combatFeedback.RegisterKill(b.name, head);
                     int streak = Mathf.Max(me.streak, combatFeedback.Streak);
-                    if (streak >= 2) { streakBannerCount = streak; streakBannerUntil = Time.time + 1.8f; }
+                    if (streak >= 2) { streakBannerCount = streak; streakBannerUntil = Time.time + 1.8f; sound.Cue("streak_up"); }
                 }
             }
             if (!died) return;

@@ -35,7 +35,7 @@ namespace Skybreak
         readonly Sample[,] shots = new Sample[Weapons, Takes];
         readonly Sample[,] field = new Sample[Weapons, Takes];
         readonly Sample[] steps = new Sample[4];
-        readonly Dictionary<string, Sample> cues = new Dictionary<string, Sample>(12);
+        readonly Dictionary<string, Sample> cues = new Dictionary<string, Sample>(32);
         readonly List<AudioClip> owned = new List<AudioClip>(42);
         readonly int[] next = new int[Weapons * 2];
         Voice[] local, world, feedback;
@@ -107,9 +107,24 @@ namespace Skybreak
             }
             foreach (string id in Ids)
             {
-                AudioClip extCue = TryExternal(id);
+                AudioClip extCue = id == "explode" ? (TryExternal("nade_boom") ?? TryExternal("explode")) : TryExternal(id);
                 cues.Add(id, extCue != null ? new Sample(extCue, Mathf.Max(1, Mathf.RoundToInt(extCue.length * Rate))) : Upload(id, Synth.Signal(id)));
             }
+            BindExtendedCue("nade_throw", "throw");
+            BindExtendedCue("knife_draw", "butterfly");
+            BindExtendedCue("knife_swing", "knife_slash");
+            BindExtendedCue("streak_up", "kill");
+            BindExtendedCue("pierce_multi", "head");
+            BindExtendedCue("low_ammo", "empty");
+        }
+
+        void BindExtendedCue(string id, string fallbackId)
+        {
+            AudioClip extCue = TryExternal(id);
+            if (extCue != null)
+                cues[id] = new Sample(extCue, Mathf.Max(1, Mathf.RoundToInt(extCue.length * Rate)));
+            else if (cues.TryGetValue(fallbackId, out var fallback))
+                cues[id] = fallback;
         }
 
         static AudioClip TryExternal(string key) => Resources.Load<AudioClip>("Audio/" + key);
@@ -350,13 +365,18 @@ namespace Skybreak
                     break;
                 case "click": case "empty": gain = .105f; break;
                 case "reload_done": case "bolt": case "butterfly": case "pin": gain = .20f; break;
-                case "knife_slash": case "knife_heavy": case "throw": gain = .22f; break;
-                case "knife_hit": gain = .25f; break;
+                case "knife_draw": gain = .21f; break;
+                case "knife_slash": case "knife_swing": case "knife_heavy": case "throw": gain = .22f; break;
+                case "nade_throw": gain = .24f; break;
+                case "knife_hit": gain = .26f; break;
+                case "streak_up": gain = .22f; break;
+                case "pierce_multi": gain = .25f; break;
+                case "low_ammo": gain = .11f; break;
                 case "explode": gain = .44f; break;
                 case "victory": case "down": case "spawn": gain = .255f; break;
                 case "hurt": gain = .21f; break;
             }
-            bool isCombatSfx = id == "reload" || id == "reload_done" || id == "bolt" || id == "butterfly" || id == "pin" || id == "knife_slash" || id == "knife_heavy" || id == "knife_hit" || id == "throw" || id == "explode" || id == "jump" || id == "switch" || id == "empty";
+            bool isCombatSfx = id == "reload" || id == "reload_done" || id == "bolt" || id == "butterfly" || id == "knife_draw" || id == "pin" || id == "knife_slash" || id == "knife_swing" || id == "knife_heavy" || id == "knife_hit" || id == "throw" || id == "nade_throw" || id == "explode" || id == "jump" || id == "switch" || id == "empty";
             float bus = isCombatSfx ? Mathf.Clamp01(SfxLevel) : Mathf.Clamp01(CueLevel);
             gain *= bus;
             if (gain <= .001f) return;
