@@ -7,8 +7,8 @@ namespace Skybreak
     public sealed class ImpactFX : MonoBehaviour
     {
         // The whole arena shares one world-space mesh. Only the live vertex prefix changes.
-        const int TraceLimit = 64, HitLimit = 144, BitLimit = 512, PulseLimit = 16;
-        const int QuadLimit = 2 * TraceLimit + 7 * HitLimit + 3 * BitLimit + 30 * PulseLimit;
+        const int TraceLimit = 80, HitLimit = 144, BitLimit = 640, PulseLimit = 16, ShockLimit = 12;
+        const int QuadLimit = 2 * TraceLimit + 7 * HitLimit + 3 * BitLimit + 30 * PulseLimit + 40 * ShockLimit;
         const int MaxProbes = 48;
         const int RampHeight = 16; // Exact texel centers even when the shader samples with half UVs.
         const MeshUpdateFlags Upload = MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices;
@@ -70,6 +70,10 @@ namespace Skybreak
             SetInk(Ink.Honey,   .94f,  .47f,  .11f,  .79f);
             SetInk(Ink.Teal,    .026f, .44f,  .41f,  .76f);
             SetInk(Ink.Mint,    .16f,  .73f,  .64f,  .74f);
+            SetInk(Ink.Gold,    .96f,  .68f,  .18f,  .84f);
+            SetInk(Ink.CyanGold,.52f,  .89f,  .86f,  .88f);
+            SetInk(Ink.Crimson, .94f,  .22f,  .10f,  .86f);
+            SetInk(Ink.Ash,     .14f,  .14f,  .15f,  .56f);
             ramp.Apply(false, true);
 
             material = new Material(shader)
@@ -124,7 +128,7 @@ namespace Skybreak
         {
             if (!isActiveAndEnabled || weapon >= 6) return;
             float now = Clock();
-            if ((uint)weapon >= 5) weapon = 0;
+            if ((uint)weapon >= 6) weapon = 0;
             bool pellet = weapon == 1;
             bool solid = !flesh && normal.sqrMagnitude > .000001f;
             Vector3 ray = end - muzzle;
@@ -168,6 +172,12 @@ namespace Skybreak
             if (isActiveAndEnabled) fx.Pulse(feet, false, Clock());
         }
 
+        public void HeadImpact(Vector3 pos, Vector3 normal, int weapon)
+        {
+            if (!isActiveAndEnabled) return;
+            fx.HeadBurst(pos, normal, weapon, Clock());
+        }
+
         public void Spawn(Vector3 feet)
         {
             if (isActiveAndEnabled) fx.Pulse(feet, true, Clock());
@@ -177,12 +187,12 @@ namespace Skybreak
         {
             if (!isActiveAndEnabled) return;
             float now = Clock();
+            fx.ExplodeShock(pos, now);
             fx.Pulse(pos, false, now);
-            fx.Pulse(pos + Vector3.up * 0.45f, true, now);
-            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(1.6f, 1.1f, 1.2f), Vector3.up, false, 1, false, now, true, false);
-            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-1.5f, 1.3f, 1.1f), Vector3.up, false, 1, false, now, true, false);
-            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(0.4f, 1.4f, -1.7f), Vector3.up, false, 1, false, now, true, false);
-            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-0.9f, 0.9f, -1.3f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(1.8f, 1.1f, 1.3f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-1.7f, 1.4f, 1.2f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(0.5f, 1.5f, -1.9f), Vector3.up, false, 1, false, now, true, false);
+            fx.Shot(pos + Vector3.up * 0.15f, pos + new Vector3(-1.1f, 1.0f, -1.5f), Vector3.up, false, 1, false, now, true, false);
         }
 
         // Call on each client before changing the camera or spawning the next round.
@@ -230,7 +240,7 @@ namespace Skybreak
             if (ramp) Destroy(ramp);
         }
 
-        enum Ink { Pit, Steel, Nickel, Ceramic, Copper, Honey, Teal, Mint }
+        enum Ink { Pit, Steel, Nickel, Ceramic, Copper, Honey, Teal, Mint, Gold, CyanGold, Crimson, Ash }
         enum Kind { Spark, Chip, Plate, Lift }
 
         struct Vertex
@@ -274,6 +284,12 @@ namespace Skybreak
             public bool spawn;
         }
 
+        struct Shock
+        {
+            public Vector3 p;
+            public float born, life, maxRadius, angle;
+        }
+
         // Dense pools use swap removal. A burst above the budget recycles slots in rotation.
         sealed class Pool<T> where T : struct
         {
@@ -304,6 +320,7 @@ namespace Skybreak
             readonly Pool<Contact> hits = new Pool<Contact>(HitLimit);
             readonly Pool<Bit> bits = new Pool<Bit>(BitLimit);
             readonly Pool<Wave> waves = new Pool<Wave>(PulseLimit);
+            readonly Pool<Shock> shocks = new Pool<Shock>(ShockLimit);
             const float Tau = 6.2831853f;
             uint seed = 0x95A71C39;
             Vector3 eye, right, up, forward;
@@ -311,7 +328,7 @@ namespace Skybreak
             int cursor;
             public float flash = .32f;
 
-            public bool Empty => hits.count + bits.count + waves.count + traces.count == 0;
+            public bool Empty => hits.count + bits.count + waves.count + traces.count + shocks.count == 0;
 
             public void Clear()
             {
@@ -319,6 +336,7 @@ namespace Skybreak
                 bits.Clear();
                 waves.Clear();
                 traces.Clear();
+                shocks.Clear();
                 seed = 0x95A71C39;
                 cursor = 0;
             }
@@ -350,8 +368,8 @@ namespace Skybreak
                     local.z * n.z > 0 && edge.x > .3f;
             }
 
-            // Up to nine pellets may arrive together. Preserve their impacts, but
-            // keep at most two faint paths per muzzle per volley.
+            // Up to nine pellets may arrive together. Preserve their impacts and
+            // show up to five short fan streaks per muzzle per volley.
             public bool AllowPellet(Vector3 muzzle, float now)
             {
                 int count = 0;
@@ -359,7 +377,7 @@ namespace Skybreak
                 {
                     ref Trace r = ref traces.items[i];
                     if (r.weapon == 1 && now - r.born < .03f && (r.muzzle - muzzle).sqrMagnitude < .0064f &&
-                        ++count == 2) return false;
+                        ++count == 5) return false;
                 }
                 return true;
             }
@@ -379,22 +397,27 @@ namespace Skybreak
             public void Shot(Vector3 muzzle, Vector3 end, Vector3 normal, bool armor, int weapon,
                 bool mine, float now, bool trace, bool stamp)
             {
-                bool pellet = weapon == 1, compact = weapon == 2, precision = weapon == 3;
+                bool pellet = weapon == 1, compact = weapon == 2, precision = weapon == 3, sniper = weapon == 4, pistol = weapon == 5;
                 Vector3 ray = end - muzzle;
                 float distance = ray.magnitude;
                 Vector3 dir = distance > .0001f ? ray / distance : Vector3.zero;
                 if (trace && distance > (mine ? 1.7f : .9f))
                 {
-                    float skip = mine ? .96f : .29f;
-                    // VX finishes before its 69 ms repeat. The suppressed MR
-                    // carries a finer streak farther downrange without extra light.
-                    float stop = Mathf.Min(distance - .085f, precision ? 31f : compact ? 12f : mine ? 16f : 22f);
-                    float stretch = pellet ? .55f : compact ? .62f : precision ? 1.19f : 1f;
-                    float span = Mathf.Min((stop - skip) * .36f, (mine ? 1.6f : 3.3f) * stretch);
+                    float skip = mine ? (sniper ? .68f : .96f) : .29f;
+                    // 分枪型曳光弹道：
+                    // SR-9 狙击枪：0.25s 青金/冷白穿甲长尾迹；
+                    // AX-30 / MR-12 / VX-45 / P-19：暖金琥珀清晰弹道；
+                    // SG-7 霰弹枪：短促扇形火束。
+                    float stop = Mathf.Min(distance - .085f,
+                        sniper ? 60f : precision ? 34f : compact ? 14f : pistol ? 18f : mine ? 22f : 26f);
+                    float stretch = sniper ? 1.65f : precision ? 1.28f : pellet ? .66f : compact ? .70f : pistol ? .82f : 1.05f;
+                    float span = Mathf.Min((stop - skip) * (sniper ? .58f : .38f),
+                        (mine ? (sniper ? 4.8f : 1.9f) : (sniper ? 6.4f : 3.6f)) * stretch);
+                    float life = sniper ? .25f : precision ? .115f : pellet ? .068f : compact ? .056f : pistol ? .072f : .088f;
                     traces.Add(new Trace
                     {
-                        muzzle = muzzle, dir = dir, born = now, life = pellet ? .059f : compact ? .048f : precision ? .085f : .076f,
-                        start = skip + span + Range(.04f, .24f) * (stop - skip),
+                        muzzle = muzzle, dir = dir, born = now, life = life,
+                        start = skip + span + Range(sniper ? .01f : .04f, sniper ? .12f : .24f) * (stop - skip),
                         stop = stop, length = span, mine = mine, weapon = weapon
                     });
                 }
@@ -437,21 +460,67 @@ namespace Skybreak
                     });
                 }
 
-                int sparks = pellet || compact ? 2 : (armor ? 5 : 4);
-                int chips = pellet || compact ? 1 : (armor ? 3 : 2);
+                int sparks = pellet || compact ? 3 : (armor ? 6 : 5);
+                int chips = pellet || compact ? 2 : (armor ? 3 : 2);
                 float phase = Range(0, Tau);
                 for (int i = 0; i < sparks + chips; ++i)
                 {
                     bool spark = i < sparks;
-                    Vector3 outDir = Radial(x, y, phase + i * 2.4f) * Range(.45f, 1f) * (precision ? .62f : 1f)
-                        + n * Range(.42f, 1.1f) + tangent * .62f;
-                    Ink ink = armor ? Ink.Teal : Ink.Copper;
-                    if (spark && i == 0 && !compact) ink = armor ? Ink.Mint : Ink.Honey;
+                    Vector3 outDir = Radial(x, y, phase + i * 2.4f) * Range(.45f, 1f) * (precision || sniper ? .68f : 1f)
+                        + n * Range(.42f, 1.15f) + tangent * .62f;
+                    Ink ink = armor ? (i % 2 == 0 ? Ink.Honey : Ink.Teal) : (i % 2 == 0 ? Ink.Gold : Ink.Copper);
+                    if (spark && i == 0 && !compact) ink = armor ? Ink.Mint : Ink.Gold;
                     if (!spark && !armor) ink = Ink.Nickel;
                     Emit(spark ? Kind.Spark : Kind.Chip, ink, end, end + n * .006f,
-                        outDir.normalized * (spark ? Range(2.7f, 5.8f) : Range(1.1f, 2.8f)),
-                        (spark ? Range(.104f, .18f) : Range(.18f, .34f)) * (compact ? .69f : 1f),
-                        (spark ? Range(.006f, .009f) : Range(.012f, .021f)) * (pellet || compact ? .76f : 1f), now);
+                        outDir.normalized * (spark ? Range(3.1f, 6.4f) : Range(1.3f, 3.0f)),
+                        (spark ? Range(.12f, .21f) : Range(.18f, .34f)) * (compact ? .72f : 1f),
+                        (spark ? Range(.007f, .011f) : Range(.013f, .022f)) * (pellet || compact ? .80f : sniper ? 1.18f : 1f), now);
+                }
+            }
+
+            // 爆头命中高对比度金红星芒与能量碎屑爆发（独立于 hits 池，避免干扰普通接触计数）。
+            public void HeadBurst(Vector3 pos, Vector3 normal, int weapon, float now)
+            {
+                Vector3 n = normal.sqrMagnitude > .0001f ? normal.normalized : Vector3.up;
+                Vector3 x = Vector3.Cross(Mathf.Abs(n.y) < .95f ? Vector3.up : Vector3.forward, n).normalized;
+                Vector3 y = Vector3.Cross(n, x);
+                float phase = Range(0, Tau);
+                bool sniper = weapon == 4;
+                int sparks = sniper ? 12 : 9;
+                int chips = sniper ? 6 : 4;
+                for (int i = 0; i < sparks + chips; ++i)
+                {
+                    bool spark = i < sparks;
+                    Vector3 outDir = Radial(x, y, phase + i * (Tau / sparks)) * Range(.55f, 1.0f)
+                        + n * Range(.25f, .95f) + Vector3.up * Range(.08f, .45f);
+                    Ink ink = spark
+                        ? (i % 2 == 0 ? Ink.Crimson : Ink.Gold)
+                        : (i % 2 == 0 ? Ink.Gold : Ink.Crimson);
+                    Emit(spark ? Kind.Spark : Kind.Chip, ink, pos, pos + n * .015f,
+                        outDir.normalized * (spark ? Range(4.2f, 8.2f) : Range(1.9f, 4.0f)),
+                        spark ? Range(.22f, .34f) : Range(.26f, .44f),
+                        spark ? Range(.013f, .021f) : Range(.020f, .032f), now);
+                }
+            }
+
+            // HE-1 爆炸扩散冲击波光环（0.30s 迅速放大至 7.8m 并淡出）。
+            public void ExplodeShock(Vector3 pos, float now)
+            {
+                float phase = Range(0, Tau);
+                shocks.Add(new Shock
+                {
+                    p = pos, born = now, life = .30f, maxRadius = 7.8f, angle = phase
+                });
+                // 额外散发暗灰烟尘与暖橘火星，增强爆炸层次与威慑力。
+                for (int i = 0; i < 14; ++i)
+                {
+                    Vector3 axis = Radial(Vector3.right, Vector3.forward, phase + i * (Tau / 14f));
+                    bool spark = i % 2 == 0;
+                    Vector3 vel = axis * Range(2.8f, 6.2f) + Vector3.up * Range(1.6f, 4.8f);
+                    Emit(spark ? Kind.Spark : Kind.Plate, spark ? Ink.Gold : Ink.Ash,
+                        pos + Vector3.up * .3f, pos + axis * .25f + Vector3.up * .25f, vel,
+                        spark ? Range(.22f, .36f) : Range(.34f, .52f),
+                        spark ? Range(.014f, .024f) : Range(.055f, .11f), now);
                 }
             }
 
@@ -522,6 +591,13 @@ namespace Skybreak
                     float t = (now - w.born) / w.life;
                     if (t >= 1) waves.Remove(i);
                     else if (t >= 0) DrawWave(in w, t);
+                }
+                for (int i = shocks.count - 1; i >= 0; --i)
+                {
+                    ref Shock s = ref shocks.items[i];
+                    float t = (now - s.born) / s.life;
+                    if (t >= 1) shocks.Remove(i);
+                    else if (t >= 0) DrawShock(in s, t);
                 }
 #if ENABLE_PROFILER
                 using (Fragments.Auto())
@@ -611,11 +687,11 @@ namespace Skybreak
                     Ink.Pit, alpha * .62f, alpha * .8f, alpha, alpha * .73f);
                 Quad(p - x, p - y * .64f, p - y * .79f, p - x * .74f - y * .35f,
                     Ink.Nickel, .05f * alpha, .51f * alpha, .4f * alpha, .07f * alpha);
-                if (age < .12f && flash > 0)
+                if (age < .16f && flash > 0)
                 {
-                    float heat = (1 - Ease(age / .12f)) * flash * alpha * (h.light ? .36f : .68f);
-                    Quad(p - y * .26f, p + x * .82f, p + x * .5f + y * .46f, p + y * .32f,
-                        Ink.Copper, 0, heat, heat * .72f, 0);
+                    float heat = (1 - Ease(age / .16f)) * flash * alpha * (h.light ? .45f : .82f);
+                    Quad(p - y * .34f, p + x * .95f, p + x * .58f + y * .54f, p + y * .40f,
+                        Ink.Gold, 0, heat, heat * .78f, 0);
                 }
             }
 
@@ -671,6 +747,37 @@ namespace Skybreak
                 }
             }
 
+            void DrawShock(in Shock s, float t)
+            {
+                Vector3 offset = s.p + Vector3.up * .3f - eye;
+                float z = Vector3.Dot(offset, forward);
+                if (z <= .8f || !Visible(offset, z, s.maxRadius + 1.2f)) return;
+                float ease = 1f - (1f - t) * (1f - t) * (1f - t);
+                float alpha = (1f - Ease((t - .15f) / .85f)) * (.68f + .32f * flash);
+                if (alpha <= .005f) return;
+
+                // 主扩散冲击波光环（暖金/铜色快速扩张并淡出）。
+                float r = .55f + (s.maxRadius - .55f) * ease;
+                float width = Mathf.Lerp(.42f, .09f, t);
+                Vector3 ground = s.p + Vector3.up * .18f;
+                Band(ground, Vector3.right, Vector3.forward, r, width, s.angle + .4f * t, Ink.Gold, alpha * .92f, 2);
+
+                // 外扩烟尘暗环（略滞后于主冲击波，营造厚度与层次）。
+                float smokeR = .40f + (s.maxRadius * .80f - .40f) * ease;
+                Band(ground + Vector3.up * .32f, Vector3.right, Vector3.forward, smokeR, Mathf.Lerp(.55f, .24f, t),
+                    s.angle - .3f * t, Ink.Ash, alpha * .58f, 2);
+
+                // 瞬态暖橘闪光核心（前 38% 生命周期）。
+                if (t < .38f && flash > 0f)
+                {
+                    float ft = t / .38f;
+                    float glow = (1f - Ease(ft)) * (.55f + .45f * flash);
+                    float fr = Mathf.Lerp(1.85f, .35f, ft);
+                    Vector3 x = right * fr, y = up * fr;
+                    Disc(s.p + Vector3.up * .48f, x, y, Ink.Honey, glow, 0f);
+                }
+            }
+
             void DrawBit(in Bit b, float age)
             {
                 float distance2 = (b.source - eye).sqrMagnitude;
@@ -695,7 +802,8 @@ namespace Skybreak
                     // High accents vanish at Flash = 0. The remaining copper/teal
                     // strokes carry direction without a white core or a light sprite.
                     bool accent = b.ink == Ink.Mint || b.ink == Ink.Honey;
-                    fade *= accent ? .87f * flash : .55f + .24f * flash;
+                    bool crit = b.ink == Ink.Crimson || b.ink == Ink.Gold;
+                    fade *= accent ? .87f * flash : crit ? (.62f + .38f * flash) : (.55f + .24f * flash);
                     if (fade <= .002f) return;
                     Vector3 velocity = lift ? b.velocity : b.velocity * (1 - .64f * t) - Vector3.up * (9.81f * elapsed);
                     Vector3 strand = velocity * (lift ? Mathf.Min(.063f, t) : Mathf.Min(.018f, elapsed * .86f));
@@ -733,8 +841,10 @@ namespace Skybreak
                 // Limit projected length as well as world length. The perspective
                 // correction keeps a passing round on its ray even at high zoom.
                 float span = (va / za - vb / zb).magnitude;
-                bool light = r.weapon == 1 || r.weapon == 2;
-                float limit = tanY * (r.mine ? .084f : .16f) * (light ? .64f : 1);
+                bool light = r.weapon == 1 || r.weapon == 2 || r.weapon == 5;
+                bool sniper = r.weapon == 4;
+                bool precision = r.weapon == 3;
+                float limit = tanY * (sniper ? (r.mine ? .16f : .28f) : (r.mine ? .095f : .18f)) * (light ? .68f : 1f);
                 if (span > limit)
                 {
                     float k = limit / span;
@@ -745,19 +855,20 @@ namespace Skybreak
 
                 // Looking directly down the ray should leave the crosshair clear.
                 float fade = Ease((span / tanY - .0012f) * 190f) * Ease((depth - .55f) * 1.6f) *
-                    (.58f + .42f * Ease(t * 6f)) * (1f - Ease((t - .23f) * 1.3f));
+                    (.58f + .42f * Ease(t * 6f)) * (1f - Ease((t - (sniper ? .32f : .23f)) * (sniper ? 1.47f : 1.3f)));
                 if (fade < .005f) return;
-                float opacity = r.weapon == 2 ? .46f : r.weapon == 1 ? .53f : r.weapon == 3 ? .7f : .78f;
-                float alpha = fade * opacity * (.64f + .36f * flash);
+                float opacity = sniper ? .94f : precision ? .84f : r.weapon == 2 ? .56f : r.weapon == 1 ? .64f : r.weapon == 5 ? .68f : .80f;
+                float alpha = fade * opacity * (.68f + .32f * flash);
                 Vector3 side = Vector3.Cross(r.dir, va).normalized;
-                float halfWidth = Mathf.Min(.015f, (.3f * za + .7f * zb) * tanY * .00155f);
-                Vector3 wide = side * (halfWidth * (light ? .77f : r.weapon == 3 ? .84f : 1));
-                Vector3 waist = Vector3.LerpUnclamped(a, b, .7f);
-                Ink tint = r.mine ? Ink.Copper : Ink.Teal;
+                float halfWidth = Mathf.Min(sniper ? .026f : .017f, (.3f * za + .7f * zb) * tanY * (sniper ? .00245f : .00165f));
+                float widthMul = sniper ? 1.55f : precision ? .92f : r.weapon == 1 ? .84f : light ? .76f : 1.02f;
+                Vector3 wide = side * (halfWidth * widthMul);
+                Vector3 waist = Vector3.LerpUnclamped(a, b, sniper ? .78f : .7f);
+                Ink tint = sniper ? Ink.CyanGold : (r.mine ? Ink.Gold : Ink.Copper);
                 Quad(a - wide * .09f, waist - wide, waist + wide, a + wide * .09f,
                     tint, 0, alpha, alpha, 0);
                 Quad(waist - wide, b - wide * .11f, b + wide * .11f, waist + wide,
-                    tint, alpha, alpha * .32f, alpha * .32f, alpha);
+                    tint, alpha, alpha * (sniper ? .48f : .34f), alpha * (sniper ? .48f : .34f), alpha);
             }
         }
     }

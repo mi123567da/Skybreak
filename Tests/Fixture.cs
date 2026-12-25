@@ -45,6 +45,7 @@ namespace Skybreak
     {
         public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){}
         public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){} public void Explode(Vector3 p){}
+        public void HeadImpact(Vector3 p,Vector3 n,int w){}
     }
     public class OperatorRig : Component
     {

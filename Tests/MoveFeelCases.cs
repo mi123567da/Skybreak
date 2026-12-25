@@ -399,6 +399,28 @@ namespace Skybreak
                     "FreshLife left FeelSpring offsets");
             });
 
+            FeelCase("HE-1 explosion shake attenuates by distance and zeroes at weaponMotion=0", () =>
+            {
+                var far = new FeelSpring();
+                Assert(!far.AddExplosionShake(FeelSpring.ExplosionShakeRadius), "exact radius should not trigger shake");
+                Assert(!far.AddExplosionShake(20f), "outside radius should not trigger shake");
+                Assert(!far.AddExplosionShake(float.NaN), "NaN distance should not trigger shake");
+
+                var near = new FeelSpring();
+                var mid = new FeelSpring();
+                Assert(near.AddExplosionShake(2f), "near explosion should trigger shake");
+                Assert(mid.AddExplosionShake(8f), "mid explosion should trigger shake");
+                near.Step(0.05f);
+                mid.Step(0.05f);
+                Assert(Math.Abs(near.PitchOffset(1f)) > Math.Abs(mid.PitchOffset(1f)),
+                    "near explosion shake should exceed mid distance shake");
+                Assert(near.PitchOffset(0f) == 0f && near.YawOffset(0f) == 0f && near.HeightOffset(0f) == 0f,
+                    "weaponMotion=0 must zero out explosion shake completely");
+                for (int i = 0; i < 60; i++) near.Step(1f / 60f);
+                Assert(Math.Abs(near.PitchOffset(1f)) < 0.01f && Math.Abs(near.HeightOffset(1f)) < 0.002f,
+                    "explosion shake did not settle cleanly");
+            });
+
             Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
             return feelFailed == 0 ? 0 : 1;
         }
