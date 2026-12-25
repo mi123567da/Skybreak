@@ -165,6 +165,7 @@ namespace Skybreak
         void DrawKillStreakBanner(float x, float y)
         {
             bool topBannerActive = (pierceUntil > Time.time && pierceCount >= 2) ||
+                shutdownUntil > Time.time ||
                 (streakBannerUntil > Time.time && streakBannerCount >= 2);
             if (!topBannerActive && combatFeedback.Streak >= 2)
             {

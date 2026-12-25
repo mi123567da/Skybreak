@@ -240,13 +240,29 @@ namespace Skybreak
                 Box(x-150,y+132,300,42,A(Ink,.8f*a));
                 Txt("击杀    "+fragLabel+"    +1",x-150,y+132,300,42,20,A(Acid,a),1,1);
             }
+            float assistRem=assistUntil-Time.time;
+            if(assistRem>0f){
+                float a=Mathf.Clamp01(assistRem*3f);
+                Box(x-118,y+234,236,30,A(Ink,.80f*a));
+                Box(x-118,y+234,3,30,A(Ice,a));
+                Txt("助攻 · ASSIST",x-118,y+234,236,30,15,A(Ice,a),1,1,true);
+            }
             float pierceRem=pierceUntil-Time.time;
+            float shutdownRem=shutdownUntil-Time.time;
             if(pierceRem>0f && pierceCount>=2){
                 float a=Mathf.Clamp01(pierceRem*2.5f);
                 string pText=pierceCount>=5?"一穿"+pierceCount+" · 贯通全灭！":pierceCount==4?"穿甲四杀 · 势不可挡":pierceCount==3?"穿甲三杀 · 贯通连破":"穿甲双杀 · 一箭双雕";
                 Box(x-164,116,328,38,A(Ink,.88f*a));
                 Box(x-164,116,328,3,A(Rust,a));
                 Txt(pText,x-164,116,328,38,19,A(Acid,a),1,2,true);
+            }else if(shutdownRem>0f){
+                float a=Mathf.Clamp01(shutdownRem*2.4f);
+                float pop=shutdownRem>1.95f?1f+(shutdownRem-1.95f)*0.55f:1f;
+                Color sGold=new Color32(255,196,64,255);
+                float bw=344f*pop, bh=38f;
+                Box(x-bw*.5f,116,bw,bh,A(Ink,.90f*a));
+                Box(x-bw*.5f,116,bw,3,A(sGold,a));
+                Txt("终结连杀 · SHUTDOWN",x-bw*.5f,116,bw,bh,19,A(sGold,a),1,2,true);
             }else if(streakBannerUntil>Time.time && streakBannerCount>=2){
                 float sRem=streakBannerUntil-Time.time;
                 float a=Mathf.Clamp01(sRem*2.8f);
