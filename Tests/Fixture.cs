@@ -47,6 +47,10 @@ namespace Skybreak
         public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){} public void Explode(Vector3 p){}
         public void HeadImpact(Vector3 p,Vector3 n,int w){}
     }
+    public class GrenadeArc : Component
+    {
+        public void Init(){} public void Hide(){} public void UpdatePreview(bool show,Vector3 start,Vector3 velocity){}
+    }
     public class OperatorRig : Component
     {
         public void Init(int id,int team=0){} public void SetFaction(int team,int visionMode=0){}

@@ -1089,6 +1089,83 @@ namespace Skybreak
                 r.SelectWeapon(WeaponKnife);
                 Check(!r.IsInspecting && r.inspectRemain == 0f, "weapon swap did not cancel inspect immediately");
             });
+            Case("wave11 assist tracking awards teammate kill within 6s and >= 35 damage only", () =>
+            {
+                var r = Create("ASSIST-HOST");
+                r.preferredMode = 1;
+                r.Begin(false);
+                var ally = r.AddPilot(++r.nextId, "ALLY", true, -1, r.me.faction);
+                var enemy = r.roster.First(p => p.faction != r.me.faction);
+                r.Respawn(ally);
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.me.assists = 0;
+
+                // Case A: damage >= 35 within 6s -> counts assist and sets assistUntil
+                Time.unscaledTime = 10.0f;
+                enemy.hp = 100;
+                r.Damage(r.me, enemy, 20, HitZone.Chest, 0);
+                Time.unscaledTime = 12.0f;
+                r.Damage(r.me, enemy, 15, HitZone.Chest, 0);
+                Check(QualifiesForAssist(enemy, r.me.id, 12.0f), "35 cumulative damage within 6s should qualify");
+                Time.unscaledTime = 15.5f;
+                r.Damage(ally, enemy, 65, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected 1 assist for 35 dmg within 5.5s, got {r.me.assists}");
+                Check(r.assistUntil > Time.time, "assist banner timer should be armed");
+
+                // Case B: damage < 35 within 6s -> no assist
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.assistUntil = 0f;
+                Time.unscaledTime = 20.0f;
+                r.Damage(r.me, enemy, 34, HitZone.Chest, 0);
+                Check(!QualifiesForAssist(enemy, r.me.id, 20.5f), "34 damage should not qualify for assist");
+                Time.unscaledTime = 21.0f;
+                r.Damage(ally, enemy, 66, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected assist count unchanged for 34 dmg, got {r.me.assists}");
+                Check(r.assistUntil <= Time.time, "assist banner should not trigger for 34 dmg");
+
+                // Case C: damage >= 35 but older than 6s -> no assist
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                r.assistUntil = 0f;
+                Time.unscaledTime = 30.0f;
+                r.Damage(r.me, enemy, 50, HitZone.Chest, 0);
+                Time.unscaledTime = 36.1f;
+                Check(!QualifiesForAssist(enemy, r.me.id, 36.1f), "damage older than 6s should expire");
+                r.Damage(ally, enemy, 50, HitZone.Head, 0);
+                Check(r.me.assists == 1, $"expected assist count unchanged after 6s window, got {r.me.assists}");
+                Check(r.assistUntil <= Time.time, "assist banner should not trigger after 6s expiry");
+            });
+            Case("wave11 shutdown triggers only when killing an enemy on streak >= 3", () =>
+            {
+                var r = Practice(1);
+                var enemy = r.roster.First(p => p != r.me);
+                r.me.shield = 0f;
+                enemy.shield = 0f;
+
+                Check(!IsShutdownStreak(2), "streak 2 must not trigger shutdown");
+                Check(IsShutdownStreak(3), "streak 3 must trigger shutdown");
+
+                // Streak < 3 -> no shutdown
+                Time.unscaledTime = 10.0f;
+                r.shutdownUntil = 0f;
+                enemy.hp = 100;
+                enemy.streak = 2;
+                r.Damage(r.me, enemy, 100, HitZone.Head, WeaponSniper);
+                Check(r.shutdownUntil <= Time.time, "killing streak=2 enemy must not trigger shutdown banner");
+
+                // Streak >= 3 -> triggers shutdown
+                r.Respawn(enemy);
+                enemy.shield = 0f;
+                Time.unscaledTime = 15.0f;
+                r.shutdownUntil = 0f;
+                enemy.hp = 100;
+                enemy.streak = 3;
+                r.Damage(r.me, enemy, 100, HitZone.Head, WeaponSniper);
+                Check(r.shutdownUntil > Time.time, "killing streak=3 enemy must trigger shutdown banner");
+                Check(r.shutdownVictim == enemy.name, "shutdownVictim mismatch");
+            });
             RunTimingChecks();
             RunFeelChecks();
             Console.WriteLine("CASES "+ran+" PASS "+(ran-failed)+" FAIL "+failed);

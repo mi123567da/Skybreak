@@ -98,13 +98,15 @@ namespace Skybreak
 
         internal struct PoseSample { public float time; public Vector3 pos; public float yaw, crouchBlend; }
         internal const int HistoryCapacity = 16;
+        internal struct AssistEntry { public int attackerId, damage; public float lastHitTime; }
         sealed class Pilot
         {
-            public int id, peer, life, kills, deaths, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
+            public int id, peer, life, kills, deaths, assists, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
             public int shotsFired, shotsHit, headKills, bestStreak, damageDealt;
             public int[] clip = new int[Weapons], stock = new int[Weapons];
             public float[] weaponCool = new float[Weapons];
             public readonly PoseSample[] history = new PoseSample[HistoryCapacity];
+            public readonly AssistEntry[] assistLedger = new AssistEntry[Capacity];
             public int historyHead, historyCount;
             public float lastHistoryTime = -1f, rttEstimate;
             public bool held, heldAlt;
@@ -123,6 +125,7 @@ namespace Skybreak
             public Vector3 Eye => Pos + Vector3.up * Mathf.Lerp(StandEye, CrouchEye, crouchBlend);
             public Vector3 Aim => Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
             public bool Alive => hp > 0;
+            public void ClearAssists() => Array.Clear(assistLedger, 0, assistLedger.Length);
             public void Place(Vector3 at)
             {
                 motor.enabled = false; body.position = at; targetPos = at;
@@ -205,6 +208,7 @@ namespace Skybreak
         ViewGun gun;
         Soundscape sound;
         ImpactFX effects;
+        GrenadeArc grenadeArc;
         ArenaNav nav;
         Vector3[] starts;
         Transform map;
@@ -268,6 +272,7 @@ namespace Skybreak
             var holder = new GameObject("Loadout"); holder.transform.SetParent(view.transform, false);
             gun = holder.AddComponent<ViewGun>(); ApplyWeaponSkin(); gun.Init(view);
             effects = gameObject.AddComponent<ImpactFX>(); effects.Init();
+            grenadeArc = gameObject.AddComponent<GrenadeArc>(); grenadeArc.Init();
             sound = gameObject.AddComponent<Soundscape>(); sound.Init(); ApplyAudioSettings();
             Bind();
             ConfigureCameras();
@@ -340,7 +345,7 @@ namespace Skybreak
         void Pause(bool on)
         {
             pause = on; mouseTurn = Vector2.zero;
-            if (on) { mapOpen = false; CancelInspect(); }
+            if (on) { mapOpen = false; CancelInspect(); grenadeArc?.Hide(); }
             sniperReleaseArmed = sniperFiredThisScope = grenadeCharging = false;
             grenadeCharge = 0f; gun?.ThrowPrep(0f);
             if (on && me != null)
@@ -414,7 +419,7 @@ namespace Skybreak
             Disconnect();
             foreach (var p in roster) { nav.Forget(p.id); Destroy(p.body.gameObject); }
             roster.Clear(); me = null; feed.Clear(); combatFeedback.ResetAll();
-            ClearGrenades(); effects.ClearAll();
+            ClearGrenades(); effects.ClearAll(); grenadeArc?.Hide();
             teamScore[0] = teamScore[1] = 0;
             if (client || campaignStage >= 0) goal = 12;
             campaignStage = -1;
@@ -422,6 +427,7 @@ namespace Skybreak
             SelectStage(choice);
             phase = Phase.Home; panel = Panel.Main; pause = false; mapOpen = false; client = hosting = false;
             streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = grenadeCharging = false;
             grenadeCharge = lastThrowCharge = 0f; gun?.ThrowPrep(0f);
             CancelInspect();
@@ -587,6 +593,7 @@ namespace Skybreak
             }
             p.gun = p.primaryGun;
             p.shield = 2.1f; p.respawn = p.reload = p.fall = p.sinceHurt = p.streak = 0;
+            p.ClearAssists();
             p.cool = .28f; p.move = Vector3.zero; p.pace = 0; p.sprint = p.focus = false;
             if (p == me && p.life == 1 && round == 1 && starts.Length >= 7 && !useTeamZone) pos = starts[6];
             p.Place(pos + Vector3.up * .08f);
@@ -603,6 +610,8 @@ namespace Skybreak
             ad = focusPhase = swapDelay = damageFx = hitFx = fragFx = 0;
             killer = ""; killerId = -1; mapOpen = false;
             streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
+            grenadeArc?.Hide();
             sniperReleaseArmed = sniperFiredThisScope = aimingTeammate = crouchToggled = false;
             CancelInspect();
             combatFeedback.ResetAll();
@@ -614,13 +623,15 @@ namespace Skybreak
         {
             phase = Phase.Match; remaining = RoundLength; winner = ""; round++; feed.Clear(); combatFeedback.ResetAll();
             mapOpen = false; streakBannerUntil = 0f; streakBannerCount = 0;
+            assistUntil = 0f; shutdownUntil = 0f; assistVictim = ""; shutdownVictim = ""; lastKillShutdown = false;
             teamScore[0] = teamScore[1] = 0;
             teamIntro = (matchMode == 1 && !testing) ? TeamIntroSeconds : 0f;
-            ClearGrenades(); effects.ClearAll();
+            ClearGrenades(); effects.ClearAll(); grenadeArc?.Hide();
             foreach (var p in roster)
             {
-                p.hp = p.kills = p.deaths = 0;
+                p.hp = p.kills = p.deaths = p.assists = 0;
                 p.shotsFired = p.shotsHit = p.headKills = p.bestStreak = p.damageDealt = 0;
+                p.ClearAssists();
             }
             CancelInspect();
             ResetPodiumSummaryCache();
@@ -1168,10 +1179,11 @@ namespace Skybreak
                     p.steps = p.crouch ? Mathf.Lerp(.70f, .44f, p.pace) : Mathf.Lerp(.52f, .26f, p.pace); sound.Step(p.Pos, p == me, p.crouch);
                 }
             }
-            if (ShowingArmoryPreview) { UpdateArmoryPreview(); return; }
+            if (ShowingArmoryPreview) { grenadeArc?.Hide(); UpdateArmoryPreview(); return; }
             SetArmoryBackdrop(false);
             if (InTeamIntro && me != null)
             {
+                grenadeArc?.Hide();
                 gun.gameObject.SetActive(false); gunCam.enabled = false;
                 if (me.rig == null)
                 {
@@ -1195,6 +1207,7 @@ namespace Skybreak
             gun.gameObject.SetActive(me.Alive); gunCam.enabled = me.Alive;
             if (!me.Alive)
             {
+                grenadeArc?.Hide();
                 // 死亡后视角平滑阻尼拉向击杀者并轻微推焦，始终保持水平无滚转（服从极简动态设置）
                 if (killerId > 0)
                 {
@@ -1236,6 +1249,22 @@ namespace Skybreak
             gun.SetOptic(me.gun, WeaponOpticOf(me.gun));
             float progress = !IsMelee(me.gun) && !IsGrenade(me.gun) && me.reload > 0 ? 1 - Mathf.Clamp01(me.reload / ReloadTime[me.gun]) : -1;
             gun.Pose(me.gun, ad, me.pace, progress, mouseTurn.x, mouseTurn.y, me.sprint);
+            if (grenadeArc != null)
+            {
+                bool showArc = !pause && IsGrenade(me.gun) && me.clip[WeaponGrenade] > 0;
+                if (showArc)
+                {
+                    bool lob = grenadeCharging && grenadeLob;
+                    float charge = grenadeCharging ? grenadeCharge : 0.5f;
+                    Vector3 arcStart = ComputeGrenadeStart(me.Eye, me.Aim);
+                    Vector3 arcVel = ComputeGrenadeVelocity(me.Aim, me.move, lob, charge);
+                    grenadeArc.UpdatePreview(true, arcStart, arcVel);
+                }
+                else
+                {
+                    grenadeArc.Hide();
+                }
+            }
         }
     }
 }
