@@ -74,15 +74,20 @@ namespace Skybreak
             foreach(var recipient in h.roster){
                 if(recipient.peer<0)continue;
                 h.wire.Send(recipient.peer,Packet(Msg.Snapshot,w=>{
-                    w.Write(recipient.id);w.Write(h.round);w.Write((byte)h.stage);w.Write(h.remaining);w.Write(h.goal);w.Write(h.phase==Phase.Podium);
+                    w.Write(recipient.id);w.Write(h.round);w.Write((byte)h.stage);
+                    w.Write((byte)((h.matchMode&1)|((h.matchFfaRule&3)<<1)));
+                    w.Write(h.teamScore[0]);w.Write(h.teamScore[1]);
+                    w.Write(h.remaining);w.Write(h.goal);w.Write(h.phase==Phase.Podium);
                     w.Write(h.winner);w.Write((byte)h.roster.Count);
                     foreach(var p in h.roster){
-                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);
+                        w.Write(p.id);w.Write(p.life);w.Write(p.name);w.Write(p.bot);w.Write((byte)p.faction);
                         Vec(w,p.Pos);w.Write(p.yaw);w.Write(p.pitch);w.Write(p.pace);w.Write(p.hp);
-                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
+                        w.Write(p.kills);w.Write(p.deaths);w.Write(p.assists);w.Write(p.streak);w.Write(p.gun);w.Write((byte)p.primaryGun);w.Write(p.shield);w.Write(p.respawn);
                         w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                         for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
+                    w.Write(recipient.shotsFired);w.Write(recipient.shotsHit);w.Write(recipient.headKills);
+                    w.Write(recipient.bestStreak);w.Write(recipient.damageDealt);
                 }));
             }
         }
@@ -92,6 +97,7 @@ namespace Skybreak
             c.wire.Send(0,Packet(Msg.Input,w=>{
                 w.Write(c.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
                 w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);w.Write(cmd.crouch);
+                w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(cmd.grenadeCharge)*255f));w.Write(cmd.triggerId);
             }));
         }
 
@@ -110,15 +116,17 @@ namespace Skybreak
         {
             int snapshotsPerSecond=int.TryParse(Environment.GetEnvironmentVariable("SKYBREAK_SNAPSHOT_HZ"),out int configuredHz) ? configuredHz : MatchSnapshotHz;
             const int inputsPerSecond=60;
-            Console.WriteLine($"ROOM METRICS source=v0.3.0-netopt defaultHz={MatchSnapshotHz} reportHz={snapshotsPerSecond} protocol=v1");
+            Console.WriteLine($"ROOM METRICS defaultHz={MatchSnapshotHz} reportHz={snapshotsPerSecond} protocol=v3");
             foreach(int clientCount in new[]{1,2,4,7})
             {
                 Time.unscaledTime=1;Time.deltaTime=1f/60;
                 var h=MetricHost();var clients=new List<Relay>();
                 for(int peer=1;peer<=clientCount;peer++)clients.Add(MetricAttach(h,peer));
 
-                // Verify byte-for-byte wire equivalence between legacy per-recipient serialization
-                // and optimized single-serialization + 4-byte patch across all peers.
+                // Compare per-recipient BinaryWriter with the shared roster plus personal stats.
+                foreach(var player in h.roster){
+                    player.shotsFired=player.id*10;player.shotsHit=player.id;player.damageDealt=player.id*52;
+                }
                 h.wire.copyOnSend=true;
                 h.wire.sent.Clear();LegacySendSnapshot(h);
                 var legacyPackets=h.wire.sent.Where(f=>f.data!=null && f.data.Length>0 && f.data[0]==(byte)Msg.Snapshot).ToArray();
@@ -132,8 +140,12 @@ namespace Skybreak
 
                 int payload=packets[0].data.Length;
                 int egressWireBytes=packets.Sum(f=>f.data.Length+2);
-                var c=clients[0];c.wire.sent.Clear();c.Submit(default);
+                var c=clients[0];c.wire.sent.Clear();
+                var sample=new Intent { attack=true,triggerId=1025,grenadeCharge=.75f };
+                c.Submit(sample);
                 var input=c.wire.sent.Last().data;
+                LegacySubmitInput(c,sample);
+                if(!input.SequenceEqual(c.wire.sent.Last().data))throw new Exception("input byte equivalence mismatch");
 
                 // Measure pure Room serialization (copyOnSend=false) before vs after.
                 h.wire.copyOnSend=false;

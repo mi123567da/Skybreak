@@ -12,7 +12,7 @@ pwsh -File ./Tools/CI.ps1 -Task All
 
 这条命令依次执行以下检查。
 
-- `Tools/VerifyRepository.ps1` 检查 Unity 版本、游戏版本、场景、九张运行时贴图、所有 Unity 资源的 `.meta` 配对和构建/打包入口。
+- `Tools/VerifyRepository.ps1` 检查 Unity 版本、游戏版本、场景、12 张运行时贴图、所有 Unity 资源的 `.meta` 配对和构建入口。`Tools/AssetLoadingAudit.ps1` 检查资源加载与 LZ4 压缩设置。
 - `Tests/Verify.ps1 -LogicOnly` 编译并执行逻辑与确定性时序用例。它不需要 Unity 安装。
 - `Tests/WireLoopback.ps1` 编译原始 `LanWire.cs`，然后在回环地址执行基础 TCP 与断线恢复用例。
 
@@ -28,9 +28,14 @@ pwsh -File ./Tools/CI.ps1 -Task All -UnityData 'C:/Program Files/Unity/Hub/Edito
 
 ```powershell
 pwsh -File ./Tools/CI.ps1 -Task RoomSmoke -Binary './Builds/Windows/Skybreak.exe' -Scenario duel -Stage 2 -Seconds 36
+pwsh -File ./Tests/RoomSmoke.ps1 -Binary './Builds/Windows/Skybreak.exe' -Scenario full -Stage 0 -Seconds 48
+pwsh -File ./Tests/RoomSmoke.ps1 -Binary './Builds/Windows/Skybreak.exe' -Scenario squad -Stage 0 -Seconds 35
+pwsh -File ./Tests/TacticalSmoke.ps1 -Binary './Builds/Windows/Skybreak.exe'
 ```
 
 ## Windows 构建候选
+
+先在 Unity 的 Skybreak 菜单烘焙五张地图。使用 `Build Windows Review` 会生成独立的 `Builds/Skybreak-v<版本>-Windows-x64` 目录。打包时把该路径传给 `-Source`，保留之前的成品。
 
 `Tools/BuildWindows.ps1` 默认只做预检和打印命令，不启动 Unity，不写入 `Builds`。这样本地 CI 和 GitHub Actions 不会因为漏传参数而重建输出。
 
@@ -60,7 +65,7 @@ pwsh -File ./Tools/HashManifest.ps1 -Path './Builds/Windows' -Output './Local/wi
 
 ## 版本来源
 
-`Game/ProjectSettings/ProjectSettings.asset` 的 `bundleVersion` 是唯一版本来源。静态检查会把它和 `SkyBuild.cs`、README 的当前 Windows x64 行以及 `Tools/Play.txt` 首行逐一比较。历史性能文档里的旧版本记录可以保留，不参与当前版本比较。
+`SkyBuild.cs` 从仓库根目录的 `VERSION` 读取当前版本。请同步更新 Unity 的 `bundleVersion`、`CHANGELOG.md` 最新条目、README 的 Windows x64 版本和 `Tools/Play.txt` 首行。静态检查会比对这些值。历史性能文档保留当时的测试版本。
 
 ## GitHub Actions
 

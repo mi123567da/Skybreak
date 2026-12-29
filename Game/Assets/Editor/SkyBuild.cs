@@ -15,12 +15,20 @@ namespace Skybreak.Editor
     {
         const string ScenePath = "Assets/Scenes/Relay09.unity";
 
+        static string ReadProjectVersion()
+        {
+            var version = File.ReadAllText(Path.GetFullPath("../VERSION")).Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(version, @"^[0-9]+\.[0-9]+\.[0-9]+$"))
+                throw new BuildFailedException("Expected MAJOR.MINOR.PATCH in VERSION");
+            return version;
+        }
+
         [MenuItem("Skybreak/Prepare Windows project")]
         public static void Prepare()
         {
             PlayerSettings.companyName = "Skybreak";
             PlayerSettings.productName = "Skybreak";
-            PlayerSettings.bundleVersion = "0.6.0";
+            PlayerSettings.bundleVersion = ReadProjectVersion();
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Standalone, "games.skybreak.relay09");
             PlayerSettings.runInBackground = true;
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
@@ -111,7 +119,28 @@ namespace Skybreak.Editor
             Prepare();
             if(Application.isBatchMode)EditorSceneManager.OpenScene(ScenePath,OpenSceneMode.Single);
             StageBaker.BakeAll();
-            var dest = Path.GetFullPath("../Builds/Windows/Skybreak.exe");
+            BuildWindowsAt(Path.GetFullPath("../Builds/Windows/Skybreak.exe"));
+        }
+
+        // A code-only review uses the current settings and baked stages. Never
+        // rewrite the developer build, import settings or a previous review.
+        [MenuItem("Skybreak/Build Windows Review")]
+        public static void WindowsReview()
+        {
+            var version = ReadProjectVersion();
+            if (PlayerSettings.bundleVersion != version)
+                throw new BuildFailedException("Unity bundleVersion differs from VERSION");
+            var folder = Path.GetFullPath($"../Builds/Skybreak-v{version}-Windows-x64");
+            if (Directory.Exists(folder))
+                throw new BuildFailedException("Review output already exists: " + folder);
+            for (int stage = 0; stage < 5; stage++)
+                if (!File.Exists($"Assets/Resources/Stages/Stage{stage}.prefab"))
+                    throw new BuildFailedException("Bake all stages before building a review");
+            BuildWindowsAt(Path.Combine(folder, "Skybreak.exe"));
+        }
+
+        static void BuildWindowsAt(string dest)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
                 scenes = new []{ScenePath}, target = BuildTarget.StandaloneWindows64,

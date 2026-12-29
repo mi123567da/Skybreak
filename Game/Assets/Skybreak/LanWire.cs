@@ -13,7 +13,7 @@ namespace Skybreak
         public const int Port = 27941;
 
         // Bump for any incompatible change to the game's messages as well as the wire format.
-        private const byte Version = 2;
+        private const byte Version = 3;
         private static readonly byte[] ClientHello = { 83, 75, 89, 66, Version, 67 }; // SKYB v C
         private static readonly byte[] HostHello   = { 83, 75, 89, 66, Version, 72 }; // SKYB v H
         private static readonly byte[] Heartbeat   = { 255, 255 };
@@ -96,7 +96,7 @@ namespace Skybreak
         private bool disposed;
 
         /// <summary>Listen synchronously on IPv4. Binding errors are returned to the caller.</summary>
-        public void Host(int port = Port)
+        public void Host(int port = Port, bool loopbackOnly = false)
         {
             lock (gate)
             {
@@ -106,7 +106,7 @@ namespace Skybreak
                 {
                     listener.ExclusiveAddressUse = true;
                     listener.Blocking = false;
-                    listener.Bind(new IPEndPoint(IPAddress.Any, port));
+                    listener.Bind(new IPEndPoint(loopbackOnly ? IPAddress.Loopback : IPAddress.Any, port));
                     listener.Listen(MaxPeers);
                     Start(new Room { Listener = listener }, null, port);
                 }

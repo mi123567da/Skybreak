@@ -20,6 +20,90 @@ namespace Skybreak
         {
             return Math.Max(baseSize,minimumPixels/Math.Max(scale,.01f));
         }
+
+        internal readonly struct CrosshairBox
+        {
+            public readonly float X, Y, W, H;
+            public CrosshairBox(float x, float y, float w, float h) { X = x; Y = y; W = w; H = h; }
+        }
+
+        internal readonly struct CrosshairGeometry
+        {
+            public readonly float Cx, Cy, Pad, RingRadius, RingOuterW, RingInnerW;
+            public readonly bool HasLeft, HasRight, HasTop, HasBottom, HasDot, HasRing;
+            public readonly CrosshairBox Left, Right, Top, Bottom, Dot;
+
+            public CrosshairGeometry(float cx, float cy, float pad,
+                bool hasLeft, CrosshairBox left,
+                bool hasRight, CrosshairBox right,
+                bool hasTop, CrosshairBox top,
+                bool hasBottom, CrosshairBox bottom,
+                bool hasDot, CrosshairBox dot,
+                bool hasRing, float ringRadius, float ringOuterW, float ringInnerW)
+            {
+                Cx = cx; Cy = cy; Pad = pad;
+                HasLeft = hasLeft; Left = left;
+                HasRight = hasRight; Right = right;
+                HasTop = hasTop; Top = top;
+                HasBottom = hasBottom; Bottom = bottom;
+                HasDot = hasDot; Dot = dot;
+                HasRing = hasRing; RingRadius = ringRadius; RingOuterW = ringOuterW; RingInnerW = ringInnerW;
+            }
+        }
+
+        static int EvenPixels(float value, int minEven)
+        {
+            int rounded = (int)Math.Round(value * 0.5f) * 2;
+            return Math.Max(minEven, rounded);
+        }
+
+        // 将准星全部几何坐标对齐到物理像素整数格，线宽与中心点统一偶数物理像素，
+        // 保证四臂与中心点在任意分辨率、任意 scale、任意准星大小下严格 0px 对称居中。
+        // 样式：0=经典十字, 1=纯点, 2=空心十字, 3=正T(无上臂), 4=圆环点。
+        internal static CrosshairGeometry ComputeCrosshairGeometry(float x, float y, float dist, float size, float scale, int style)
+        {
+            float s = Math.Max(scale, 0.01f);
+            float inv = 1f / s;
+            float sz = Math.Max(0.5f, size);
+
+            int cxPx = (int)Math.Round(x * s);
+            int cyPx = (int)Math.Round(y * s);
+            int padPx = Math.Max(1, (int)Math.Round(1f * sz * s));
+            int thickPx = EvenPixels(2f * sz * s, 2);
+            int halfPx = thickPx / 2;
+            int gapPx = Math.Max(4, (int)Math.Round(dist * s));
+            int lenPx = Math.Max(6, (int)Math.Round(8f * sz * s));
+            int dotPx = style == 1 ? EvenPixels(4.5f * sz * s, 4) : EvenPixels(3f * sz * s, 2);
+            int dotHalfPx = dotPx / 2;
+
+            float cx = cxPx * inv;
+            float cy = cyPx * inv;
+            float pad = padPx * inv;
+
+            var left = new CrosshairBox((cxPx - gapPx - lenPx) * inv, (cyPx - halfPx) * inv, lenPx * inv, thickPx * inv);
+            var right = new CrosshairBox((cxPx + gapPx) * inv, (cyPx - halfPx) * inv, lenPx * inv, thickPx * inv);
+            var top = new CrosshairBox((cxPx - halfPx) * inv, (cyPx - gapPx - lenPx) * inv, thickPx * inv, lenPx * inv);
+            var bottom = new CrosshairBox((cxPx - halfPx) * inv, (cyPx + gapPx) * inv, thickPx * inv, lenPx * inv);
+            var dot = new CrosshairBox((cxPx - dotHalfPx) * inv, (cyPx - dotHalfPx) * inv, dotPx * inv, dotPx * inv);
+
+            bool hasArms = style == 0 || style == 2 || style == 3;
+            bool hasTop = style == 0 || style == 2;
+            bool hasDot = style != 2;
+            bool hasRing = style == 4;
+
+            int ringRadPx = Math.Max(8, (int)Math.Round(Math.Max(9f * sz, dist + 3f) * s));
+            float ringInnerW = Math.Max(1.2f, 1.8f * sz * s) * inv;
+            float ringOuterW = ringInnerW + 2f * pad;
+
+            return new CrosshairGeometry(
+                cx, cy, pad,
+                hasArms, left,
+                hasArms, right,
+                hasTop, top,
+                hasArms, bottom,
+                hasDot, dot,
+                hasRing, ringRadPx * inv, ringOuterW, ringInnerW);
+        }
     }
 
     // Shared menu layout geometry so ConsoleUI and managed tests check the exact same coordinates.
@@ -103,14 +187,16 @@ namespace Skybreak
                 float actH=compact?36f:40f;
                 return actY+actH+24f;
             }
-            float colorY=cy+56f;
-            float visionY=colorY+rowH+6f;
-            float nextY3=visionY+rowH+6f;
-            if(hasWeaponSkin)nextY3+=rowH+6f;
+            float rH3=compact?42f:44f;
+            float styleY=cy+50f;
+            float colorY=styleY+rH3+5f;
+            float visionY=colorY+rH3+5f;
+            float nextY3=visionY+rH3+5f;
+            if(hasWeaponSkin)nextY3+=rH3+5f;
             float boxY=nextY3+2f;
-            float boxH=compact?76f:86f;
-            float resetY3=boxY+boxH+8f;
-            float resetH=compact?42f:44f;
+            float boxH=compact?64f:72f;
+            float resetY3=boxY+boxH+6f;
+            float resetH=compact?38f:40f;
             return resetY3+resetH;
         }
 

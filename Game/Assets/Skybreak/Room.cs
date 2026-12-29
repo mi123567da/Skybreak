@@ -43,13 +43,16 @@ namespace Skybreak
             public void Begin(Msg m){ length=0; Write((byte)m); }
             public void Write(byte v){ Grow(1); data[length++]=v; }
             public void Write(bool v)=>Write(v?(byte)1:(byte)0);
+            public static void PutInt(byte[] bytes, int offset, int value)
+            {
+                bytes[offset]=(byte)value;bytes[offset+1]=(byte)(value>>8);
+                bytes[offset+2]=(byte)(value>>16);bytes[offset+3]=(byte)(value>>24);
+            }
             public void Write(int v)
             {
                 Grow(4);
-                data[length++]=(byte)v;
-                data[length++]=(byte)(v>>8);
-                data[length++]=(byte)(v>>16);
-                data[length++]=(byte)(v>>24);
+                PutInt(data,length,v);
+                length+=4;
             }
             public void Write(float v)=>Write(BitConverter.SingleToInt32Bits(v));
             public void Write(Vector3 v){ Write(v.x); Write(v.y); Write(v.z); }
@@ -67,16 +70,54 @@ namespace Skybreak
                 }while(n!=0);
                 if(count>0)length+=SafeUtf8.GetBytes(v,0,v.Length,data,length);
             }
-            public byte[] Finish()
+            public byte[] Finish(int suffixBytes=0)
             {
-                if(payload==null || payload.Length!=length)payload=new byte[length];
+                int size=length+suffixBytes;
+                if(payload==null || payload.Length!=size)payload=new byte[size];
                 if(length>0)Buffer.BlockCopy(data,0,payload,0,length);
                 return payload;
+            }
+        }
+        sealed class PacketReader
+        {
+            byte[] data;
+            int pos,len;
+            public void Reset(byte[] bytes){ data=bytes; pos=0; len=bytes?.Length ?? 0; }
+            public bool AtEnd => pos==len;
+            public byte ReadByte()
+            {
+                if(pos>=len)throw new EndOfStreamException();
+                return data[pos++];
+            }
+            public int ReadInt32()
+            {
+                if(pos+4>len)throw new EndOfStreamException();
+                int v=data[pos]|(data[pos+1]<<8)|(data[pos+2]<<16)|(data[pos+3]<<24);
+                pos+=4;
+                return v;
+            }
+            public float ReadSingle()=>BitConverter.Int32BitsToSingle(ReadInt32());
+            public string ReadString()
+            {
+                int count=0, shift=0;
+                while(true){
+                    if(shift==35)throw new FormatException();
+                    byte b=ReadByte();
+                    count|=(b&0x7f)<<shift;
+                    shift+=7;
+                    if((b&0x80)==0)break;
+                }
+                if(count<0||count>len-pos)throw new EndOfStreamException();
+                if(count==0)return "";
+                string text=SafeUtf8.GetString(data,pos,count);
+                pos+=count;
+                return text;
             }
         }
         readonly PacketBuffer snapshotBuffer=new PacketBuffer(1024);
         readonly PacketBuffer inputBuffer=new PacketBuffer(64);
         readonly PacketBuffer eventBuffer=new PacketBuffer(64);
+        readonly PacketReader packetReader=new PacketReader();
         const int MaxWireId=1000000;
         const int MaxWireScore=1000000;
         const float MaxWireCoordinate=1000;
@@ -84,19 +125,19 @@ namespace Skybreak
         static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
         static float SafePreference(float value,float fallback,float min,float max)=>
             Finite(value)?Mathf.Clamp(value,min,max):fallback;
-        static int ReadInt(BinaryReader r,int min,int max)
+        static int ReadInt(PacketReader r,int min,int max)
         {
             int value=r.ReadInt32();
             if(value<min||value>max)throw new InvalidDataException();
             return value;
         }
-        static bool ReadFlag(BinaryReader r)
+        static bool ReadFlag(PacketReader r)
         {
             byte value=r.ReadByte();
             if(value>1)throw new InvalidDataException();
             return value!=0;
         }
-        static float ReadRange(BinaryReader r,float min,float max)
+        static float ReadRange(PacketReader r,float min,float max)
         {
             float value=Read(r,max);
             if(value<min)throw new InvalidDataException();
@@ -167,7 +208,7 @@ namespace Skybreak
         }
         bool OpenHost()
         {
-            try{wire=new LanWire();wire.Host();return true;}
+            try{wire=new LanWire();wire.Host(loopbackOnly:testing);return true;}
             catch(Exception ex) {Debug.LogWarning(ex.Message); Home("建房失败：端口 27941 可能被占用，请关闭其他实例后重试");panel=Panel.Room;return false;}
         }
         void BeginEasyTierHost()
@@ -211,13 +252,13 @@ namespace Skybreak
             w.Write((byte)m);body(w);w.Flush();return buf.ToArray();
         }
         static void Vec(BinaryWriter w,Vector3 v){w.Write(v.x);w.Write(v.y);w.Write(v.z);}
-        static float Read(BinaryReader r,float max=1000)
+        static float Read(PacketReader r,float max=1000)
         {
             float n=r.ReadSingle();
             if(!Finite(n)||Mathf.Abs(n)>max)throw new InvalidDataException();
             return n;
         }
-        static Vector3 ReadVec(BinaryReader r)=>new Vector3(Read(r,MaxWireCoordinate),Read(r,MaxWireCoordinate),Read(r,MaxWireCoordinate));
+        static Vector3 ReadVec(PacketReader r)=>new Vector3(Read(r,MaxWireCoordinate),Read(r,MaxWireCoordinate),Read(r,MaxWireCoordinate));
         Pilot ById(int id){foreach(var p in roster)if(p.id==id)return p;return null;}
         Pilot ByPeer(int peer){foreach(var p in roster)if(p.peer==peer)return p;return null;}
         void Broadcast(byte[] data)
@@ -249,15 +290,17 @@ namespace Skybreak
             inputBuffer.Write(me.life);inputBuffer.Write(c.axis.x);inputBuffer.Write(c.axis.y);inputBuffer.Write(c.yaw);inputBuffer.Write(c.pitch);
             inputBuffer.Write((byte)c.gun);inputBuffer.Write(c.sprint);inputBuffer.Write(c.focus);inputBuffer.Write(c.jump);inputBuffer.Write(c.attack);inputBuffer.Write(c.reload);inputBuffer.Write(c.crouch);
             inputBuffer.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(c.grenadeCharge)*255f));
+            inputBuffer.Write(c.triggerId);
             wire.Send(0,inputBuffer.Finish());
         }
-        void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main)
+        void EmitShot(Pilot p,Vector3 end,Vector3 normal,bool flesh,bool main,int triggerId=0)
         {
-            ShowShot(p,end,normal,flesh,main);
+            ShowShot(p,end,normal,flesh,main,p.gun,triggerId);
             if(hosting && main)RecordShot(p,end,flesh);
             if(hosting){
                 eventBuffer.Begin(Msg.Shot);
                 eventBuffer.Write(p.id);eventBuffer.Write(end);eventBuffer.Write(normal);eventBuffer.Write(flesh);eventBuffer.Write(main);
+                eventBuffer.Write(p.life);eventBuffer.Write((byte)p.gun);eventBuffer.Write(triggerId);
                 Broadcast(eventBuffer.Finish());
             }
         }
@@ -296,15 +339,21 @@ namespace Skybreak
             eventBuffer.Write((byte)Mathf.Clamp(primaryGun,0,PrimaryCount-1));
             wire.Send(0,eventBuffer.Finish());
         }
-        static void PatchRecipientId(byte[] packet,int id)
+        const int PersonalStatsBytes=5*sizeof(int);
+        static void PatchRecipient(byte[] packet,Pilot p)
         {
-            packet[1]=(byte)id;packet[2]=(byte)(id>>8);
-            packet[3]=(byte)(id>>16);packet[4]=(byte)(id>>24);
+            PacketBuffer.PutInt(packet,1,p.id);
+            int offset=packet.Length-PersonalStatsBytes;
+            PacketBuffer.PutInt(packet,offset,p.shotsFired);
+            PacketBuffer.PutInt(packet,offset+4,p.shotsHit);
+            PacketBuffer.PutInt(packet,offset+8,p.headKills);
+            PacketBuffer.PutInt(packet,offset+12,p.bestStreak);
+            PacketBuffer.PutInt(packet,offset+16,p.damageDealt);
         }
-        void WriteSnapshotBody(PacketBuffer w,int recipientId)
+        void WriteSnapshotBody(PacketBuffer w)
         {
             byte modeWire=(byte)((matchMode&1)|((matchFfaRule&3)<<1));
-            w.Write(recipientId);w.Write(round);w.Write((byte)stage);w.Write(modeWire);
+            w.Write(0);w.Write(round);w.Write((byte)stage);w.Write(modeWire);
             w.Write(teamScore[0]);w.Write(teamScore[1]);
             w.Write(remaining);w.Write(goal);w.Write(phase==Phase.Podium);
             w.Write(winner);w.Write((byte)roster.Count);
@@ -320,18 +369,17 @@ namespace Skybreak
         {
             if(!hosting || wire==null)return;
             RecordSnapshot();
-            // The body is identical for every recipient. Only the local slot id
-            // differs, so serialize once into a reusable buffer and patch those
-            // four bytes before each synchronous LanWire.Send copy.
+            // Serialize the roster once. Patch the slot and only that recipient's
+            // 20-byte combat summary before each synchronous LanWire.Send copy.
             byte[] snapshot=null;
             foreach(var recipient in roster){
                 if(recipient.peer<0)continue;
                 if(snapshot==null){
                     snapshotBuffer.Begin(Msg.Snapshot);
-                    WriteSnapshotBody(snapshotBuffer,0);
-                    snapshot=snapshotBuffer.Finish();
+                    WriteSnapshotBody(snapshotBuffer);
+                    snapshot=snapshotBuffer.Finish(PersonalStatsBytes);
                 }
-                PatchRecipientId(snapshot,recipient.id);
+                PatchRecipient(snapshot,recipient);
                 wire.Send(recipient.peer,snapshot);
             }
         }
@@ -367,10 +415,10 @@ namespace Skybreak
                     continue;
                 }
                 try{
-                    using var r=new BinaryReader(new MemoryStream(bytes,false),SafeUtf8);
-                    var msg=(Msg)r.ReadByte();
-                    if(client)ReadHost(msg,r);else ReadClient(peer,msg,r);
-                    if(r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException();
+                    packetReader.Reset(bytes);
+                    var msg=(Msg)packetReader.ReadByte();
+                    if(client)ReadHost(msg,packetReader);else ReadClient(peer,msg,packetReader);
+                    if(!packetReader.AtEnd)throw new InvalidDataException();
                 } catch(Exception e) when (e is InvalidDataException || e is IOException || e is ArgumentException || e is FormatException || e is OverflowException || e is DecoderFallbackException){
                     if(client){Home("版本不一致：房主和客户端必须使用同一版本");return;}
                     blocked.Add(peer); Remove(ByPeer(peer)); wire.Drop(peer);
@@ -389,14 +437,14 @@ namespace Skybreak
                 if(Time.unscaledTime>easyTierDeadline)Home("跨网房间码连接超时：请确认房主已点击「跨网房间码开启」且房间码一致");
             }else if(client && Time.unscaledTime-lastNet>10)Home("连接超时：检查房主 IPv4 和局域网后重试");
         }
-        void ReadClient(int peer,Msg msg,BinaryReader r)
+        void ReadClient(int peer,Msg msg,PacketReader r)
         {
             var p=ByPeer(peer);
             if(msg==Msg.Hello && p==null){
                 string nickname=CleanName(r.ReadString());
                 int pref=r.ReadByte();
                 int primaryPref=r.ReadByte();
-                if(pref>2 || primaryPref>=PrimaryCount || r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException();
+                if(pref>2 || primaryPref>=PrimaryCount || !r.AtEnd)throw new InvalidDataException();
                 if(roster.Count>=Capacity){
                     var bot=roster.FindLast(other=>other.bot);
                     if(bot==null){blocked.Add(peer);wire.Drop(peer);return;}
@@ -424,8 +472,9 @@ namespace Skybreak
             int life=ReadInt(r,1,MaxWireId);
             var c=new Intent{axis=Vector2.ClampMagnitude(new Vector2(Read(r,1.01f),Read(r,1.01f)),1),
                 yaw=Read(r,10000),pitch=Read(r,90),gun=r.ReadByte(),sprint=ReadFlag(r),focus=ReadFlag(r),
-                jump=ReadFlag(r),attack=ReadFlag(r),reload=ReadFlag(r),crouch=ReadFlag(r),grenadeCharge=r.ReadByte()/255f};
-            if(c.gun>=Weapons)throw new InvalidDataException();
+                jump=ReadFlag(r),attack=ReadFlag(r),reload=ReadFlag(r),crouch=ReadFlag(r),grenadeCharge=r.ReadByte()/255f,
+                triggerId=ReadInt(r,0,MaxWireId)};
+            if(c.gun>=Weapons || !r.AtEnd)throw new InvalidDataException();
             if(life!=p.life)return;
             c.jump|=p.command.jump;c.reload|=p.command.reload;
             if((c.attack && !p.command.attack) || ((IsMelee(c.gun) || IsGrenade(c.gun)) && c.focus && !p.command.focus)){p.press=c;p.tap=true;}
@@ -436,13 +485,15 @@ namespace Skybreak
             }
             p.command=c;p.lastPacket=nowNet;
         }
-        void ReadHost(Msg msg,BinaryReader r)
+        void ReadHost(Msg msg,PacketReader r)
         {
             if(msg==Msg.Snapshot){ReceiveSnapshot(r);return;}
             if(!playing)throw new InvalidDataException();
             if(msg==Msg.Shot){
                 var a=ById(ReadInt(r,1,MaxWireId));var end=ReadVec(r);var normal=ReadVec(r);bool flesh=ReadFlag(r),main=ReadFlag(r);
-                if(a!=null)ShowShot(a,end,normal,flesh,main);
+                int life=ReadInt(r,1,MaxWireId),weapon=r.ReadByte(),triggerId=ReadInt(r,0,MaxWireId);
+                if(weapon>=Weapons || IsMelee(weapon) || IsGrenade(weapon) || !r.AtEnd)throw new InvalidDataException();
+                if(a!=null && a.life==life)ShowShot(a,end,normal,flesh,main,weapon,triggerId);
             }
             else if(msg==Msg.Damage){
                 var a=ById(ReadInt(r,1,MaxWireId));var b=ById(ReadInt(r,1,MaxWireId));
@@ -460,7 +511,7 @@ namespace Skybreak
             }
             else if(msg==Msg.GrenadeThrow){
                 var pos=ReadVec(r);var vel=ReadVec(r);float fuse=ReadRange(r,0.05f,GrenadeFuse+0.5f);
-                SpawnGrenade(null,pos,vel,fuse);
+                ReconcileOrSpawnGrenade(pos,vel,fuse);
             }else throw new InvalidDataException();
         }
         sealed class SnapshotPilot
@@ -479,7 +530,7 @@ namespace Skybreak
             return pool;
         }
         readonly SnapshotPilot[] incomingPool=CreateSnapshotPool();
-        void ReceiveSnapshot(BinaryReader r)
+        void ReceiveSnapshot(PacketReader r)
         {
             // Parse the complete message into pre-allocated records first (zero managed heap
             // allocation per snapshot). A malformed snapshot must not leave half a room applied.
@@ -502,7 +553,7 @@ namespace Skybreak
             string nextWinner=ended?CleanWinner(rawWinner):"";
             int count=r.ReadByte();
             if(count<1||count>Capacity)throw new InvalidDataException();
-            bool mineSeen=false;
+            SnapshotPilot mineRecord=null;
             for(int i=0;i<count;i++){
                 int idVal=ReadInt(r,1,MaxWireId), lifeVal=ReadInt(r,1,MaxWireId);
                 string nameVal=CleanName(r.ReadString());
@@ -523,9 +574,13 @@ namespace Skybreak
                 for(int n=0;n<Weapons;n++){
                     item.clip[n]=ReadInt(r,0,Mag[n]);item.stock[n]=ReadInt(r,0,5*Mag[n]);
                 }
-                mineSeen|=item.id==mine;
+                if(item.id==mine)mineRecord=item;
             }
-            if(!mineSeen)throw new InvalidDataException();
+            if(mineRecord==null)throw new InvalidDataException();
+            int fired=ReadInt(r,0,MaxWireScore),hitsLanded=ReadInt(r,0,fired);
+            int heads=ReadInt(r,0,mineRecord.kills),best=ReadInt(r,0,mineRecord.kills);
+            int dealt=ReadInt(r,0,MaxWireScore);
+            if(!r.AtEnd)throw new InvalidDataException();
 
             if(first){easyTierPendingPort=0;easyTierPendingCode=null;notice="";SelectStage(field);Debug.Log("[Skybreak] Joined stage="+stage);}
             float snapshotSpan=!newRound && lastSnapshotRemaining>=0 ? lastSnapshotRemaining-nextRemaining : 0;
@@ -558,6 +613,7 @@ namespace Skybreak
                 for(int n=0;n<Weapons;n++){p.clip[n]=item.clip[n];p.stock[n]=item.stock[n];}
                 if(born){
                     p.held=p.heldAlt=p.tap=false;p.correction=Vector3.zero;
+                    p.mapRevealUntil=0f;p.crouchBlend=p.crouch?1f:0f;
                     p.grounded=false;p.Place(item.position);p.yaw=p.targetYaw;p.pitch=p.targetPitch;p.fall=0;p.move=Vector3.zero;
                     if(item.id==mine){predictedGunUntil=0f;FreshLife(p);}else p.motor.enabled=false;
                     effects.Spawn(item.position);
@@ -585,6 +641,7 @@ namespace Skybreak
                 }else p.targetPos=item.position;
             }
             if(me==null||!me.received)throw new InvalidDataException();
+            me.shotsFired=fired;me.shotsHit=hitsLanded;me.headKills=heads;me.bestStreak=best;me.damageDealt=dealt;
             for(int i=roster.Count-1;i>=0;i--)if(!roster[i].received)Remove(roster[i]);
             if(first){sound.Menu(false);Debug.Log("[Skybreak] Connected slot="+mine+" roster="+count);}
             if(newRound){feed.Clear();readyNotice=4;CursorMode(!pause);}

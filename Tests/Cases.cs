@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -196,7 +197,7 @@ namespace Skybreak
                     var invalidFlag=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
                         for(int i=0;i<6;i++)w.Write(i==flag?bad:(byte)0);
-                        w.Write((byte)0);
+                        w.Write((byte)0);w.Write(0);
                     });
                     h.wire.incoming.Enqueue((1,invalidFlag));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted non-boolean input flag "+flag);
@@ -206,7 +207,7 @@ namespace Skybreak
                     var trailing=Packet(Msg.Input,w=>{
                         w.Write(p.life);w.Write(0f);w.Write(0f);w.Write(0f);w.Write(0f);w.Write((byte)0);
                         w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);w.Write(false);
-                        w.Write((byte)0);
+                        w.Write((byte)0);w.Write(0);
                     }).Concat(new byte[]{0x7f}).ToArray();
                     h.wire.incoming.Enqueue((1,trailing));h.NetworkTick();
                     Check(h.wire.dropped.Contains(1)&&h.ByPeer(1)==null,"accepted input trailing payload");
@@ -220,13 +221,14 @@ namespace Skybreak
                 }
             });
             Case("invalid host flags, non-finite vectors and trailing payload are rejected",()=>{
-                for(int kind=0;kind<4;kind++){
+                for(int kind=0;kind<7;kind++){
                     var h=Host();var c=Attach(h);int id=h.me.id;
                     var shot=Packet(Msg.Shot,w=>{
                         w.Write(id);
                         Vec(w,kind==2?new Vector3(float.PositiveInfinity,0,0):kind==3?new Vector3(float.NegativeInfinity,0,0):Vector3.zero);
                         Vec(w,Vector3.forward);
                         w.Write(kind==0?(byte)2:(byte)0);w.Write(kind==1?(byte)255:(byte)1);
+                        w.Write(kind==4?0:1);w.Write((byte)(kind==5?WeaponKnife:0));w.Write(kind==6?-1:0);
                     });
                     c.wire.incoming.Enqueue((0,shot));c.NetworkTick();
                     Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted bad shot kind "+kind);
@@ -235,6 +237,7 @@ namespace Skybreak
                     var h=Host();var c=Attach(h);int id=h.me.id;
                     var trailingShot=Packet(Msg.Shot,w=>{
                         w.Write(id);Vec(w,Vector3.zero);Vec(w,Vector3.forward);w.Write(false);w.Write(true);
+                        w.Write(1);w.Write((byte)0);w.Write(0);
                     }).Concat(new byte[]{0x01}).ToArray();
                     c.wire.incoming.Enqueue((0,trailingShot));c.NetworkTick();
                     Check(!c.client&&c.phase==Phase.Home&&c.me==null,"accepted shot trailing payload");
@@ -383,6 +386,18 @@ namespace Skybreak
                 var h=Host();h.goal=3;var c=Attach(h);c.Home();c.Begin(false);
                 Check(c.goal==12,"practice inherited "+c.goal);
             });
+            Case("probe target survives setup, synchronizes to guests and never changes normal goals",()=>{
+                var h=Create("PROBE");h.botCount=0;h.preferredMode=1;h.tdmGoal=30;
+                h.Begin(true,1);
+                var c=Attach(h);
+                Check(h.goal==1 && c.goal==1 && c.matchMode==1,"configured goal lost during setup");
+                h.Restart();ToClient(h,c);
+                Check(h.goal==1 && c.goal==1 && c.round==2,"probe goal lost on restart");
+                h.Begin(false);
+                Check(h.goal==30 && h.tdmGoal==30,"probe changed normal team rules");
+                h.preferredMode=0;h.Begin(false);
+                Check(h.goal==12,"probe changed normal free-for-all rules");
+            });
             Case("single-player bot floor, crosshair recovery",()=>{
                 var r=Create("LOCAL");r.botCount=0;r.Begin(false);
                 Check(r.roster.Count>1,"no opponent");r.aimBloom=1;
@@ -520,7 +535,7 @@ namespace Skybreak
                 Check(c.me.gun==3 && c.ById(h.me.id).gun==2 && p.clip.SequenceEqual(c.me.clip)
                     && p.stock.SequenceEqual(c.me.stock),"wrong clip or gun");
             });
-            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1),(115,1),(32,1),(0,0),(0,0)};
+            var bodyShots=new (int damage,int effects)[]{(24,1),(9*17,9),(15,1),(56,1),(115,1),(21,1),(0,0),(0,0)};
             for(int weapon=0;weapon<Weapons;++weapon){
                 if(IsMelee(weapon)||IsGrenade(weapon))continue;
                 int w=weapon;
@@ -551,6 +566,8 @@ namespace Skybreak
                 });
             }
             Case("one primary per life blocks unowned primary swap while allowing pistol/knife/grenade",()=>{
+                Check(ZoneDamage(WeaponPistol,HitZone.Head)<ZoneDamage(0,HitZone.Head) && ZoneDamage(WeaponPistol,HitZone.Chest)<ZoneDamage(0,HitZone.Chest),
+                    "pistol damage must stay below primary rifle AX-30");
                 var h=Grounded();var p=h.me;p.primaryGun=0;p.gun=0;
                 h.Simulate(p,new Intent{gun=4},.01f);
                 Check(p.gun==0,"unowned primary swap leaked: "+p.gun);
@@ -633,6 +650,7 @@ namespace Skybreak
                     var p=h.ByPeer(peer);
                     p.Place(new Vector3(peer*2.25f-.5f,0,-peer*1.75f));
                     p.hp=40+peer*7;p.kills=peer;p.deaths=7-peer;p.gun=peer%Weapons;
+                    p.shotsFired=peer*101;p.shotsHit=peer*23;p.headKills=peer-1;p.bestStreak=peer;p.damageDealt=peer*809;
                     p.clip[p.gun]=Math.Max(1,Mag[p.gun]-peer);
                     clients.Add(c);
                 }
@@ -652,12 +670,13 @@ namespace Skybreak
                     int patchedId=f.data[1]|(f.data[2]<<8)|(f.data[3]<<16)|(f.data[4]<<24);
                     Check(patchedId==expectedId,$"peer {peer} patched id {patchedId} != {expectedId}");
                     Check(seenIds.Add(patchedId),"duplicate patched slot id "+patchedId);
-                    for(int b=5;b<packetLen;b++)
+                    for(int b=5;b<packetLen-PersonalStatsBytes;b++)
                         Check(f.data[b]==frames[0].data[b],$"body byte mismatch at offset {b} for peer {peer}");
                 }
                 // Send a second snapshot with changed state before delivering the first batch
                 // to verify buffered reuse never mutates previously queued copies.
                 h.ByPeer(1).hp=13;
+                h.ByPeer(1).damageDealt=99999;
                 h.SendSnapshot();
                 for(int i=0;i<7;i++){
                     int peer=i+1;var c=clients[i];
@@ -667,6 +686,8 @@ namespace Skybreak
                     Check(c.client && c.phase==Phase.Match,"client disconnected "+peer);
                     Check(c.me!=null && c.me.id==authoritative.id && c.roster.Count==8,$"seat cross-talk on peer {peer}");
                     Check(c.me.hp==40+peer*7 && c.me.gun==authoritative.gun,"first snapshot was overwritten by reuse");
+                    Check(c.me.shotsFired==peer*101 && c.me.shotsHit==peer*23 && c.me.headKills==peer-1
+                        && c.me.bestStreak==peer && c.me.damageDealt==peer*809,"wrong personal summary on peer "+peer);
                 }
                 // Shrinking the roster must resize the reused snapshot payload cleanly without trailing bytes.
                 h.wire.incoming.Enqueue((7,null));h.NetworkTick();
@@ -681,7 +702,7 @@ namespace Skybreak
                 }
             });
             Case("reused snapshot, input and event buffers match BinaryWriter byte-for-byte",()=>{
-                byte[] LegacySnapshot(Relay host,int recipientId) => Packet(Msg.Snapshot,w=>{
+                byte[] ReferenceSnapshot(Relay host,int recipientId) => Packet(Msg.Snapshot,w=>{
                     w.Write(recipientId);w.Write(host.round);w.Write((byte)host.stage);w.Write((byte)host.matchMode);
                     w.Write(host.teamScore[0]);w.Write(host.teamScore[1]);
                     w.Write(host.remaining);w.Write(host.goal);w.Write(host.phase==Phase.Podium);w.Write(host.winner);w.Write((byte)host.roster.Count);
@@ -692,6 +713,8 @@ namespace Skybreak
                         w.Write(p.sprint);w.Write(p.focus);w.Write(p.crouch);w.Write(p.reload);w.Write(p.cool);
                         for(int n=0;n<Weapons;n++){w.Write(p.clip[n]);w.Write(p.stock[n]);}
                     }
+                    var mine=host.ById(recipientId);
+                    w.Write(mine.shotsFired);w.Write(mine.shotsHit);w.Write(mine.headKills);w.Write(mine.bestStreak);w.Write(mine.damageDealt);
                 });
                 var h=Host(2);
                 var clients=new List<Relay>();
@@ -709,7 +732,7 @@ namespace Skybreak
                 // Match phase (ASCII names, empty winner)
                 h.wire.sent.Clear();h.SendSnapshot();
                 foreach(var frame in h.wire.sent){
-                    var expected=LegacySnapshot(h,h.ByPeer(frame.peer).id);
+                    var expected=ReferenceSnapshot(h,h.ByPeer(frame.peer).id);
                     Check(frame.data.SequenceEqual(expected),"match snapshot differs from BinaryWriter for peer "+frame.peer);
                 }
                 // Podium tie phase (multi-byte UTF-8 winner "平局")
@@ -717,23 +740,26 @@ namespace Skybreak
                 h.wire.sent.Clear();h.Finish();
                 Check(h.winner=="平局","expected UTF-8 tie winner");
                 foreach(var frame in h.wire.sent.Where(f=>f.data[0]==(byte)Msg.Snapshot)){
-                    var expected=LegacySnapshot(h,h.ByPeer(frame.peer).id);
+                    var expected=ReferenceSnapshot(h,h.ByPeer(frame.peer).id);
                     Check(frame.data.SequenceEqual(expected),"podium UTF-8 snapshot differs from BinaryWriter for peer "+frame.peer);
                 }
                 // Input, Shot and Damage packets
                 var sampleClient=clients[0];
                 var cmd=new Intent{axis=new Vector2(-.5f,.75f),yaw=217.25f,pitch=-18.5f,gun=2,sprint=true,focus=false,jump=true,attack=true,reload=false,crouch=true,grenadeCharge=.6f};
+                cmd.triggerId=123456;
                 sampleClient.wire.sent.Clear();Time.unscaledTime+=1;sampleClient.Submit(cmd);
                 var expectedInput=Packet(Msg.Input,w=>{
                     w.Write(sampleClient.me.life);w.Write(cmd.axis.x);w.Write(cmd.axis.y);w.Write(cmd.yaw);w.Write(cmd.pitch);
                     w.Write((byte)cmd.gun);w.Write(cmd.sprint);w.Write(cmd.focus);w.Write(cmd.jump);w.Write(cmd.attack);w.Write(cmd.reload);w.Write(cmd.crouch);
                     w.Write((byte)Mathf.RoundToInt(Mathf.Clamp01(cmd.grenadeCharge)*255f));
+                    w.Write(cmd.triggerId);
                 });
                 Check(sampleClient.wire.sent.Last().data.SequenceEqual(expectedInput),"reused input buffer differs from BinaryWriter");
                 h.wire.sent.Clear();
                 var end=new Vector3(1.5f,2.25f,-3.75f);var normal=new Vector3(0,1,0);
-                h.EmitShot(h.me,end,normal,true,true);
-                var expectedShot=Packet(Msg.Shot,w=>{w.Write(h.me.id);Vec(w,end);Vec(w,normal);w.Write(true);w.Write(true);});
+                h.EmitShot(h.me,end,normal,true,true,cmd.triggerId);
+                var expectedShot=Packet(Msg.Shot,w=>{w.Write(h.me.id);Vec(w,end);Vec(w,normal);w.Write(true);w.Write(true);
+                    w.Write(h.me.life);w.Write((byte)h.me.gun);w.Write(cmd.triggerId);});
                 Check(h.wire.sent.First().data.SequenceEqual(expectedShot),"reused shot buffer differs from BinaryWriter");
                 h.wire.sent.Clear();
                 h.EmitHit(h.me,h.ByPeer(1),48,0,HitZone.Head,false);
@@ -923,6 +949,24 @@ namespace Skybreak
                     EasyTierBridge.CustomRelay=prev;
                 }
             });
+            Case("Tab and M share the tactical map, Esc dismisses it before pause", () =>
+            {
+                var r = Practice(0);
+                r.scores.pressed = true; Frame(r);
+                Check(r.TacticalMapVisible && !r.mapOpen, "Tab did not hold the board");
+                r.toggleMap.pressed = true; Frame(r);
+                r.scores.pressed = r.toggleMap.pressed = false; Frame(r);
+                Check(r.TacticalMapVisible && r.mapOpen, "releasing Tab lost the pinned map");
+                r.escape.pressed = true; Frame(r);
+                Check(!r.TacticalMapVisible && !r.pause, "Esc paused instead of dismissing the pin");
+                r.escape.pressed = false; r.toggleMap.pressed = true; Frame(r);
+                Check(r.TacticalMapVisible, "M did not open map");
+                r.toggleMap.pressed = false; Frame(r);
+                r.toggleMap.pressed = true; Frame(r);
+                Check(!r.TacticalMapVisible && !r.pause, "M did not close map");
+                r.Pause(true); Frame(r);
+                Check(!r.mapOpen && !r.TacticalMapVisible, "M opened a map while paused");
+            });
             Case("v0.6.0 gunfire sets 1.5s mapRevealUntil window on shooter", () =>
             {
                 var r = Practice(1);
@@ -951,6 +995,55 @@ namespace Skybreak
                 Check(Time.time <= shooter.mapRevealUntil, "reveal expired before 1.5s");
                 Time.unscaledTime = 7.5f + 0.001f;
                 Check(Time.time > shooter.mapRevealUntil, "reveal did not expire after 1.5s");
+            });
+            Case("guest sees remote gunfire for 1.5s, secondary pellets never extend it", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var remote = c.ById(h.me.id);
+                h.me.cool = 0;
+                h.Simulate(h.me, new Intent { gun = 0, attack = true }, .016f);
+                Time.unscaledTime += .08f;
+                ToClient(h, c);
+                float until = Time.time + 1.5f;
+                Check(Math.Abs(remote.mapRevealUntil - until) < .0001f && c.me.mapRevealUntil == 0,
+                    "guest did not reveal the remote shooter on receipt");
+                Time.unscaledTime += .15f;
+                h.EmitShot(h.me, Vector3.forward, Vector3.zero, false, false);
+                ToClient(h, c);
+                Check(remote.mapRevealUntil == until, "pellet refreshed fire marker");
+                h.Simulate(h.me, new Intent { gun = 0, attack = true }, .2f);
+                ToClient(h, c);
+                Check(remote.mapRevealUntil > until, "new shot did not refresh remote marker");
+            });
+            Case("respawn discards old fire marker on host and guest, including remote pilots", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var remote = c.ById(h.me.id);
+                h.me.mapRevealUntil = remote.mapRevealUntil = c.me.mapRevealUntil = Time.time + 1.5f;
+                h.Restart();
+                h.SendSnapshot();
+                ToClient(h, c);
+                Check(h.me.mapRevealUntil == 0 && remote.mapRevealUntil == 0 && c.me.mapRevealUntil == 0,
+                    "a new life inherited a shot from the last round");
+            });
+            Case("remote crouching changes the eye height used for map line of sight", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var remote = c.ById(h.me.id);
+                float standing = remote.Eye.y - remote.Pos.y;
+                h.me.crouch = true;
+                h.SendSnapshot();
+                ToClient(h, c);
+                for (int i = 0; i < 8; i++) Frame(c);
+                Check(remote.Eye.y - remote.Pos.y < standing - .1f, "remote eyes stayed at standing height");
+                h.me.crouch = false;
+                h.SendSnapshot();
+                ToClient(h, c);
+                for (int i = 0; i < 8; i++) Frame(c);
+                Check(Math.Abs(remote.Eye.y - remote.Pos.y - standing) < .001f, "remote eyes stayed crouched");
             });
             Case("v0.6.0 Wave 5 weapon recoil hierarchy preserves VX < AX < MR < SG < SR with increased punch", () =>
             {
@@ -1044,6 +1137,43 @@ namespace Skybreak
                     "Restart must zero all combat stats");
                 string resetSummary = r.GetPodiumSummaryText();
                 Check(resetSummary == "命中率 0% · 爆头率 0% · 最高连杀 0 · 总伤害 0", $"unexpected reset summary: {resetSummary}");
+            });
+            Case("live client summary includes the winning round in the very first podium packet", () =>
+            {
+                var h=Host();
+                var c=Attach(h);
+                var p=h.ByPeer(1);
+                h.goal=1;
+                p.Place(Vector3.zero);p.yaw=p.pitch=p.shield=0;
+                h.me.Place(new Vector3(0,0,5));h.me.shield=0;
+                UnityEngine.Random.testSpread=Vector2.zero;
+                h.Shoot(p);
+                h.SendSnapshot();
+                ToClient(h,c);
+                Check(c.me.shotsFired==1 && c.me.shotsHit==1 && c.me.damageDealt==52,"missing live stats");
+                h.Shoot(p);
+                ToClient(h,c);
+                Check(c.phase==Phase.Podium && c.me.shotsHit==2 && c.me.shotsFired==2,"winning hit arrived late");
+                Check(c.GetPodiumSummaryText()=="命中率 100% · 爆头率 100% · 最高连杀 1 · 总伤害 104",
+                    "client summary "+c.GetPodiumSummaryText());
+                h.Restart();
+                ToClient(h,c);
+                Check(c.me.shotsFired==0 && c.me.damageDealt==0 && c.me.bestStreak==0 && c.me.headKills==0,
+                    "summary carried into next round");
+            });
+            Case("invalid personal combat statistics are rejected before applying the roster", () =>
+            {
+                for(int field=0;field<5;field++){
+                    var h=Host();
+                    var c=Attach(h);
+                    var local=c.me;
+                    h.ByPeer(1).hp=13;
+                    h.SendSnapshot();
+                    var bytes=h.wire.sent.Last().data;
+                    PacketBuffer.PutInt(bytes,bytes.Length-PersonalStatsBytes+4*field,field==0 || field==4?-1:1);
+                    ToClient(h,c);
+                    Check(!c.client && local.hp==100,"bad stats applied at field "+field);
+                }
             });
             Case("v0.6.0 Wave 10 weapon inspect triggers and cancels immediately on fire, ADS, reload, or swap", () =>
             {
@@ -1168,6 +1298,321 @@ namespace Skybreak
                 r.Damage(r.me, enemy, 100, HitZone.Head, WeaponSniper);
                 Check(r.shutdownUntil > Time.time, "killing streak=3 enemy must trigger shutdown banner");
                 Check(r.shutdownVictim == enemy.name, "shutdownVictim mismatch");
+            });
+            Case("wave15 grenadeCharge, assists, and streak sync authoritatively across wire", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var hp = h.ByPeer(1);
+                hp.assists = 3;
+                hp.streak = 4;
+                h.wire.sent.Clear();
+                h.SendSnapshot();
+                foreach (var frame in h.wire.sent.Where(f => f.peer == 1))
+                    c.wire.incoming.Enqueue((0, frame.data));
+                c.NetworkTick();
+                Check(c.me.assists == 3 && c.me.streak == 4, $"expected synced assists=3 streak=4, got {c.me.assists}/{c.me.streak}");
+
+                c.wire.sent.Clear();
+                Time.unscaledTime += 1f;
+                c.Submit(new Intent { gun = WeaponGrenade, attack = true, grenadeCharge = 1f });
+                foreach (var frame in c.wire.sent)
+                    h.wire.incoming.Enqueue((1, frame.data));
+                h.NetworkTick();
+                Check(Mathf.Abs(hp.command.grenadeCharge - 1f) < 0.01f, $"expected remote grenadeCharge=1.0, got {hp.command.grenadeCharge}");
+            });
+            Case("automatic fire builds feedback heat without changing authoritative ballistics", () =>
+            {
+                var h = Host();
+                var p = h.me;
+                int w = p.gun;
+                var shot = new Intent { gun = w, attack = true };
+                var idle = new Intent { gun = w };
+                var ballistics = FeelSpring.GetBallistics(w);
+                p.cool = 0f;
+                h.Simulate(p, shot, 1f / 60f);
+                Check(Mathf.Abs(p.recoilHeat - ballistics.HeatPerShot) < .0001f, "first shot heat mismatch");
+
+                for (int n = 0; n < 9; n++)
+                {
+                    float previous = p.recoilHeat;
+                    h.Simulate(p, shot, Delay[w]);
+                    Check(p.recoilHeat > previous || p.recoilHeat == 1f, "automatic fire did not build heat");
+                    Check(Mathf.Abs(p.ballisticHeat - ballistics.HeatPerShot) < .0001f && p.burstShots == 1,
+                        "feedback heat changed the authoritative shot pattern");
+                }
+                Check(p.recoilHeat == 1f, "feedback heat did not cap at one");
+                h.Simulate(p, idle, .2f);
+                Check(p.recoilHeat > 0f && p.recoilHeat < 1f, "feedback heat did not cool after firing stopped");
+                h.Simulate(p, idle, .4f);
+                Check(p.recoilHeat == 0f && p.ballisticHeat == 0f && p.burstShots == 0, "heat did not fully recover");
+
+                h.Simulate(p, shot, 1f / 60f);
+                h.Simulate(p, new Intent { gun = WeaponPistol }, 1f / 60f);
+                Check(p.gun == WeaponPistol && p.recoilHeat == 0f && p.recoilHeatHold == 0f &&
+                    p.ballisticHeat == 0f && p.burstShots == 0, "authoritative switch retained recoil state");
+            });
+            Case("client heat builds immediately and shot acknowledgments never add heat", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var p = h.ByPeer(1);
+                int w = p.gun;
+                var shot = new Intent { gun = w, attack = true };
+                var idle = new Intent { gun = w };
+                c.me.cool = p.cool = 0f;
+
+                shot = c.PredictEffects(c.me, shot, 1f / 60f);
+                float firstHeat = c.me.recoilHeat;
+                Check(firstHeat > 0f, "predicted first shot missed heat");
+                h.Simulate(p, shot, 1f / 60f);
+                int confirmations = c.ownShots;
+                ToClient(h, c);
+                Check(c.ownShots == confirmations + 1 && c.me.recoilHeat == firstHeat,
+                    "prompt acknowledgment did not preserve one heat increment");
+
+                shot = c.PredictEffects(c.me, shot, Delay[w]);
+                float burstHeat = c.me.recoilHeat;
+                Check(burstHeat > firstHeat && c.me.ballisticHeat == 0f, "predicted burst did not build visual heat only");
+                h.Simulate(p, shot, Delay[w]);
+                c.PredictEffects(c.me, idle, .2f);
+                float coolingHeat = c.me.recoilHeat;
+                Check(c.predictedShot < -.05f && coolingHeat > 0f && coolingHeat < burstHeat,
+                    "late acknowledgment test did not reach the cooling and fallback path");
+                ToClient(h, c);
+                Check(c.ownShots == confirmations + 2 && c.me.recoilHeat == coolingHeat,
+                    "late acknowledgment added heat");
+                Check(c.sound.localShots == 2 && c.gun.fired == 2, "late acknowledgment repeated recoil or gunshot");
+                c.PredictEffects(c.me, idle, .4f);
+                Check(c.me.recoilHeat == 0f, "client heat did not fully recover");
+            });
+            Case("batched confirmations preserve each predicted shot exactly once and keep impacts", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var p = h.ByPeer(1);
+                var shot = new Intent { gun = p.gun, attack = true };
+                c.me.cool = p.cool = 0;
+                for (int i = 0; i < 3; i++)
+                {
+                    Time.unscaledTime += Delay[p.gun];
+                    shot = c.PredictEffects(c.me, shot, Delay[p.gun]);
+                    h.Simulate(p, shot, Delay[p.gun]);
+                    h.EmitShot(p, Vector3.forward, Vector3.zero, false, false);
+                }
+                Time.unscaledTime += 1.25f;
+                c.PredictEffects(c.me, new Intent { gun = p.gun }, 1.25f);
+                c.aimBloom = 0;
+                ToClient(h, c);
+                Check(c.ownShots == 3 && c.gun.fired == 3 && c.sound.localShots == 3 && c.aimBloom == 0,
+                    "delayed burst replayed camera kick, flash or sound");
+                Check(c.effects.impacts == 6, "missing main or secondary impact");
+                h.Simulate(p, shot, Delay[p.gun]);
+                ToClient(h, c);
+                Check(c.ownShots == 4 && c.gun.fired == 4 && c.sound.localShots == 4,
+                    "unpredicted shot was suppressed");
+            });
+            Case("a rejected prediction never masks a new press, even inside 100 ms", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var p = h.ByPeer(1);
+                var shot = new Intent { gun = p.gun, attack = true };
+                c.me.cool = p.cool = 0;
+                h.Simulate(p, shot, .016f);
+                ToClient(h, c);
+                Check(c.gun.fired == 1 && c.sound.localShots == 1 && c.me.recoilHeat > 0,
+                    "a confirmed shot without prediction did not kick or add heat");
+                c.Submit(c.PredictEffects(c.me, shot, .2f));
+                ToHost(c,h);
+                int rejected=p.command.triggerId;
+                Frame(h,.01f);
+                Check(p.shotsFired==1 && rejected>0,"host should reject shot during cooldown");
+                c.Submit(c.PredictEffects(c.me, new Intent { gun = p.gun }, .04f));
+                c.Submit(c.PredictEffects(c.me, shot, .04f));
+                ToHost(c,h);
+                Check(p.command.triggerId>rejected && c.gun.fired==2,"new press should be unpredicted");
+                p.cool=0;
+                Frame(h,.01f);
+                ToClient(h, c);
+                Check(c.gun.fired == 3 && c.sound.localShots == 3 && c.me.recoilHeat > 0 && c.pendingFire.Count==0,
+                    "a rejected prediction hid a later valid shot");
+            });
+            Case("a released tap retains its press id after 1.4 seconds of simulated round trip", () =>
+            {
+                var h=Host();
+                var c=Attach(h);
+                var p=h.ByPeer(1);
+                c.me.cool=p.cool=0;
+                var tap=c.PredictEffects(c.me,new Intent{gun=p.gun,attack=true},.01f);
+                c.Submit(tap);
+                c.Submit(c.PredictEffects(c.me,new Intent{gun=p.gun},.01f));
+                Time.unscaledTime+=.7f;
+                ToHost(c,h);
+                Check(tap.triggerId>0 && p.tap && !p.command.attack && p.press.triggerId==tap.triggerId,"lost buffered press");
+                Frame(h,.01f);
+                Time.unscaledTime+=.7f;
+                c.PredictEffects(c.me,new Intent{gun=p.gun},1.4f);
+                c.aimBloom=0;
+                ToClient(h,c);
+                Check(c.ownShots==1 && c.gun.fired==1 && c.sound.localShots==1 && c.effects.impacts==1,
+                    "tap echoed or lost its impact");
+                Check(c.pendingFire.Count==0 && c.me.recoilHeat==0 && c.aimBloom==0,"tap reheated weapon");
+            });
+            Case("a late rifle round cannot kick or consume a new pistol prediction", () =>
+            {
+                var h=Host();
+                var c=Attach(h);
+                var p=h.ByPeer(1);
+                c.me.cool=p.cool=0;
+                int rifle=p.gun;
+                var shot=c.PredictEffects(c.me,new Intent{gun=rifle,attack=true},.01f);
+                h.Simulate(p,shot,.01f);
+                h.Simulate(p,shot,Delay[rifle]); // only the first was predicted
+                c.SelectWeapon(WeaponPistol);
+                c.PredictEffects(c.me,new Intent{gun=WeaponPistol},.3f);
+                var pistol=c.PredictEffects(c.me,new Intent{gun=WeaponPistol,attack=true},.01f);
+                float heat=c.me.recoilHeat;
+                c.aimBloom=0;
+                ToClient(h,c);
+                Check(c.me.gun==WeaponPistol && c.effects.impacts==2 && c.effects.lastImpactGun==rifle,
+                    "late impacts lost or attributed to the new weapon");
+                Check(c.gun.fired==2 && c.sound.localShots==2 && c.me.recoilHeat==heat && c.aimBloom==0,
+                    "late rifle round kicked the pistol");
+                Check(c.pendingFire.Count==1 && c.pendingFire.Peek().triggerId==pistol.triggerId,"lost pistol prediction");
+                p.gun=WeaponPistol;
+                h.EmitShot(p,Vector3.forward,Vector3.zero,false,true,pistol.triggerId);
+                ToClient(h,c);
+                Check(c.pendingFire.Count==0 && c.gun.fired==2 && c.ownShots==3,"pistol confirmation repeated");
+            });
+            Case("previous-life impacts cannot reveal or shake a respawned pilot", () =>
+            {
+                var h=Host();
+                var c=Attach(h);
+                var p=h.ByPeer(1);
+                h.EmitShot(p,Vector3.forward,Vector3.zero,false,true,1);
+                var late=h.wire.sent.Last().data;
+                h.wire.sent.Clear();
+                h.Respawn(p);h.SendSnapshot();ToClient(h,c);
+                c.me.cool=0;
+                c.PredictEffects(c.me,new Intent{gun=p.gun,attack=true},.01f);
+                c.wire.incoming.Enqueue((0,late));c.NetworkTick();
+                Check(c.client && c.me.life==p.life && c.ownShots==0 && c.effects.impacts==0 && !c.me.RevealedByShot,
+                    "old-life shot applied");
+                Check(c.gun.fired==1 && c.pendingFire.Count==1,"old-life confirmation stole the new shot");
+            });
+            Case("predicted switch, snapshot correction and respawn clear client heat", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                var p = h.ByPeer(1);
+                int w = c.me.gun;
+                c.me.cool = 0f;
+                c.PredictEffects(c.me, new Intent { gun = w, attack = true }, 1f / 60f);
+                Check(c.me.recoilHeat > 0f, "switch test did not start with heat");
+                c.SelectWeapon(WeaponPistol);
+                Check(c.me.gun == WeaponPistol && c.me.recoilHeat == 0f && c.me.recoilHeatHold == 0f,
+                    "predicted switch retained heat");
+                c.PredictEffects(c.me, new Intent { gun = WeaponPistol }, .15f);
+                c.PredictEffects(c.me, new Intent { gun = WeaponPistol, attack = true }, 1f / 60f);
+                Check(c.me.recoilHeat > 0f, "pistol did not start building its own heat");
+
+                Time.unscaledTime += .3f;
+                h.SendSnapshot();
+                ToClient(h, c);
+                Check(c.me.gun == w && c.me.recoilHeat == 0f && c.me.recoilHeatHold == 0f,
+                    "snapshot weapon correction retained heat");
+
+                c.me.cool = p.cool = 0f;
+                var shot = new Intent { gun = w, attack = true };
+                shot = c.PredictEffects(c.me, shot, .25f);
+                h.Simulate(p, shot, 1f / 60f);
+                Check(c.me.recoilHeat > 0f && p.recoilHeat > 0f && p.ballisticHeat > 0f, "respawn test did not start with heat");
+                int life = c.me.life;
+                h.Respawn(p);
+                h.SendSnapshot();
+                ToClient(h, c);
+                Check(c.me.life == life + 1 && c.me.recoilHeat == 0f && c.me.recoilHeatHold == 0f && c.predictedShot == 0f,
+                    "client respawn retained recoil state");
+                Check(p.recoilHeat == 0f && p.recoilHeatHold == 0f && p.ballisticHeat == 0f && p.burstShots == 0,
+                    "authoritative respawn retained recoil state");
+            });
+            Case("wave16 client predicted grenade reconciles with host broadcast without duplicates", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                c.me.gun = WeaponGrenade;
+                c.me.clip[WeaponGrenade] = 1;
+                c.me.cool = 0f;
+                c.me.held = false;
+                c.me.heldAlt = false;
+                c.predictedShot = 0f;
+                c.grenades.Clear();
+
+                Time.unscaledTime = 50f;
+                c.PredictEffects(c.me, new Intent { gun = WeaponGrenade, attack = true, grenadeCharge = 0.8f }, 1f / 60f);
+                Check(c.grenades.Count == 1 && c.grenades[0].predicted, "client did not spawn predicted grenade");
+
+                Vector3 authPos = c.grenades[0].pos + new Vector3(0.2f, 0f, 0.2f);
+                Vector3 authVel = c.grenades[0].vel * 1.02f;
+                Time.unscaledTime = 50.06f;
+                c.ReconcileOrSpawnGrenade(authPos, authVel, GrenadeFuse - 0.05f);
+                Check(c.grenades.Count == 1, $"expected 1 reconciled grenade, got {c.grenades.Count}");
+                Check(!c.grenades[0].predicted && (c.grenades[0].pos - authPos).sqrMagnitude < 1e-5f, "predicted grenade did not reconcile to host state");
+            });
+            Case("wave16 unconfirmed predicted grenade expires after timeout", () =>
+            {
+                var h = Host();
+                var c = Attach(h);
+                c.me.gun = WeaponGrenade;
+                c.me.clip[WeaponGrenade] = 1;
+                c.me.cool = 0f;
+                c.me.held = false;
+                c.me.heldAlt = false;
+                c.predictedShot = 0f;
+                c.grenades.Clear();
+
+                Time.unscaledTime = 60f;
+                c.PredictEffects(c.me, new Intent { gun = WeaponGrenade, attack = true, grenadeCharge = 0.5f }, 1f / 60f);
+                Check(c.grenades.Count == 1 && c.grenades[0].predicted, "expected predicted grenade spawned");
+
+                Time.unscaledTime = 60f + GrenadePredictTimeout + 0.05f;
+                c.TickGrenades(0.02f);
+                Check(c.grenades.Count == 0, $"expected unconfirmed predicted grenade to expire, got {c.grenades.Count}");
+            });
+            Case("wave16 packet reader roundtrip and zero-alloc ranks order", () =>
+            {
+                var buf = new PacketBuffer(64);
+                buf.Begin(Msg.Hello);
+                buf.Write("断空Tester");
+                buf.Write((byte)2);
+                buf.Write(true);
+                buf.Write(-42);
+                buf.Write(3.25f);
+                buf.Write(new Vector3(1.5f, -2.25f, 9f));
+                byte[] wire = buf.Finish();
+
+                var reader = new PacketReader();
+                reader.Reset(wire);
+                Check((Msg)reader.ReadByte() == Msg.Hello, "packet reader msg mismatch");
+                Check(reader.ReadString() == "断空Tester", "packet reader string mismatch");
+                Check(reader.ReadByte() == 2, "packet reader byte mismatch");
+                Check(reader.ReadByte() == 1, "packet reader bool mismatch");
+                Check(reader.ReadInt32() == -42, "packet reader int mismatch");
+                Check(Mathf.Abs(reader.ReadSingle() - 3.25f) < 1e-6f, "packet reader float mismatch");
+                Check(Mathf.Abs(reader.ReadSingle() - 1.5f) < 1e-6f && Mathf.Abs(reader.ReadSingle() + 2.25f) < 1e-6f && Mathf.Abs(reader.ReadSingle() - 9f) < 1e-6f, "packet reader vec mismatch");
+                Check(reader.AtEnd, "packet reader expected AtEnd");
+                bool threw = false;
+                try { reader.ReadByte(); } catch (EndOfStreamException) { threw = true; }
+                Check(threw, "packet reader should throw EndOfStreamException past end");
+
+                var h = Host();
+                h.roster[0].kills = 3; h.roster[0].deaths = 2;
+                var p2 = h.AddPilot(2, "B", true, -1); p2.kills = 5; p2.deaths = 4;
+                var p3 = h.AddPilot(3, "C", true, -1); p3.kills = 3; p3.deaths = 1;
+                var ranked = h.Ranks();
+                Check(ranked.Count == 3 && ranked[0].id == 2 && ranked[1].id == 3 && ranked[2].id == h.roster[0].id,
+                    $"unexpected Ranks order: {ranked[0].id},{ranked[1].id},{ranked[2].id}");
             });
             RunTimingChecks();
             RunFeelChecks();

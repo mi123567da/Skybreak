@@ -10,8 +10,8 @@ using Skybreak;
 internal static partial class WireLoopback
 {
     private const string Local = "127.0.0.1";
-    private static readonly byte[] ClientHello = { 83, 75, 89, 66, 2, 67 };
-    private static readonly byte[] HostHello = { 83, 75, 89, 66, 2, 72 };
+    private static readonly byte[] ClientHello = { 83, 75, 89, 66, 3, 67 };
+    private static readonly byte[] HostHello = { 83, 75, 89, 66, 3, 72 };
 
     private static void Check(bool ok, string error)
     {
@@ -271,10 +271,10 @@ internal static partial class WireLoopback
         host.Host(port);
         using (var raw = Raw(port))
         {
-            Write(raw, 83, 75);
+            Write(raw, ClientHello[0], ClientHello[1]);
             Thread.Sleep(35);
             Quiet(host);
-            Write(raw, 89, 66, 2, 67);
+            Write(raw, ClientHello[2], ClientHello[3], ClientHello[4], ClientHello[5]);
             Read(raw, HostHello);
             int id = Expect(host, -1, Array.Empty<byte>());
             Write(raw, 0);
@@ -313,7 +313,8 @@ internal static partial class WireLoopback
         {
             using var raw = Raw(port);
             var hello = (byte[])ClientHello.Clone();
-            hello[index]++;
+            if (index == 4) hello[index] = 2; // pre-0.8 clients
+            else hello[index]++;
             Write(raw, hello);
             Closed(raw);
             Quiet(host);

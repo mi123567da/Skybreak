@@ -24,9 +24,9 @@ namespace Skybreak
             if (initialized) return;
             initialized = true;
 
-            Shader shader = Shader.Find("Sprites/Default");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) shader = Shader.Find("Unlit/Color");
+            Shader shader = RuntimeAssetCache.OptionalShader("Sprites/Default");
+            if (shader == null) shader = RuntimeAssetCache.OptionalShader("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = RuntimeAssetCache.OptionalShader("Unlit/Color");
 
             var lineObj = new GameObject("HE-1 Arc Line");
             lineObj.transform.SetParent(transform, false);

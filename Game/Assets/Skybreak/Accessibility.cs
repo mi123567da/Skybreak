@@ -12,6 +12,7 @@ namespace Skybreak
         static readonly Color BaseIce=new Color32(119,233,225,255);
         static readonly Color BaseRust=new Color32(255,101,58,255);
         static readonly string[] CrosshairColors={"跟随辅助色","白色","青色","黄色","紫色"};
+        static readonly string[] CrosshairStyles={"经典十字","纯点","空心十字","T型","圆环点"};
         static readonly string[] VisionModes={"标准","红绿色觉","蓝黄色觉","高对比"};
         static readonly string[] CombatMusicNames={"仅大厅播放","含局内轻节奏"};
         static readonly string[] AudioProfileNames={"均衡标准","竞技脚步优先","影院重低音"};
@@ -19,7 +20,7 @@ namespace Skybreak
         float crosshairSize=1;
         float musicVolume=.85f,sfxVolume=1f,ambientVolume=.85f,cueVolume=1f;
         int combatMusic,audioProfile,audioMuted,viewmodelStyle;
-        int crosshairColor,visionMode,weaponSkinIndex,armoryWeapon;
+        int crosshairStyle,crosshairColor,visionMode,weaponSkinIndex,armoryWeapon;
         readonly int[] weaponSkins=new int[Weapons];
         readonly int[] weaponOptics=new int[Weapons];
         float previewYaw=-32f,previewPitch=6f,previewZoom=0f;
@@ -64,6 +65,7 @@ namespace Skybreak
             crosshairColor==3?new Color32(255,230,0,255):
             crosshairColor==4?new Color32(210,120,255,255):HudAccent;
         public string CrosshairColorLabel => CrosshairColors[Mathf.Clamp(crosshairColor,0,CrosshairColors.Length-1)];
+        public string CrosshairStyleLabel => CrosshairStyles[Mathf.Clamp(crosshairStyle,0,CrosshairStyles.Length-1)];
         public string VisionModeLabel => VisionModes[Mathf.Clamp(visionMode,0,VisionModes.Length-1)];
         public string ViewmodelStyleLabel => ViewmodelStyleNames[Mathf.Clamp(viewmodelStyle,0,ViewmodelStyleNames.Length-1)];
         public string WeaponSkinKey => WeaponSkinKeys[Mathf.Clamp(weaponSkinIndex,0,WeaponSkinKeys.Length-1)];
@@ -111,6 +113,7 @@ namespace Skybreak
         partial void LoadAccessibilitySettings()
         {
             crosshairSize=Mathf.Clamp(PlayerPrefs.GetFloat("crosshairSize",1),.65f,1.8f);
+            crosshairStyle=Mathf.Clamp(PlayerPrefs.GetInt("crosshairStyle",0),0,CrosshairStyles.Length-1);
             crosshairColor=Mathf.Clamp(PlayerPrefs.GetInt("crosshairColor",0),0,CrosshairColors.Length-1);
             visionMode=Mathf.Clamp(PlayerPrefs.GetInt("visionMode",0),0,VisionModes.Length-1);
             musicVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("sky_musicVol",.85f));
@@ -137,6 +140,7 @@ namespace Skybreak
         {
             if(testing)return;
             PlayerPrefs.SetFloat("crosshairSize",crosshairSize);
+            PlayerPrefs.SetInt("crosshairStyle",crosshairStyle);
             PlayerPrefs.SetInt("crosshairColor",crosshairColor);
             PlayerPrefs.SetInt("visionMode",visionMode);
             PlayerPrefs.SetFloat("sky_musicVol",musicVolume);
@@ -166,7 +170,9 @@ namespace Skybreak
         partial void ApplyAccessibilityVideo()
         {
             var pipe=UniversalRenderPipeline.asset;
-            if(pipe)pipe.renderScale=Mathf.Clamp(renderScalePercent,70,100)/100f;
+            if(!pipe)return;
+            float target=Mathf.Clamp(renderScalePercent,70,100)/100f;
+            if(Mathf.Abs(pipe.renderScale-target)>=0.001f)pipe.renderScale=target;
         }
 
         partial void ConfigureAccessibilityBindings()

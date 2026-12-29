@@ -85,7 +85,8 @@ namespace Skybreak
             // copies keep long local reflections out of crowded positional channels.
             for (int gun = 0; gun < Weapons; gun++)
             {
-                string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : gun == 4 ? "SR-9" : gun == 5 ? "P-19" : gun == 6 ? "BF-1" : gun == 7 ? "HE-1" : "Rifle";
+                if (gun >= 6) continue;
+                string name = gun == 1 ? "Scatter" : gun == 2 ? "VX-45" : gun == 3 ? "MR-12" : gun == 4 ? "SR-9" : gun == 5 ? "P-19" : "Rifle";
                 AudioClip extShot = TryExternal("shot_" + gun);
                 for (int v = 0; v < Takes; v++)
                 {
@@ -107,7 +108,11 @@ namespace Skybreak
             }
             foreach (string id in Ids)
             {
-                AudioClip extCue = id == "explode" ? (TryExternal("nade_boom") ?? TryExternal("explode")) : TryExternal(id);
+                AudioClip extCue = id == "explode" ? (TryExternal("nade_boom") ?? TryExternal("explode"))
+                    : id == "butterfly" ? (TryExternal("knife_draw") ?? TryExternal("butterfly"))
+                    : id == "knife_heavy" ? (TryExternal("knife_swing") ?? TryExternal("knife_heavy"))
+                    : id == "throw" ? (TryExternal("nade_throw") ?? TryExternal("throw"))
+                    : TryExternal(id);
                 cues.Add(id, extCue != null ? new Sample(extCue, Mathf.Max(1, Mathf.RoundToInt(extCue.length * Rate))) : Upload(id, Synth.Signal(id)));
             }
             BindExtendedCue("nade_throw", "throw");
@@ -128,7 +133,7 @@ namespace Skybreak
                 cues[id] = fallback;
         }
 
-        static AudioClip TryExternal(string key) => Resources.Load<AudioClip>("Audio/" + key);
+        static AudioClip TryExternal(string key) => RuntimeAssetCache.Optional<AudioClip>("Audio/" + key, "soundscape");
 
         AudioSource Source(string label, bool positional, int priority)
         {
@@ -318,8 +323,10 @@ namespace Skybreak
             if (gain <= .001f) return;
             if (mine) { lastPlayer = now; previousGun = weapon; }
             else lastField = now;
+            Sample sample = mine ? shots[weapon, take] : field[weapon, take];
+            if (sample.clip == null) return;
             float spread = weapon == 2 ? .025f : weapon == 3 ? .017f : .037f;
-            Play(mine ? local : world, mine ? shots[weapon, take] : field[weapon, take], pos, gain, spread, now);
+            Play(mine ? local : world, sample, pos, gain, spread, now);
         }
 
         public void Step(Vector3 pos, bool mine, bool crouch = false)

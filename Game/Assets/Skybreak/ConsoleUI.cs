@@ -45,7 +45,11 @@ namespace Skybreak
         {
             if(batching){HudLine(a,b,width,color);return;}
             if(Event.current.type!=EventType.Repaint)return;
-            var old=GUI.matrix;var v=b-a;
+            var v=b-a;
+            // 轴对齐水平/垂直线段直接走 Box，避免 IMGUI 旋转矩阵舍入导致的 1-2px 错位。
+            if(Mathf.Abs(v.y)<=1e-3f){Box(Mathf.Min(a.x,b.x),a.y-width*.5f,Mathf.Abs(v.x),width,color);return;}
+            if(Mathf.Abs(v.x)<=1e-3f){Box(a.x-width*.5f,Mathf.Min(a.y,b.y),width,Mathf.Abs(v.y),color);return;}
+            var old=GUI.matrix;
             GUI.matrix=old*Matrix4x4.TRS(new Vector3(a.x,a.y,0),Quaternion.Euler(0,0,Mathf.Atan2(v.y,v.x)*Mathf.Rad2Deg),Vector3.one);
             Box(0,-width*.5f,v.magnitude,width,color);GUI.matrix=old;
         }
@@ -282,7 +286,7 @@ namespace Skybreak
             {.54f,.94f,.46f,.90f}, // 2 VX-45
             {.82f,.42f,.88f,.66f}, // 3 MR-12
             {1.0f,.18f,1.0f,.54f}, // 4 SR-9
-            {.60f,.58f,.54f,.94f}, // 5 P-19
+            {.42f,.48f,.40f,.94f}, // 5 P-19
             {.74f,.52f,.12f,1.0f}, // 6 BF-1
             {.90f,.22f,.36f,.92f}  // 7 HE-1
         };
@@ -392,26 +396,29 @@ namespace Skybreak
                 }
                 ApplyComfort();
             }else if(page==3){
+                float rH3=compact?42f:44f;
                 Slider("准星大小",x,cy,w,ref crosshairSize,.65f,1.8f,Percent(crosshairSize));
-                float colorY=cy+56f;
-                Stepper("准星颜色",CrosshairColorLabel,ref crosshairColor,0,CrosshairColors.Length-1,x,colorY,w,rowH);
-                float visionY=colorY+rowH+6f;
-                if(Stepper("色觉辅助",VisionModeLabel,ref visionMode,0,VisionModes.Length-1,x,visionY,w,rowH)){
+                float styleY=cy+50f;
+                if(Stepper("准星样式",CrosshairStyleLabel,ref crosshairStyle,0,CrosshairStyles.Length-1,x,styleY,w,rH3))Save();
+                float colorY=styleY+rH3+5f;
+                Stepper("准星颜色",CrosshairColorLabel,ref crosshairColor,0,CrosshairColors.Length-1,x,colorY,w,rH3);
+                float visionY=colorY+rH3+5f;
+                if(Stepper("色觉辅助",VisionModeLabel,ref visionMode,0,VisionModes.Length-1,x,visionY,w,rH3)){
                     RefreshTeamVisuals();
                     Save();
                 }
-                float skinY=visionY+rowH+6f;
-                if(Stepper("全局涂装",WeaponSkinLabel,ref weaponSkinIndex,0,WeaponSkinKeys.Length-1,x,skinY,w,rowH,true)){
+                float skinY=visionY+rH3+5f;
+                if(Stepper("全局涂装",WeaponSkinLabel,ref weaponSkinIndex,0,WeaponSkinKeys.Length-1,x,skinY,w,rH3,true)){
                     SetAllWeaponSkins(weaponSkinIndex);
                     Save();
                 }
-                float boxY=skinY+rowH+8f;
-                float boxH=compact?76f:86f;
+                float boxY=skinY+rH3+7f;
+                float boxH=compact?64f:72f;
                 DrawCrosshairPreview(x,boxY,w,boxH);
-                float resetY=boxY+boxH+8f;
-                float resetH=compact?42f:44f;
+                float resetY=boxY+boxH+6f;
+                float resetH=compact?38f:40f;
                 if(Button("恢复辅助默认","重置准星与色觉",x,resetY,w,resetH)){
-                    crosshairSize=1;crosshairColor=0;visionMode=0;RefreshTeamVisuals();Save();
+                    crosshairSize=1;crosshairStyle=0;crosshairColor=0;visionMode=0;RefreshTeamVisuals();Save();
                 }
             }else if(page==4){
                 float rH=compact?40f:44f;
@@ -513,33 +520,12 @@ namespace Skybreak
             Box(x,y,w,2,A(Acid,.75f));
             Box(x+half-1,y,2,h,A(Ink,.55f));
             Color tint=CrosshairTint;
-            // 左半：暗部背景腰射准星（与局内 Visor.cs 一致）
-            float lx=x+half*.5f, cy=y+h*.54f;
-            float gap=HudSizing.MinimumPixels(6f*crosshairSize,scale,4f);
-            float len=HudSizing.MinimumPixels(8f*crosshairSize,scale,6f);
-            float outW=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-            float inW=HudSizing.MinimumPixels(2f*crosshairSize,scale,1f);
-            for(int k=0;k<4;k++){
-                Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
-                var a=new Vector2(lx,cy)+dir*gap;var b=a+dir*len;
-                Line(a,b,outW,A(Ink,.82f));Line(a,b,inW,tint);
-            }
-            float dot=HudSizing.MinimumPixels(5f*crosshairSize,scale,2f);
-            float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
-            Box(lx-dot*.5f,cy-dot*.5f,dot,dot,A(Ink,.82f));
-            Box(lx-innerDot*.5f,cy-innerDot*.5f,innerDot,innerDot,tint);
-            // 右半：亮部背景开镜准星（与局内 ADS 收束状态一致）
+            // 左半：暗部背景腰射准星（与局内 Visor.cs 完全一致）
+            float lx=x+half*.5f, cy=y+h*.56f;
+            DrawCrosshairStyle(lx,cy,6f*crosshairSize,tint,crosshairStyle,1f);
+            // 右半：亮部背景收束准星（展示同一准星样式在浅色场景下的对比度）
             float rx=x+half+(w-half)*.5f;
-            float aGap=HudSizing.MinimumPixels(3.5f*crosshairSize,scale,3f);
-            float aLen=HudSizing.MinimumPixels(5f*crosshairSize,scale,4f);
-            float aW=HudSizing.MinimumPixels(2.2f*crosshairSize,scale,1.5f);
-            float aDot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-            Color adsTint=A(tint,.96f);
-            Line(new Vector2(rx-aGap-aLen,cy),new Vector2(rx-aGap,cy),aW,adsTint);
-            Line(new Vector2(rx+aGap,cy),new Vector2(rx+aGap+aLen,cy),aW,adsTint);
-            Line(new Vector2(rx,cy-aGap-aLen),new Vector2(rx,cy-aGap),aW,adsTint);
-            Line(new Vector2(rx,cy+aGap),new Vector2(rx,cy+aGap+aLen),aW,adsTint);
-            Box(rx-aDot*.5f,cy-aDot*.5f,aDot,aDot,adsTint);
+            DrawCrosshairStyle(rx,cy,3.5f*crosshairSize,tint,crosshairStyle,.96f);
             Txt("腰射 · 暗部",x+10,y+4,half-14,18,12,Muted,0,1);
             Txt("开镜 · 亮部",x+half+10,y+4,w-half-14,18,12,Ink,0,1);
         }

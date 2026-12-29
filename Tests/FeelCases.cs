@@ -218,7 +218,7 @@ namespace Skybreak
                 hostMe.Place(Vector3.forward * 5);
                 hostMe.shield = 2f;
 
-                c.ShowShot(c.me, Vector3.forward * 20f, Vector3.zero, false, true);
+                c.ShowShot(c.me, Vector3.forward * 20f, Vector3.zero, false, true, c.me.gun, 0);
                 Check(c.combatFeedback.ActiveHitKind == HitKind.Shielded, "client did not show shield feedback");
                 Check(c.wire.sent.Count == 0, "client shield feedback emitted network traffic");
             });

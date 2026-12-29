@@ -14,7 +14,7 @@ namespace Skybreak
         public readonly List<int> dropped=new List<int>();
         public bool disposed;
         public bool copyOnSend=true;
-        public void Host(int port=Port) {}
+        public void Host(int port=Port,bool loopbackOnly=false) {}
         public void Join(string ip,int port=Port) {}
         public void Send(int peer,byte[] data)
         {
@@ -36,14 +36,16 @@ namespace Skybreak
     }
     public class Soundscape : Component
     {
+        public int localShots;
         public readonly List<string> cues=new List<string>();
         public void Init(){} public void Menu(bool on){} public void Cue(string key)=>cues.Add(key);
-        public void Shot(Vector3 eye,int gun,bool local){} public void Step(Vector3 p,bool local,bool crouch=false){}
+        public void Shot(Vector3 eye,int gun,bool local){if(local)localShots++;} public void Step(Vector3 p,bool local,bool crouch=false){}
         public void Explode(Vector3 pos)=>cues.Add("explode"); public void Bounce(Vector3 pos){}
     }
     public class ImpactFX : Component
     {
-        public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){}
+        public int impacts,lastImpactGun=-1;
+        public void Init(){} public void Shot(Vector3 a,Vector3 b,Vector3 n,bool flesh,int w,bool mine){impacts++;lastImpactGun=w;}
         public void ClearAll(){} public void Eliminate(Vector3 p){} public void Spawn(Vector3 p){} public void Explode(Vector3 p){}
         public void HeadImpact(Vector3 p,Vector3 n,int w){}
     }
@@ -59,8 +61,9 @@ namespace Skybreak
     }
     public class ViewGun : Component
     {
+        public int fired;
         public void Init(Camera c){} public void Pose(int w,float a,float b,float c,float x,float y,bool s,float slideBlend=0f){}
-        public void Fire(){} public void Inspect(){} public void CancelInspect(){} public void MeleeSwing(bool heavy){}
+        public void Fire(){fired++;} public void Inspect(){} public void CancelInspect(){} public void MeleeSwing(bool heavy){}
         public void ThrowPrep(float c){} public void ThrowRelease(){}
         public void SetSkin(string key){} public void SetOptic(int w,int o){} public void Showcase(int w,float yaw,float pitch,float zoom){}
         public Vector3 Muzzle=>transform.position;

@@ -93,6 +93,26 @@ namespace Skybreak
             return null;
         }
 
+        internal static Shader OptionalShader(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (shaders.TryGetValue(name, out var cached) && cached)
+            {
+                ++cacheHits;
+                return cached;
+            }
+
+            ++synchronousLoads;
+            var shader = Shader.Find(name);
+            if (shader)
+            {
+                shaders[name] = shader;
+                return shader;
+            }
+
+            return null;
+        }
+
         // Preload one asset at a time from a coroutine. The caller decides the
         // memory budget, and only one next-stage prefab is ever requested here.
         static readonly Dictionary<string, int> generations = new Dictionary<string, int>();
@@ -179,7 +199,7 @@ namespace Skybreak
             foreach (var pair in pending)
             {
                 if (pair.Key == skipKey) continue;
-                if (pair.Value == null)
+                if (pair.Value == null || pair.Value.isDone)
                 {
                     if (stale == null) stale = new List<string>(pending.Count);
                     stale.Add(pair.Key);

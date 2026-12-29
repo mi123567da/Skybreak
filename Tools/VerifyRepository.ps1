@@ -43,9 +43,16 @@ if ($projectVersion -notmatch '^m_EditorVersion: 6000\.7\.1f1$') {
 }
 
 $buildScript = Read-ProjectText 'Game/Assets/Editor/SkyBuild.cs'
-$buildVersion = [regex]::Match($buildScript, 'PlayerSettings\.bundleVersion\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"').Groups[1].Value
-if ($version -and $buildVersion -ne $version) {
-    Add-CheckError "SkyBuild.cs 的版本 $buildVersion 与 ProjectSettings 的版本 $version 不一致"
+$declaredVersion = (Read-ProjectText 'VERSION').Trim()
+if ($declaredVersion -ne $version) {
+    Add-CheckError "VERSION 的版本 $declaredVersion 与 ProjectSettings 的版本 $version 不一致"
+}
+$changelog = Read-ProjectText 'CHANGELOG.md'
+$latest = [regex]::Match($changelog, '(?m)^## ([0-9]+\.[0-9]+\.[0-9]+)\b').Groups[1].Value
+if ($latest -ne $version) { Add-CheckError "CHANGELOG.md 最新版本 $latest 与项目版本 $version 不一致" }
+if ($buildScript -notmatch 'PlayerSettings\.bundleVersion\s*=\s*ReadProjectVersion\(\)' -or
+    $buildScript -match 'PlayerSettings\.bundleVersion\s*=\s*"') {
+    Add-CheckError "SkyBuild.cs 应使用 VERSION 设置构建版本"
 }
 
 $readmeText = Read-ProjectText 'README.md'

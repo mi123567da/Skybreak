@@ -13,7 +13,9 @@ namespace Skybreak
             +"房主联机单人练习战绩菜单目标击杀爆头被倒重新部署生命值生保护自动步枪霰弹冲锋精确半换中开火即解除自由混切狙手发装填"
             +"中继站锻造厂临港码头穹顶花园深层仓库平局胜者本无第秒后开始下一局排名玩家阵亡你返回大厅松继续"
             +"默认涂炉警戒盐线陶瓷夜幕守卫武器辅助准星色觉"
+            +"样式经典十字纯点空心型圆环"
             +"双三四宰场连免疫"
+            +"=↑与价伤体侧全前台墙实害建当快总捷掩敌时显暗暴最未浅灭灰率矮示筑箭贯雕露！：固定关闭"
             +"蓝橙队团队竞技获栓动蝴蝶刀近战背刺头部胸部腹部大腿四肢使用距离关重玩剩余额度友军检视右键重击启航校准炉心清剿龙门制空围猎金库终通失下蹲高抛低战术破片雷左命选换按危蓄力乱斗分仅随属于倒计择局武器或滚轮酸黑曜石冰绯红碳纤滑铲地图势不可挡穿甲超神五弹匣药助攻结评";
         readonly Dictionary<char,CharacterInfo> glyphs=new Dictionary<char,CharacterInfo>(256);
         readonly List<Vector3> panelPoints=new List<Vector3>(2048);
@@ -25,9 +27,12 @@ namespace Skybreak
         Font atlasFont;
         Material hudMat;
         GameObject canvasRoot;
+        const float MapRefreshInterval=.05f;
         int pilotStamp=-1;
         bool batching,dirtyText,boardCached;
-        int boardStamp;
+        int boardStamp,boardEventStamp,boardPoseStamp;
+        int boardVertices,boardIndices;
+        float boardSampledAt;
 
         void PrepareCockpit()
         {
@@ -88,25 +93,74 @@ namespace Skybreak
             hud.cull=false;
             scale=Mathf.Max(.01f,Mathf.Min(Screen.width/1440f,Screen.height/900f));
             W=Screen.width/scale;H=Screen.height/scale;
-            // The scoreboard is static between name, score, timer or hover changes.
-            // Leave the mesh on CanvasRenderer until a visible value changes.
             bool end=phase==Phase.Podium;
-            if(end || scores.IsPressed()){
-                int key=System.HashCode.Combine(Screen.width,Screen.height,stage,round,me.id,
-                    end, end ? Mathf.CeilToInt(remaining) : 0, end ? PodiumHoverBits() : 0);
-                key=System.HashCode.Combine(key,matchMode,teamScore[0],teamScore[1],campaignIndex);
-                foreach(var p in roster)key=System.HashCode.Combine(key,p.id,p.kills,p.deaths,p.bot,p.faction);
-                if(boardCached && boardStamp==key)return;
-                boardCached=true;boardStamp=key;
-            }else boardCached=false;
-            panelPoints.Clear();panelUV.Clear();panelTints.Clear();panelTris.Clear();
             batching=true;
-            DrawBattle();
-            batching=false;
+            try{
+                if(end || TacticalMapVisible){
+                    if(!UpdateBoardMesh(end))return;
+                }else{
+                    boardCached=false;
+                    ClearPanel();
+                    DrawBattle();
+                }
+            }finally{batching=false;}
             cockpit.Clear();
             cockpit.SetVertices(panelPoints);cockpit.SetUVs(0,panelUV);cockpit.SetColors(panelTints);
             cockpit.SetTriangles(panelTris,0);
             hud.SetMesh(cockpit);
+        }
+        void ClearPanel()
+        {
+            panelPoints.Clear();panelUV.Clear();panelTints.Clear();panelTris.Clear();
+        }
+        // One mesh for both keys. Keep the terrain, names and scores at the front
+        // of the buffers and replace only markers and personal stats during play.
+        bool UpdateBoardMesh(bool end)
+        {
+            int key=System.HashCode.Combine(Screen.width,Screen.height,stage,round,me.id,end,mapOpen,visionMode);
+            key=System.HashCode.Combine(key,matchMode,teamScore[0],teamScore[1],campaignIndex);
+            if(end)key=System.HashCode.Combine(key,Mathf.CeilToInt(remaining),PodiumHoverBits(),campaignLastStars,
+                me.shotsFired,me.shotsHit,me.headKills,me.bestStreak);
+            if(end)key=System.HashCode.Combine(key,me.damageDealt);
+            int events=grenades.Count;
+            foreach(var p in roster){
+                key=System.HashCode.Combine(key,p.id,p.kills,p.deaths,p.assists,p.bot,p.faction);
+                if(!end)events=System.HashCode.Combine(events,p.Alive,p.RevealedByShot);
+            }
+            bool rebuild=!boardCached || boardStamp!=key;
+            if(!rebuild && end)return false;
+            if(!end){
+                bool urgent=rebuild || events!=boardEventStamp;
+                if(!urgent && Time.unscaledTime-boardSampledAt<MapRefreshInterval)return false;
+                boardSampledAt=Time.unscaledTime;
+                int pose=System.HashCode.Combine(me.shotsFired,me.shotsHit,me.headKills,me.bestStreak,me.damageDealt);
+                // Sight lines can change with only a jump or a crouch behind cover.
+                foreach(var p in roster)if(p.Alive)pose=System.HashCode.Combine(pose,p.Eye,p.yaw);
+                for(int i=0;i<grenades.Count;i++)pose=System.HashCode.Combine(pose,grenades[i].pos);
+                if(!urgent && pose==boardPoseStamp)return false;
+                boardPoseStamp=pose;boardEventStamp=events;
+            }
+            if(rebuild){
+                ClearPanel();
+                Board(end);
+                boardVertices=panelPoints.Count;boardIndices=panelTris.Count;
+                boardStamp=key;boardCached=true;
+            }else{
+                int count=panelPoints.Count-boardVertices;
+                panelPoints.RemoveRange(boardVertices,count);
+                panelUV.RemoveRange(boardVertices,count);
+                panelTints.RemoveRange(boardVertices,count);
+                panelTris.RemoveRange(boardIndices,panelTris.Count-boardIndices);
+            }
+            if(!end){
+                DrawTacticalMarkers();
+                DrawLiveStats();
+                if(track?.tactical==true){
+                    if(rebuild)track.baseBuilds++;
+                    if(mapOpen)track.pinnedUpdates++;else track.tabUpdates++;
+                }
+            }
+            return true;
         }
         void HudVertex(Vector2 p,Vector2 uv,Color32 tint)
         {
@@ -147,6 +201,7 @@ namespace Skybreak
                 Color32 color=pass==0?A(Ink,.9f):tint;
                 foreach(char c in text){
                     if(!glyphs.TryGetValue(c,out var ch)){
+                        if(pass==1 && track?.tactical==true)track.missingGlyphs++;
                         if(!glyphs.TryGetValue('?',out ch)){pen+=size*.5f;continue;}
                     }
                     if(ch.glyphWidth>0){

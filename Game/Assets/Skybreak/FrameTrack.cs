@@ -23,6 +23,8 @@ namespace Skybreak
             internal readonly int[] markers=new int[64];
             internal readonly Vector4[] spikes=new Vector4[64];
             internal bool armory, boardTest, images, measuring, noUI, noText;
+            internal bool tactical, closedWithEsc, reopenedWithM, closedWithM;
+            internal int tabUpdates, pinnedUpdates, baseBuilds, missingGlyphs, tabFrames, pinnedFrames;
             internal double last;
             internal string mode;
             internal float[] ms = new float[64000];
@@ -73,10 +75,15 @@ namespace Skybreak
             if(Option("-crowd")=="7")practiceBots=7;
             rng=new System.Random(1729);UnityEngine.Random.InitState(1729);
             var b=track=new Track{mode=mode,images=mode=="photos"||mode=="inspect"};
+            b.tactical=Option("-tactical")=="yes";
+            if(b.tactical){
+                preferredMode=Option("-teams")=="yes"?1:0;
+                preferredPrimary=0;
+                if(Option("-crowd")=="0")practiceBots=0;
+            }
             b.armory=Option("-armory")=="yes";
             if(b.armory)practiceBots=0;
             b.boardTest=b.images && !b.armory && Option("-board")=="yes";
-            if(b.boardTest)goal=1;
             if(!int.TryParse(Option("-duration","13"),out var duration))duration=13;
             b.until=Mathf.Clamp(duration,7,60);
             if(mode=="raw"){Application.targetFrameRate=-1;QualitySettings.vSyncCount=0;}
@@ -100,7 +107,7 @@ namespace Skybreak
             // The quick-play smoke test must enter through the real menu binding.
             // Benchmarks start directly to exclude any menu or shader warmup.
             if(mode!="quick"){
-                Begin(false);
+                Begin(false,b.boardTest?1:0);
                 if(change=="audit" || change=="flat")AuditSurfaces(change=="flat");
             }
             b.delay=Time.realtimeSinceStartup+.40f;
@@ -172,7 +179,11 @@ namespace Skybreak
                 mouse=mouse.WithButton(MouseButton.Right,z>=1.5f&&z<3.25f || z>=7.5f&&z<8.6f)
                     .WithButton(MouseButton.Left,z>1.8f&&z<3.28f || z>=6.45f&&z<8.6f || z>10.55f);
             }
-            if(b.boardTest){
+            if(b.tactical){
+                key.Set(Key.Tab,t>=.25f && t<1.55f);
+                key.Set(Key.M,t>=1.8f && t<1.96f || t>=3.5f && t<3.66f || t>=4.7f && t<4.86f);
+                key.Set(Key.Escape,t>=3.1f && t<3.26f);
+            }else if(b.boardTest){
                 key.Set(Key.Tab,t>=.5f && t<1.3f);
                 if(phase==Phase.Podium){
                     float unit=Mathf.Min(Screen.width/1440f,Screen.height/900f);
@@ -203,6 +214,15 @@ namespace Skybreak
                 }
             }
             b.last=now;
+            if(b.tactical && phase==Phase.Match && !pause){
+                if(boardCached){
+                    if(mapOpen)b.pinnedFrames++;else b.tabFrames++;
+                    if(mapOpen && b.closedWithEsc && t>=3.5f && t<4.7f)b.reopenedWithM=true;
+                }else{
+                    if(t>=3.1f && t<3.5f && b.pinnedFrames>0)b.closedWithEsc=true;
+                    if(t>=4.7f && b.reopenedWithM)b.closedWithM=true;
+                }
+            }
             if(t>=1.5f)perf?.Sample(t);
             if(me!=null && me.Alive && phase==Phase.Match){
                 b.maxRoll=Mathf.Max(b.maxRoll,Mathf.Abs(Mathf.DeltaAngle(view.transform.eulerAngles.z,0)));
@@ -218,6 +238,8 @@ namespace Skybreak
                 ScreenCapture.CaptureScreenshot(Path.Combine(Directory.GetCurrentDirectory(),"frame-"+(++b.shot).ToString("D2")+".png"));
             }
             if(t<b.until)return;
+            if(b.tactical)
+                Debug.Log($"[TACTICAL] stage={stage} mode={matchMode} tab={b.tabUpdates}/{b.tabFrames} pinned={b.pinnedUpdates}/{b.pinnedFrames} base={b.baseBuilds} esc={b.closedWithEsc} m={b.closedWithM} missingGlyphs={b.missingGlyphs} spans={mapSpanCount}");
             int n=b.count;
             if(n>0){
                 for(int i=0;i<b.slowCount;i++){

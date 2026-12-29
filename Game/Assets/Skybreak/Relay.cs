@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
@@ -72,7 +71,7 @@ namespace Skybreak
             return 0;
         }
         static readonly int[] Mag = { 30, 7, 40, 12, 5, 12, 1, 2 };
-        static readonly float[] Delay = { .108f, .78f, .075f, .31f, 1.38f, .16f, .42f, .85f };
+        static readonly float[] Delay = { .108f, .78f, .075f, .31f, 1.38f, .21f, .42f, .85f };
         static readonly float[] ReloadTime = { 1.55f, 2.12f, 1.38f, 1.88f, 2.35f, 1.35f, 1f, 1f };
         const float StandHeight = 1.80f, CrouchHeight = 1.22f, StandEye = 1.59f, CrouchEye = 1.10f;
         int choice, stage;
@@ -94,6 +93,7 @@ namespace Skybreak
             public float yaw, pitch;
             public bool sprint, crouch, jump, attack, focus, reload;
             public int gun;
+            public int triggerId;
             public float grenadeCharge;
         }
 
@@ -102,7 +102,18 @@ namespace Skybreak
         internal struct AssistEntry { public int attackerId, damage; public float lastHitTime; }
         sealed class Pilot
         {
-            public int id, peer, life, kills, deaths, assists, hp, gun, primaryGun, queuedPrimary = -1, streak, faction;
+            public int id, peer, life, kills, deaths, assists, hp, primaryGun, queuedPrimary = -1, streak, faction;
+            int equippedGun;
+            public int gun
+            {
+                get => equippedGun;
+                set
+                {
+                    if (equippedGun == value) return;
+                    equippedGun = value;
+                    ResetRecoil();
+                }
+            }
             public int shotsFired, shotsHit, headKills, bestStreak, damageDealt;
             public int[] clip = new int[Weapons], stock = new int[Weapons];
             public float[] weaponCool = new float[Weapons];
@@ -112,6 +123,8 @@ namespace Skybreak
             public float lastHistoryTime = -1f, rttEstimate;
             public bool held, heldAlt;
             public float yaw, pitch, fall, cool, shield, respawn, reload, sinceHurt, pace, steps, lastPacket, crouchBlend, mapRevealUntil;
+            public float recoilHeat, recoilHeatHold, ballisticHeat;
+            public int burstShots;
             public Vector3 move, targetPos, correction;
             public float targetYaw, targetPitch;
             public string name;
@@ -128,6 +141,12 @@ namespace Skybreak
             public Vector3 Eye => Pos + Vector3.up * Mathf.Lerp(StandEye, CrouchEye, crouchBlend);
             public Vector3 Aim => Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
             public bool Alive => hp > 0;
+            public bool RevealedByShot => Time.time < mapRevealUntil;
+            public void ResetRecoil()
+            {
+                recoilHeat = recoilHeatHold = ballisticHeat = 0f;
+                burstShots = 0;
+            }
             public void ClearAssists() => Array.Clear(assistLedger, 0, assistLedger.Length);
             public void Place(Vector3 at)
             {
@@ -145,6 +164,7 @@ namespace Skybreak
         Phase phase;
         Panel panel;
         bool pause, hosting, client, firstRunIntro, mapOpen;
+        bool TacticalMapVisible => phase == Phase.Match && !pause && (mapOpen || scores.IsPressed());
         int firstRunStep;
         bool playing => phase == Phase.Match || phase == Phase.Podium;
         int botCount = 3, practiceBots = 3, goal = 12, tdmGoal = 25, difficulty = 1, matchDifficulty, round, nextId, selected, lastWeapon = WeaponKnife, campaignStage = -1, campaignLastStars;
@@ -183,6 +203,8 @@ namespace Skybreak
             cachedSummaryKills = -1;
             cachedMatchSummary = "";
         }
+        static int CombatPercent(int part, int total) =>
+            total > 0 ? Mathf.Clamp(Mathf.RoundToInt(part * 100f / total), 0, 100) : 0;
         internal string GetPodiumSummaryText()
         {
             if (me == null) return "命中率 0% · 爆头率 0% · 最高连杀 0 · 总伤害 0";
@@ -191,8 +213,8 @@ namespace Skybreak
                 cachedSummaryStreak == me.bestStreak && cachedSummaryDmg == me.damageDealt &&
                 !string.IsNullOrEmpty(cachedMatchSummary))
                 return cachedMatchSummary;
-            int acc = me.shotsFired > 0 ? Mathf.Clamp(Mathf.RoundToInt(me.shotsHit * 100f / me.shotsFired), 0, 100) : 0;
-            int hs = me.kills > 0 ? Mathf.Clamp(Mathf.RoundToInt(me.headKills * 100f / me.kills), 0, 100) : 0;
+            int acc = CombatPercent(me.shotsHit, me.shotsFired);
+            int hs = CombatPercent(me.headKills, me.kills);
             cachedSummaryKills = me.kills;
             cachedSummaryShots = me.shotsFired;
             cachedSummaryHits = me.shotsHit;
@@ -219,7 +241,7 @@ namespace Skybreak
         System.Random rng = new System.Random();
         float Rand(float low, float high) => Mathf.Lerp(low, high, (float)rng.NextDouble());
         InputActionMap actions;
-        InputAction walk, look, jump, fire, scope, run, crouchAction, reload, primary, second, third, fourth, fifth, sixth, seventh, eighth, quickSwitch, inspect, wheel, escape, scores, enter;
+        InputAction walk, look, jump, fire, scope, run, crouchAction, reload, primary, second, third, fourth, fifth, sixth, seventh, eighth, quickSwitch, inspect, wheel, escape, scores, toggleMap, enter;
         Vector2 mouseTurn;
         float Dt => Mathf.Min(.055f, Time.deltaTime);
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -315,7 +337,7 @@ namespace Skybreak
             primary = Key("1"); second = Key("2"); third = Key("3"); fourth = Key("4");
             fifth = Key("5"); sixth = Key("6"); seventh = Key("7"); eighth = Key("8");
             quickSwitch = Key("q"); inspect = Key("f");
-            scores = Key("tab"); enter = Key("enter");
+            scores = Key("tab"); toggleMap = Key("m"); enter = Key("enter");
             fire = actions.AddAction("Fire", InputActionType.Button, "<Mouse>/leftButton");
             scope = actions.AddAction("Aim", InputActionType.Button, "<Mouse>/rightButton");
             wheel = actions.AddAction("Cycle", InputActionType.PassThrough, "<Mouse>/scroll/y");
@@ -485,7 +507,7 @@ namespace Skybreak
             Restart();
             Debug.Log("[Skybreak] Campaign stage=" + stageIndex + " map=" + cfg.mapIndex + " bots=" + cfg.botCount + " diff=" + cfg.difficulty + " goal=" + cfg.killGoal);
         }
-        void Begin(bool host)
+        void Begin(bool host, int goalOverride = 0)
         {
             Home(); Save(); hosting = host;
             if (starts == null || starts.Length < 2) { Home("场地资源不完整，请重新选择战场"); return; }
@@ -495,7 +517,8 @@ namespace Skybreak
             matchFfaRule = matchMode == 0 ? CurrentFfaRuleBits : 0;
             if (campaignStage < 0)
             {
-                goal = matchMode == 1 ? tdmGoal : 12;
+                // Probes need the requested goal before Restart publishes the first snapshot.
+                goal = goalOverride > 0 ? goalOverride : matchMode == 1 ? tdmGoal : 12;
                 matchDifficulty = difficulty;
             }
             if (host && !OpenHost()) return;
@@ -566,6 +589,7 @@ namespace Skybreak
                 if (value > best) { pos = candidate; best = value; }
             }
             p.held = p.heldAlt = p.tap = p.grounded = false; p.jump.Reset(); p.slide.Reset(); p.life++; p.hp = 100;
+            p.mapRevealUntil = 0f;
             p.crouch = false; p.crouchBlend = 0f;
             p.motor.height = StandHeight; p.motor.center = new Vector3(0, StandHeight * .5f, 0);
             for (int w = 0; w < Weapons; w++)
@@ -597,6 +621,7 @@ namespace Skybreak
             }
             p.gun = p.primaryGun;
             p.shield = 2.1f; p.respawn = p.reload = p.fall = p.sinceHurt = p.streak = 0;
+            p.ResetRecoil();
             p.ClearAssists();
             p.cool = .28f; p.move = Vector3.zero; p.pace = 0; p.sprint = p.focus = false;
             if (p == me && p.life == 1 && round == 1 && starts.Length >= 7 && !useTeamZone) pos = starts[6];
@@ -620,6 +645,8 @@ namespace Skybreak
             CancelInspect();
             combatFeedback.ResetAll();
             respawnFade = p.life > 1 ? .22f : 0;
+            p.ResetRecoil();
+            pendingFire.Clear(); nextTriggerId = p.command.triggerId = 0;
             predictedShot = aimBloom = 0; p.jump.Reset(); p.slide.Reset(); feel.Reset(); ResetInputClock();
             mouseGuard = Time.unscaledTime + .16f; sound.Cue("spawn");
         }
@@ -702,7 +729,23 @@ namespace Skybreak
             Debug.Log("[Skybreak] Round " + round + " winnerSlot=" + first.id + " kills=" + first.kills);
             SendSnapshot();
         }
-        List<Pilot> Ranks() => roster.OrderByDescending(p => p.kills).ThenBy(p => p.deaths).ThenBy(p => p.id).ToList();
+        readonly List<Pilot> rankScratch = new List<Pilot>(Capacity);
+        static readonly Comparison<Pilot> RankOrder = CompareRank;
+        static int CompareRank(Pilot a, Pilot b)
+        {
+            int cmp = b.kills.CompareTo(a.kills);
+            if (cmp != 0) return cmp;
+            cmp = a.deaths.CompareTo(b.deaths);
+            if (cmp != 0) return cmp;
+            return a.id.CompareTo(b.id);
+        }
+        List<Pilot> Ranks()
+        {
+            rankScratch.Clear();
+            for (int i = 0; i < roster.Count; i++) rankScratch.Add(roster[i]);
+            rankScratch.Sort(RankOrder);
+            return rankScratch;
+        }
         void SelectWeapon(int next)
         {
             next = Mathf.Clamp(next, 0, Weapons - 1);
@@ -950,8 +993,7 @@ namespace Skybreak
                     else if (phase != Phase.Home) Home();
                 }
             }
-            if (phase == Phase.Match && !pause && me != null && me.Alive && !InTeamIntro &&
-                Keyboard.current != null && Keyboard.current.mKey.wasPressedThisFrame)
+            if (phase == Phase.Match && !pause && me != null && me.Alive && !InTeamIntro && toggleMap.WasPressedThisFrame())
             {
                 mapOpen = !mapOpen;
                 sound?.Cue("click");
@@ -1043,7 +1085,7 @@ namespace Skybreak
             var input = ReadControls(me);
             if (client)
             {
-                if (me.Alive) { Move(me, input, dt); PredictEffects(me, input, dt); }
+                if (me.Alive) { Move(me, input, dt); input = PredictEffects(me, input, dt); }
                 Submit(input);
                 TickGrenades(dt);
                 foreach (var p in roster) if (p != me)
@@ -1051,6 +1093,7 @@ namespace Skybreak
                         p.body.position = Vector3.Lerp(p.Pos, p.targetPos, 1 - Mathf.Exp(-dt * 21));
                         p.yaw = Mathf.LerpAngle(p.yaw, p.targetYaw, 1 - Mathf.Exp(-dt * 21));
                         p.pitch = Mathf.LerpAngle(p.pitch, p.targetPitch, 1 - Mathf.Exp(-dt * 21));
+                        p.crouchBlend = Mathf.MoveTowards(p.crouchBlend, p.crouch ? 1f : 0f, dt * 10f);
                     }
             }
             else

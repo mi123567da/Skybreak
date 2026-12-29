@@ -26,6 +26,10 @@ function Invoke-RepositoryCheck {
     & (Join-Path $root 'Tools/VerifyRepository.ps1') -Project $root
 }
 
+function Invoke-AssetAudit {
+    & (Join-Path $root 'Tools/AssetLoadingAudit.ps1') -Project $root | Out-Null
+}
+
 function Invoke-LogicCheck {
     $verify = Join-Path $root 'Tests/Verify.ps1'
     if ($UnityData) {
@@ -54,7 +58,10 @@ function Invoke-RoomCheck {
 }
 
 switch ($Task) {
-    'Static' { Invoke-CiStep 'Repository static checks' { Invoke-RepositoryCheck } }
+    'Static' {
+        Invoke-CiStep 'Repository static checks' { Invoke-RepositoryCheck }
+        Invoke-CiStep 'Asset loading audit' { Invoke-AssetAudit }
+    }
     'Logic' { Invoke-CiStep 'Logic regression' { Invoke-LogicCheck } }
     'Wire' { Invoke-CiStep 'TCP wire regression' { Invoke-WireCheck } }
     'UnityCompile' {
@@ -64,6 +71,7 @@ switch ($Task) {
     'RoomSmoke' { Invoke-CiStep 'Local room smoke' { Invoke-RoomCheck } }
     'All' {
         Invoke-CiStep 'Repository static checks' { Invoke-RepositoryCheck }
+        Invoke-CiStep 'Asset loading audit' { Invoke-AssetAudit }
         Invoke-CiStep 'Logic regression' { Invoke-LogicCheck }
         Invoke-CiStep 'TCP wire regression' { Invoke-WireCheck }
     }

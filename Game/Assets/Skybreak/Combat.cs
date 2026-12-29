@@ -20,12 +20,26 @@ namespace Skybreak
         static readonly string[] FeedWeaponTags = { "[AX-30]", "[SG-7]", "[VX-45]", "[MR-12]", "[SR-9]", "[P-19]", "[BF-1]", "[HE-1]" };
         readonly List<Elim> feed = new List<Elim>(6);
         float predictedShot, aimBloom, pierceUntil, streakBannerUntil, assistUntil, shutdownUntil;
+        // Each press gets an id for this life. Automatic fire shares the id, with
+        // one entry per predicted round. TCP preserves order within a press.
+        int nextTriggerId;
+        readonly Queue<(int triggerId, int gun)> pendingFire = new Queue<(int, int)>(16);
+        bool ConsumePrediction(int triggerId, int weapon)
+        {
+            // Once a later press fires, earlier unmatched predictions were rejected.
+            while (pendingFire.Count > 0 && pendingFire.Peek().triggerId < triggerId)
+                pendingFire.Dequeue();
+            if (pendingFire.Count == 0 || pendingFire.Peek().triggerId != triggerId ||
+                pendingFire.Peek().gun != weapon) return false;
+            pendingFire.Dequeue();
+            return true;
+        }
         int shotsSeen, ownShots, contacts, totalKills, lastDamage, pierceCount, streakBannerCount;
         string assistVictim = "", shutdownVictim = "";
         bool lastKillShutdown;
         const float VxFalloffStart = 10f, VxFalloffSpan = 16f;
         const float SgFalloffStart = 10f, SgFalloffSpan = 12f;
-        const float PistolFalloffStart = 18f, PistolFalloffSpan = 22f;
+        const float PistolFalloffStart = 12f, PistolFalloffSpan = 16f;
         const float HumanSightRange = 95f;
         const float HumanFovCos = 0.64f; // 约 100° 水平可视角，与玩家默认 68° 垂直 FOV (16:9) 一致
         const float MeleeSlashRange = 2.45f, MeleeThrustRange = 2.65f;
@@ -44,7 +58,8 @@ namespace Skybreak
         internal const int AssistMinDamage = 35;
         internal const int ShutdownMinStreak = 3;
         internal const float MaxLagComp = 0.20f;
-        struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; public TrailRenderer trail; }
+        internal const float GrenadePredictTimeout = 0.45f;
+        struct Grenade { public Pilot owner; public Vector3 pos, vel; public float fuse; public Transform visual; public TrailRenderer trail; public bool predicted; public float spawnedAt; }
         readonly List<Grenade> grenades = new List<Grenade>(8);
         readonly Stack<Transform> grenadePool = new Stack<Transform>(8);
 
@@ -77,8 +92,8 @@ namespace Skybreak
                     switch (zone) { case HitZone.Head: return 108; case HitZone.Chest: return 56; case HitZone.Abdomen: return 53; case HitZone.Thigh: return 48; default: return 42; }
                 case WeaponSniper: // SR-9 穿甲大狙：全部位一枪致死，直线穿透多名敌人
                     switch (zone) { case HitZone.Head: return 180; case HitZone.Chest: return 115; case HitZone.Abdomen: return 105; case HitZone.Thigh: return 105; default: return 100; }
-                case WeaponPistol: // P-19 战术半自动手枪（18m 起距衰减）
-                    switch (zone) { case HitZone.Head: return 62; case HitZone.Chest: return 32; case HitZone.Abdomen: return 28; case HitZone.Thigh: return 22; default: return 18; }
+                case WeaponPistol: // P-19 战术半自动手枪（12m 起距衰减，副武器补刀定位）
+                    switch (zone) { case HitZone.Head: return 42; case HitZone.Chest: return 21; case HitZone.Abdomen: return 19; case HitZone.Thigh: return 15; default: return 13; }
                 case WeaponKnife: // BF-1 蝴蝶刀
                     return zone == HitZone.Backstab ? MeleeBackstabDamage : MeleeSlashDamage;
                 case WeaponGrenade: // HE-1 破片手雷
@@ -255,10 +270,14 @@ namespace Skybreak
             brain.evadeUntil = Time.time + skill.evadeDur;
         }
 
-        void PredictEffects(Pilot p, Intent i, float dt)
+        Intent PredictEffects(Pilot p, Intent i, float dt)
         {
+            i.triggerId = !i.attack ? 0 : p.command.triggerId > 0 && p.command.gun == i.gun
+                ? p.command.triggerId : ++nextTriggerId;
             p.command = i;
             predictedShot -= dt;
+            if (p.reload > 0f) p.ResetRecoil();
+            else CoolRecoilFeedback(p, dt);
             if (IsMelee(p.gun))
             {
                 bool slash = i.attack && !p.held;
@@ -269,26 +288,50 @@ namespace Skybreak
                     predictedShot = thrust ? MeleeThrustDelay : MeleeSlashDelay;
                     Kick(p, thrust);
                 }
-                return;
+                return i;
             }
             if (IsGrenade(p.gun))
             {
-                bool toss = (i.attack && !p.held) || (i.focus && !p.heldAlt);
+                bool nadeTrigger = i.attack && !p.held;
+                bool nadeAltTrigger = i.focus && !p.heldAlt;
                 p.held = i.attack; p.heldAlt = i.focus;
-                if (toss && p.cool <= .05f && predictedShot <= 0 && p.clip[WeaponGrenade] > 0 && p.gun == i.gun)
+                if ((nadeTrigger || nadeAltTrigger) && p.cool <= .05f && predictedShot <= 0 && p.clip[WeaponGrenade] > 0 && p.gun == i.gun)
                 {
+                    bool lob = nadeAltTrigger && !nadeTrigger;
                     predictedShot = Delay[WeaponGrenade];
+                    Vector3 eye = p.Eye;
+                    Vector3 start = ComputeGrenadeStart(eye, p.Aim);
+                    if (Physics.SphereCast(eye, 0.08f, p.Aim, out var wallBlock, GrenadeStartOffset, WorldStaticMask, QueryTriggerInteraction.Ignore))
+                        start = eye + p.Aim * Mathf.Max(0.08f, wallBlock.distance - 0.06f);
+                    Vector3 velocity = ComputeGrenadeVelocity(p.Aim, p.move, lob, i.grenadeCharge);
+                    SpawnGrenade(p, start, velocity, GrenadeFuse, true);
                     gun.ThrowRelease();
                     sound.Cue("nade_throw");
                 }
-                return;
+                return i;
             }
             bool trigger = i.attack && (!IsSemiAuto(p.gun) || !p.held);
             p.held = i.attack; p.heldAlt = i.focus;
             if (trigger && p.reload <= 0 && p.cool <= .05f && p.clip[p.gun] > 0 && predictedShot <= 0 && p.gun == i.gun)
             {
-                predictedShot = Delay[p.gun]; Kick(p, false);
+                predictedShot = Delay[p.gun];
+                pendingFire.Enqueue((i.triggerId, p.gun));
+                Kick(p, false);
+                AddRecoilFeedback(p);
             }
+            return i;
+        }
+        static void AddRecoilFeedback(Pilot p)
+        {
+            p.recoilHeat = Mathf.Min(1f, p.recoilHeat + FeelSpring.GetBallistics(p.gun).HeatPerShot);
+            // Hold heat through the next shot at normal cadence for rapid-fire weapons.
+            p.recoilHeatHold = Mathf.Min(.35f, Delay[p.gun] + .05f);
+        }
+        static void CoolRecoilFeedback(Pilot p, float dt)
+        {
+            if (p.recoilHeat <= 0f) return;
+            float coolingTime = p.recoilHeatHold > 0f ? TickWeaponTimer(ref p.recoilHeatHold, dt) : dt;
+            p.recoilHeat = Mathf.Max(0f, p.recoilHeat - FeelSpring.GetBallistics(p.gun).HeatDecayPerSec * coolingTime);
         }
         static bool IsLowAmmo(int weapon, int clip)
         {
@@ -308,7 +351,7 @@ namespace Skybreak
             }
             float factor = p.gun == 0 ? 1 : p.gun == 1 ? 2.15f : p.gun == 2 ? .85f : p.gun == WeaponSniper ? 2.4f : p.gun == WeaponPistol ? 1.15f : 1.55f;
             aimBloom = Mathf.Min(1, aimBloom + .42f * factor * (p.crouch ? .75f : 1f));
-            feel.PunchWeapon(p.gun, ad, p.crouchBlend);
+            feel.PunchWeapon(p.gun, ad, p.crouchBlend, p.recoilHeat);
             gun.Fire();
             sound.Shot(p.Eye, p.gun, true);
             if (p.gun == WeaponSniper) sound.Cue("bolt");
@@ -331,6 +374,13 @@ namespace Skybreak
             p.shield = Mathf.Max(0, p.shield - dt);
             for (int n = 0; n < Weapons; n++)
                 if (p.weaponCool[n] > 0) p.weaponCool[n] = Mathf.Max(0, p.weaponCool[n] - dt);
+            CoolRecoilFeedback(p, dt);
+            if (p.ballisticHeat > 0f)
+            {
+                float decay = FeelSpring.GetBallistics(p.gun).HeatDecayPerSec;
+                p.ballisticHeat = Mathf.Max(0f, p.ballisticHeat - decay * dt);
+                if (p.ballisticHeat <= 0.03f) p.burstShots = 0;
+            }
 
             // 服务端/主机强校验：根据当前模式（全装备/仅主武器、死后可换/局内切主枪）校验武器合法性
             int reqGun = Mathf.Clamp(input.gun, 0, Weapons - 1);
@@ -417,12 +467,15 @@ namespace Skybreak
             if ((input.reload || p.clip[w] == 0 && p.cool <= 0) && p.stock[w] > 0 && p.clip[w] < Mag[w])
             {
                 p.reload = ReloadTime[w] - (input.reload ? 0 : carry);
+                p.ResetRecoil();
                 if (p == me) sound.Cue("reload");
                 return;
             }
             if (!trigger || p.cool > 0 || p.clip[w] <= 0) return;
             p.shield = 0; p.clip[w]--; p.cool = Delay[w] - carry; p.weaponCool[w] = p.cool;
-            Shoot(p);
+            // A short tap may already have been released when the host steps.
+            var source = p.tap && p.press.gun == w ? p.press : input;
+            Shoot(p, source.gun == w ? source.triggerId : 0);
             if (w == WeaponSniper)
             {
                 p.focus = false;
@@ -650,10 +703,32 @@ namespace Skybreak
             }
         }
 
-        void SpawnGrenade(Pilot owner, Vector3 start, Vector3 velocity, float fuse)
+        void SpawnGrenade(Pilot owner, Vector3 start, Vector3 velocity, float fuse, bool predicted = false)
         {
             var vis = AcquireGrenadeVisual(start, out var trail);
-            grenades.Add(new Grenade { owner = owner, pos = start, vel = velocity, fuse = fuse, visual = vis, trail = trail });
+            grenades.Add(new Grenade { owner = owner, pos = start, vel = velocity, fuse = fuse, visual = vis, trail = trail, predicted = predicted, spawnedAt = Time.unscaledTime });
+        }
+
+        void ReconcileOrSpawnGrenade(Vector3 start, Vector3 velocity, float fuse)
+        {
+            float now = Time.unscaledTime;
+            for (int i = 0; i < grenades.Count; i++)
+            {
+                var g = grenades[i];
+                if (!g.predicted || now - g.spawnedAt > GrenadePredictTimeout) continue;
+                if ((g.pos - start).sqrMagnitude <= 36f)
+                {
+                    g.owner = null;
+                    g.pos = start;
+                    g.vel = velocity;
+                    g.fuse = fuse;
+                    g.predicted = false;
+                    if (g.visual != null) g.visual.position = start;
+                    grenades[i] = g;
+                    return;
+                }
+            }
+            SpawnGrenade(null, start, velocity, fuse);
         }
 
         internal static Vector3 ComputeGrenadeStart(Vector3 eye, Vector3 aim) => eye + aim * GrenadeStartOffset;
@@ -692,9 +767,16 @@ namespace Skybreak
         void TickGrenades(float dt)
         {
             if (grenades.Count == 0) return;
+            float now = Time.unscaledTime;
             for (int i = grenades.Count - 1; i >= 0; i--)
             {
                 var g = grenades[i];
+                if (g.predicted && now - g.spawnedAt > GrenadePredictTimeout)
+                {
+                    ReleaseGrenadeVisual(g.visual, g.trail);
+                    grenades.RemoveAt(i);
+                    continue;
+                }
                 g.fuse -= dt;
                 g.vel.y -= GrenadeGravity * dt;
                 Vector3 step = g.vel * dt;
@@ -800,15 +882,17 @@ namespace Skybreak
         readonly int[] hits = new int[Capacity];
         readonly int[] headHits = new int[Capacity];
         readonly HitZone[] hitZones = new HitZone[Capacity];
-        void Shoot(Pilot p)
+        void Shoot(Pilot p, int triggerId = 0)
         {
-            p.mapRevealUntil = Time.time + 1.5f;
             p.shotsFired++;
             var origin = p.Eye; int w = p.gun;
             // Resolve the first ray from the press without changing the pilot's
             // latest pose. Damage can publish the final snapshot inside Shoot.
             var aim = p.tap && p.press.gun == w ? p.press :
                 new Intent { yaw = p.yaw, pitch = p.pitch, focus = p.focus };
+            var ballistics = FeelSpring.GetBallistics(w);
+            FeelSpring.ComputeShotPattern(w, p.burstShots, p.ballisticHeat, aim.focus, p.crouch, p.grounded, p.pace,
+                out float spread, out float recoilPitch, out float recoilYaw);
             int count = w == 1 ? 9 : 1;
             bool shieldHit = false;
             System.Array.Clear(hits, 0, Capacity);
@@ -816,16 +900,34 @@ namespace Skybreak
             System.Array.Clear(hitZones, 0, Capacity);
             for (int i = 0; i < count; i++)
             {
-                float spread = w == 1 ? (aim.focus ? 3.65f : 5.55f) :
-                    w == 2 ? (aim.focus ? .32f : .82f) + p.pace * .51f :
-                    w == 3 ? (aim.focus ? 0 : 1.42f) + p.pace * .18f :
-                    w == WeaponSniper ? (aim.focus ? 0f : 4.25f + p.pace * 1.15f) :
-                    w == WeaponPistol ? (aim.focus ? .14f : .42f) + p.pace * .28f :
-                    (aim.focus ? .10f : .32f) + p.pace * .32f;
-                if (p.crouch) spread *= 0.70f;
-                var ang = Random.insideUnitCircle * spread;
-                if (i == 0 && w == 1) ang = Vector2.zero;
-                var ray = Quaternion.Euler(aim.pitch + ang.y, aim.yaw + ang.x, 0) * Vector3.forward;
+                Vector2 ang;
+                if (w == 1)
+                {
+                    if (i == 0)
+                    {
+                        ang = Vector2.zero;
+                    }
+                    else
+                    {
+                        // SG-7 其余 8 颗弹丸按 8 等分扇区 + 轻微抖动均匀分布，避免聚团偏空。
+                        var jitter = Random.insideUnitCircle;
+                        if (jitter.x * jitter.x + jitter.y * jitter.y < 1e-8f)
+                        {
+                            ang = Vector2.zero;
+                        }
+                        else
+                        {
+                            float sectorAngle = ((i - 1) * 0.78539816f) + jitter.x * 0.22f;
+                            float radius = spread * Mathf.Clamp(0.50f + (i % 2) * 0.26f + jitter.y * 0.22f, 0.28f, 1.0f);
+                            ang = new Vector2(Mathf.Cos(sectorAngle) * radius, Mathf.Sin(sectorAngle) * radius);
+                        }
+                    }
+                }
+                else
+                {
+                    ang = Random.insideUnitCircle * spread;
+                }
+                var ray = Quaternion.Euler(aim.pitch + recoilPitch + ang.y, aim.yaw + recoilYaw + ang.x, 0) * Vector3.forward;
                 float wallDist = 95; Vector3 normal = Vector3.zero;
                 if (Physics.Raycast(origin, ray, out var hit, 95, WorldStaticMask, QueryTriggerInteraction.Ignore))
                 {
@@ -850,7 +952,7 @@ namespace Skybreak
                         if ((byte)z > (byte)hitZones[k]) hitZones[k] = z;
                     }
                     if (p == me && !client && !shieldHit && HitPilotShield(origin, ray, wallDist, p)) shieldHit = true;
-                    EmitShot(p, origin + wallDist * ray, anyHit ? -ray : normal, anyHit, i == 0);
+                    EmitShot(p, origin + wallDist * ray, anyHit ? -ray : normal, anyHit, i == 0, triggerId);
                 }
                 else
                 {
@@ -873,12 +975,12 @@ namespace Skybreak
                         else if (w == 1 && distance > SgFalloffStart)
                             raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .45f, (distance - SgFalloffStart) / SgFalloffSpan));
                         else if (w == WeaponPistol && distance > PistolFalloffStart)
-                            raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .65f, (distance - PistolFalloffStart) / PistolFalloffSpan));
+                            raw = Mathf.RoundToInt(raw * Mathf.Lerp(1f, .52f, (distance - PistolFalloffStart) / PistolFalloffSpan));
                         hits[index] += raw;
                         if (bestZone == HitZone.Head) headHits[index] += raw;
                         if ((byte)bestZone > (byte)hitZones[index]) hitZones[index] = bestZone;
                     }
-                    if (w == 0 || i < 4 || index >= 0) EmitShot(p, origin + distance * ray, normal, index >= 0, i == 0);
+                    if (w == 0 || i < 4 || index >= 0) EmitShot(p, origin + distance * ray, normal, index >= 0, i == 0, triggerId);
                 }
             }
             if (shieldHit) combatFeedback.RecordHit(HitKind.Shielded, 0);
@@ -887,11 +989,14 @@ namespace Skybreak
             for (int k = 0; k < roster.Count && phase == Phase.Match; k++)
                 if (hits[k] > 0)
                 {
-                    anyEnemyHit = true;
+                    // Damage can end the round and send the podium immediately.
+                    if (!anyEnemyHit) { p.shotsHit++; anyEnemyHit = true; }
                     HitZone finalZone = (w == 1 && hitZones[k] == HitZone.Head && headHits[k] * 2 < hits[k]) ? HitZone.Chest : hitZones[k];
                     Damage(p, roster[k], hits[k], finalZone, w);
                 }
-            if (anyEnemyHit) p.shotsHit++;
+            p.ballisticHeat = Mathf.Min(1f, p.ballisticHeat + ballistics.HeatPerShot);
+            p.burstShots++;
+            AddRecoilFeedback(p);
             int shotKills = p.kills - killsBefore;
             if (w == WeaponSniper && p == me && shotKills >= 2)
             {
@@ -1026,13 +1131,27 @@ namespace Skybreak
             }
         }
 
-        void ShowShot(Pilot p, Vector3 end, Vector3 normal, bool flesh, bool main)
+        void ShowShot(Pilot p, Vector3 end, Vector3 normal, bool flesh, bool main, int weapon, int triggerId)
         {
             if (main)
             {
                 shotsSeen++;
-                if (p == me) { ownShots++; if (!client || predictedShot < -.05f) Kick(p, false); }
-                else { p.rig.Fire(); sound.Shot(p.Eye, p.gun, false); }
+                p.mapRevealUntil = Time.time + 1.5f;
+                if (p == me)
+                {
+                    ownShots++;
+                    if (!client) Kick(p);
+                    else if (!ConsumePrediction(triggerId, weapon) && p.Alive && p.gun == weapon)
+                    {
+                        // An unpredicted round still gets feedback. Don't predict it
+                        // again on the very next frame of the same held trigger.
+                        Kick(p);
+                        AddRecoilFeedback(p);
+                        if (triggerId != 0 && triggerId == p.command.triggerId)
+                            predictedShot = Mathf.Max(predictedShot, Delay[weapon]);
+                    }
+                }
+                else { if (p.gun == weapon) p.rig.Fire(); sound.Shot(p.Eye, weapon, false); }
             }
             if (client && p == me && !flesh)
             {
@@ -1041,8 +1160,8 @@ namespace Skybreak
                     combatFeedback.RecordHit(HitKind.Shielded, 0);
             }
             var muzzle = p == me ? gun.Muzzle : p.rig.Muzzle;
-            if ((muzzle - p.Eye).sqrMagnitude > 5) muzzle = p.Eye + p.Aim * .6f;
-            effects.Shot(muzzle, end, normal, flesh, p.gun, p == me);
+            if (p.gun != weapon || (muzzle - p.Eye).sqrMagnitude > 5) muzzle = p.Eye + p.Aim * .6f;
+            effects.Shot(muzzle, end, normal, flesh, weapon, p == me);
         }
 
         void ShowHit(Pilot a, Pilot b, int damage, int weapon, HitZone zone, bool died)

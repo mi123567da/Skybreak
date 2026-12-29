@@ -7,10 +7,10 @@ namespace Skybreak
     {
         // Reuse the small numeric labels that otherwise allocate on every HUD update.
         static readonly string[] Padded=Labels("00"), Plain=Labels("0"), Reserve=Labels("0","/  ");
-        static string[] Labels(string format,string prefix="")
+        static string[] Labels(string format,string prefix="",string suffix="")
         {
             var labels=new string[201];
-            for(int i=0;i<labels.Length;i++)labels[i]=prefix+i.ToString(format);
+            for(int i=0;i<labels.Length;i++)labels[i]=prefix+i.ToString(format)+suffix;
             return labels;
         }
         static string Number(int n)=>n>=0 && n<Plain.Length ? Plain[n] : n.ToString();
@@ -25,14 +25,11 @@ namespace Skybreak
         static readonly Color FeedHeadColor=new Color32(255,118,56,255);
         static readonly Color MvpGold=new Color32(255,206,68,255);
         readonly string[] slots=new string[Weapons];
-        int lastSec=-1,lastGoal=-1,lastTenths=-1;
-        string clockLabel,goalLabel,spawnLabel;
+        int lastSec=-1,lastGoal=-1,lastTenths=-1,lastBoardStage=-1,lastBoardRound=-1;
+        string clockLabel,goalLabel,spawnLabel,boardSubLabel;
         void DrawBattle()
         {
             float x=W*.5f,y=H*.5f;
-            bool end=phase==Phase.Podium;
-            if(end || scores.IsPressed() || mapOpen){Board(end);return;}
-            if(!batching)return;
             float hurt=Mathf.Clamp01(damageFx*2);
             float lowHpPulse=me.hp<=30?(.10f+.08f*(0.5f+0.5f*Mathf.Sin(Time.unscaledTime*6.5f))):0f;
             if(me.Alive && flashLevel>0 && (hurt>0 || me.hp<=30))
@@ -282,112 +279,142 @@ namespace Skybreak
             int optic=WeaponOpticOf(gunIndex);
             int effectiveOptic=optic>0?optic:(gunIndex==4?4:(gunIndex==3?2:1));
             if(melee || utility){
-                float dot=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.85f));
-                Box(x-dot*.3f,y-dot*.3f,dot*.6f,dot*.6f,aimColor);
+                DrawCrosshairStyle(x,y,0f,aimColor,1,1f);
                 if(utility && grenadeCharging){
                     Box(x-46,y+28,92,5,A(Ink,.82f));
                     Box(x-46,y+28,92*grenadeCharge,5,Acid);
                     Txt("蓄力",x-46,y+35,92,20,12,Acid,1,1,true);
                 }
             }else if(HudSizing.UseHipReticle(ad)){
-                float dist=(6+(gunIndex==1?17:gunIndex==4?20:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*11+me.pace*6)*crosshairSize;
-                float gap=HudSizing.MinimumPixels(dist,scale,4f);
-                float length=HudSizing.MinimumPixels(8f*crosshairSize,scale,6f);
-                float outerWidth=HudSizing.MinimumPixels(4f*crosshairSize,scale,2f);
-                float innerWidth=HudSizing.MinimumPixels(2f*crosshairSize,scale,1f);
-                for(int k=0;k<4;k++){
-                    Vector2 dir=k==0?Vector2.left:k==1?Vector2.right:k==2?Vector2.up:Vector2.down;
-                    var a=new Vector2(x,y)+dir*gap;var b=a+dir*length;
-                    Line(a,b,outerWidth,A(Ink,.78f));Line(a,b,innerWidth,aimColor);
-                }
-                float dot=HudSizing.MinimumPixels(5f*crosshairSize,scale,2f);
-                float innerDot=HudSizing.MinimumPixels(3f*crosshairSize,scale,1f);
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(Ink,.8f));
-                Box(x-innerDot*.5f,y-innerDot*.5f,innerDot,innerDot,aimColor);
+                var wb=FeelSpring.GetBallistics(gunIndex);
+                float airBonus=me.grounded?0f:wb.AirSpread*2.4f;
+                float heatBonus=me.recoilHeat*wb.MaxHeatSpread*6.5f;
+                float dist=(6+(gunIndex==1?17:gunIndex==4?20:gunIndex==3?9:gunIndex==2?4:0)+aimBloom*9+heatBonus+airBonus+me.pace*6)*crosshairSize;
+                DrawCrosshairStyle(x,y,dist,aimColor,crosshairStyle,1f);
             }else if(effectiveOptic==4){
-                // 8× 狙击镜：密位刻度细十字 + 暗边高亮中心点（暗部敌人轮廓也能清晰锁定）。
+                // 8× 狙击镜：像素对齐密位刻度细十字 + 暗边高亮中心点。
+                float s=Mathf.Max(scale,.01f), inv=1f/s;
+                float cx=Mathf.Round(x*s)*inv, cy=Mathf.Round(y*s)*inv;
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
-                float lineW=HudSizing.MinimumPixels(1.5f,scale,1f);
+                float lineW=Mathf.Max(1,Mathf.RoundToInt(1.5f*s))*inv;
+                float halfW=lineW*.5f;
                 Color scopeInk=A(Ink,.76f*focus);
                 Color scopeTint=A(aimColor,.96f*focus);
                 float gap=10f, span=220f;
-                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
-                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
-                Line(new Vector2(x,y-span),new Vector2(x,y-gap),lineW,scopeInk);
-                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
+                Box(cx-span,cy-halfW,span-gap,lineW,scopeInk);
+                Box(cx+gap,cy-halfW,span-gap,lineW,scopeInk);
+                Box(cx-halfW,cy-span,lineW,span-gap,scopeInk);
+                Box(cx-halfW,cy+gap,lineW,span-gap,scopeInk);
                 for(int k=1;k<=4;k++){
-                    float off=gap+k*26f;
-                    Line(new Vector2(x-4.5f,y+off),new Vector2(x+4.5f,y+off),lineW,scopeInk);
-                    Line(new Vector2(x-off,y-3.5f),new Vector2(x-off,y+3.5f),lineW,scopeInk);
-                    Line(new Vector2(x+off,y-3.5f),new Vector2(x+off,y+3.5f),lineW,scopeInk);
+                    float off=Mathf.Round((gap+k*26f)*s)*inv;
+                    Box(cx-4.5f,cy+off-halfW,9f,lineW,scopeInk);
+                    Box(cx-off-halfW,cy-3.5f,lineW,7f,scopeInk);
+                    Box(cx+off-halfW,cy-3.5f,lineW,7f,scopeInk);
                 }
-                float halo=HudSizing.MinimumPixels(6f*crosshairSize,scale,3f);
-                float dot=HudSizing.MinimumPixels(3.5f*crosshairSize,scale,2f);
-                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.78f*focus));
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
+                float dotW=Mathf.Max(2,Mathf.RoundToInt(3f*crosshairSize*s*.5f)*2)*inv;
+                float pad=Mathf.Max(1,Mathf.RoundToInt(1f*crosshairSize*s))*inv;
+                DrawOutlinedBox(cx-dotW*.5f,cy-dotW*.5f,dotW,dotW,pad,A(Ink,.78f*focus),scopeTint);
             }else if(effectiveOptic==3){
-                // 4× 精确镜：双线测距十字 + 2 档风偏/弹道刻度 + 高亮中心点。
+                // 4× 精确镜：像素对齐双线测距十字 + 2 档风偏/弹道刻度 + 高亮中心点。
+                float s=Mathf.Max(scale,.01f), inv=1f/s;
+                float cx=Mathf.Round(x*s)*inv, cy=Mathf.Round(y*s)*inv;
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
-                float lineW=HudSizing.MinimumPixels(1.6f,scale,1f);
+                float lineW=Mathf.Max(1,Mathf.RoundToInt(1.6f*s))*inv;
+                float halfW=lineW*.5f;
                 Color scopeInk=A(Ink,.72f*focus);
                 Color scopeTint=A(aimColor,.94f*focus);
                 float gap=8f, span=115f;
-                Line(new Vector2(x-span,y),new Vector2(x-gap,y),lineW,scopeInk);
-                Line(new Vector2(x+gap,y),new Vector2(x+span,y),lineW,scopeInk);
-                Line(new Vector2(x,y-span*.75f),new Vector2(x,y-gap),lineW,scopeInk);
-                Line(new Vector2(x,y+gap),new Vector2(x,y+span),lineW,scopeInk);
+                Box(cx-span,cy-halfW,span-gap,lineW,scopeInk);
+                Box(cx+gap,cy-halfW,span-gap,lineW,scopeInk);
+                Box(cx-halfW,cy-span*.75f,lineW,span*.75f-gap,scopeInk);
+                Box(cx-halfW,cy+gap,lineW,span-gap,scopeInk);
                 for(int k=1;k<=2;k++){
-                    float off=gap+k*24f;
-                    Line(new Vector2(x-4f,y+off),new Vector2(x+4f,y+off),lineW,scopeInk);
-                    Line(new Vector2(x-off,y-3f),new Vector2(x-off,y+3f),lineW,scopeInk);
-                    Line(new Vector2(x+off,y-3f),new Vector2(x+off,y+3f),lineW,scopeInk);
+                    float off=Mathf.Round((gap+k*24f)*s)*inv;
+                    Box(cx-4f,cy+off-halfW,8f,lineW,scopeInk);
+                    Box(cx-off-halfW,cy-3f,lineW,6f,scopeInk);
+                    Box(cx+off-halfW,cy-3f,lineW,6f,scopeInk);
                 }
-                float halo=HudSizing.MinimumPixels(5.6f*crosshairSize,scale,3f);
-                float dot=HudSizing.MinimumPixels(3.4f*crosshairSize,scale,2f);
-                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.75f*focus));
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,scopeTint);
+                float dotW=Mathf.Max(2,Mathf.RoundToInt(3f*crosshairSize*s*.5f)*2)*inv;
+                float pad=Mathf.Max(1,Mathf.RoundToInt(1f*crosshairSize*s))*inv;
+                DrawOutlinedBox(cx-dotW*.5f,cy-dotW*.5f,dotW,dotW,pad,A(Ink,.75f*focus),scopeTint);
             }else if(effectiveOptic==2){
-                // 2× 战术镜：ACOG 风格倒 V 尖端瞄准标 + 弹道下坠刻度。
+                // 2× 战术镜：ACOG 风格倒 V 尖端瞄准标 + 像素对齐弹道下坠刻度。
+                float s=Mathf.Max(scale,.01f), inv=1f/s;
+                float cx=Mathf.Round(x*s)*inv, cy=Mathf.Round(y*s)*inv;
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
                 float arm=9.5f*crosshairSize;
                 float outerW=HudSizing.MinimumPixels(3.8f*crosshairSize,scale,2f);
                 float innerW=HudSizing.MinimumPixels(2f*crosshairSize,scale,1.2f);
                 Color rim=A(Ink,.74f*focus);
                 Color tint=A(aimColor,.92f*focus);
-                Vector2 apex=new Vector2(x,y);
-                Vector2 left=new Vector2(x-arm,y+arm*.95f);
-                Vector2 right=new Vector2(x+arm,y+arm*.95f);
+                Vector2 apex=new Vector2(cx,cy);
+                Vector2 left=new Vector2(cx-arm,cy+arm*.95f);
+                Vector2 right=new Vector2(cx+arm,cy+arm*.95f);
                 Line(left,apex,outerW,rim); Line(apex,right,outerW,rim);
                 Line(left,apex,innerW,tint); Line(apex,right,innerW,tint);
-                float stadiaW=HudSizing.MinimumPixels(1.5f,scale,1f);
-                Line(new Vector2(x,y+arm*1.3f),new Vector2(x,y+arm*3.8f),stadiaW,rim);
-                Line(new Vector2(x-5f,y+arm*2.1f),new Vector2(x+5f,y+arm*2.1f),stadiaW,rim);
-                Line(new Vector2(x-3.5f,y+arm*3.1f),new Vector2(x+3.5f,y+arm*3.1f),stadiaW,rim);
+                float stadiaW=Mathf.Max(1,Mathf.RoundToInt(1.5f*s))*inv;
+                float halfW=stadiaW*.5f;
+                Box(cx-halfW,cy+arm*1.3f,stadiaW,arm*2.5f,rim);
+                Box(cx-5f,cy+arm*2.1f-halfW,10f,stadiaW,rim);
+                Box(cx-3.5f,cy+arm*3.1f-halfW,7f,stadiaW,rim);
             }else{
-                // 1× 全息红点：EOTech 风格圆环 + 四向微刻度 + 清晰中心红点。
+                // 1× 全息红点：像素对齐圆环 + 四向微刻度 + 清晰中心红点。
+                float s=Mathf.Max(scale,.01f), inv=1f/s;
+                float cx=Mathf.Round(x*s)*inv, cy=Mathf.Round(y*s)*inv;
                 float focus=Mathf.InverseLerp(HudSizing.AdsReticleThreshold,1,ad);
-                float rad=Mathf.Lerp(21f,17f,focus)*crosshairSize;
+                float rad=Mathf.Round(Mathf.Lerp(21f,17f,focus)*crosshairSize*s)*inv;
                 float ringW=HudSizing.MinimumPixels(1.8f*crosshairSize,scale,1.2f);
+                float halfR=ringW*.5f;
                 Color ringColor=A(aimColor,.62f+.22f*focus);
-                const int segs=16;
+                const int segs=24;
                 for(int i=0;i<segs;i++){
                     float a0=i*(Mathf.PI*2f/segs), a1=(i+1)*(Mathf.PI*2f/segs);
-                    Vector2 p0=new Vector2(x+Mathf.Cos(a0)*rad,y+Mathf.Sin(a0)*rad);
-                    Vector2 p1=new Vector2(x+Mathf.Cos(a1)*rad,y+Mathf.Sin(a1)*rad);
+                    Vector2 p0=new Vector2(cx+Mathf.Cos(a0)*rad,cy+Mathf.Sin(a0)*rad);
+                    Vector2 p1=new Vector2(cx+Mathf.Cos(a1)*rad,cy+Mathf.Sin(a1)*rad);
                     Line(p0,p1,ringW,ringColor);
                 }
                 float tick=4.5f*crosshairSize;
-                Line(new Vector2(x-rad-tick,y),new Vector2(x-rad+1f,y),ringW,ringColor);
-                Line(new Vector2(x+rad-1f,y),new Vector2(x+rad+tick,y),ringW,ringColor);
-                Line(new Vector2(x,y-rad-tick),new Vector2(x,y-rad+1f),ringW,ringColor);
-                Line(new Vector2(x,y+rad-1f),new Vector2(x,y+rad+tick),ringW,ringColor);
-                float halo=HudSizing.MinimumPixels(5.4f*crosshairSize,scale,2.5f);
-                float dot=HudSizing.MinimumPixels(3.4f*crosshairSize,scale,1.8f);
-                Box(x-halo*.5f,y-halo*.5f,halo,halo,A(Ink,.72f));
-                Box(x-dot*.5f,y-dot*.5f,dot,dot,A(aimColor,.96f));
+                Box(cx-rad-tick,cy-halfR,tick+1f,ringW,ringColor);
+                Box(cx+rad-1f,cy-halfR,tick+1f,ringW,ringColor);
+                Box(cx-halfR,cy-rad-tick,ringW,tick+1f,ringColor);
+                Box(cx-halfR,cy+rad-1f,ringW,tick+1f,ringColor);
+                float dotW=Mathf.Max(2,Mathf.RoundToInt(3f*crosshairSize*s*.5f)*2)*inv;
+                float pad=Mathf.Max(1,Mathf.RoundToInt(1f*crosshairSize*s))*inv;
+                DrawOutlinedBox(cx-dotW*.5f,cy-dotW*.5f,dotW,dotW,pad,A(Ink,.72f),A(aimColor,.96f));
             }
             DrawHitConfirmation(x,y);
+        }
+        void DrawOutlinedBox(float bx,float by,float bw,float bh,float pad,Color rim,Color fg)
+        {
+            Box(bx-pad,by-pad,bw+pad*2f,bh+pad*2f,rim);
+            Box(bx,by,bw,bh,fg);
+        }
+        void DrawCrosshairStyle(float x,float y,float dist,Color aimColor,int style,float alpha)
+        {
+            var g=HudSizing.ComputeCrosshairGeometry(x,y,dist,crosshairSize,scale,style);
+            Color rim=A(Ink,.82f*alpha);
+            Color fg=A(aimColor,alpha);
+            if(g.HasRing){
+                const int segs=24;
+                Color ringRim=A(Ink,.68f*alpha);
+                for(int i=0;i<segs;i++){
+                    float a0=i*(Mathf.PI*2f/segs), a1=(i+1)*(Mathf.PI*2f/segs);
+                    Vector2 p0=new Vector2(g.Cx+Mathf.Cos(a0)*g.RingRadius,g.Cy+Mathf.Sin(a0)*g.RingRadius);
+                    Vector2 p1=new Vector2(g.Cx+Mathf.Cos(a1)*g.RingRadius,g.Cy+Mathf.Sin(a1)*g.RingRadius);
+                    Line(p0,p1,g.RingOuterW,ringRim);
+                }
+                for(int i=0;i<segs;i++){
+                    float a0=i*(Mathf.PI*2f/segs), a1=(i+1)*(Mathf.PI*2f/segs);
+                    Vector2 p0=new Vector2(g.Cx+Mathf.Cos(a0)*g.RingRadius,g.Cy+Mathf.Sin(a0)*g.RingRadius);
+                    Vector2 p1=new Vector2(g.Cx+Mathf.Cos(a1)*g.RingRadius,g.Cy+Mathf.Sin(a1)*g.RingRadius);
+                    Line(p0,p1,g.RingInnerW,fg);
+                }
+            }
+            if(g.HasLeft)DrawOutlinedBox(g.Left.X,g.Left.Y,g.Left.W,g.Left.H,g.Pad,rim,fg);
+            if(g.HasRight)DrawOutlinedBox(g.Right.X,g.Right.Y,g.Right.W,g.Right.H,g.Pad,rim,fg);
+            if(g.HasTop)DrawOutlinedBox(g.Top.X,g.Top.Y,g.Top.W,g.Top.H,g.Pad,rim,fg);
+            if(g.HasBottom)DrawOutlinedBox(g.Bottom.X,g.Bottom.Y,g.Bottom.W,g.Bottom.H,g.Pad,rim,fg);
+            if(g.HasDot)DrawOutlinedBox(g.Dot.X,g.Dot.Y,g.Dot.W,g.Dot.H,g.Pad,rim,fg);
         }
         void DrawGrenadeWarnings(float x,float y)
         {
@@ -433,6 +460,25 @@ namespace Skybreak
                 else if(NextStageHovered()){sound.Cue("click");BeginCampaign(campaignIndex+1);}
             }
         }
+        static readonly string[] StatLabels={"命中率","爆头率","最高连杀","总伤害"};
+        static readonly string[] PercentLabels=Labels("0",suffix:"%");
+        const float StatColumn=90f;
+        float liveStatsX,liveStatsY;
+        int lastBoardDamage=-1;
+        string boardDamage;
+        void DrawLiveStats()
+        {
+            if(lastBoardDamage!=me.damageDealt){
+                lastBoardDamage=me.damageDealt;
+                boardDamage=Number(lastBoardDamage);
+            }
+            void Value(int column,string text) =>
+                Txt(text,liveStatsX+column*StatColumn,liveStatsY+30,StatColumn,40,24,Paper,1,1);
+            Value(0,PercentLabels[CombatPercent(me.shotsHit,me.shotsFired)]);
+            Value(1,PercentLabels[CombatPercent(me.headKills,me.kills)]);
+            Value(2,Number(me.bestStreak));
+            Value(3,boardDamage);
+        }
         void Board(bool end)
         {
             Box(0,0,W,H,A(Ink,.66f));
@@ -452,14 +498,31 @@ namespace Skybreak
             bool tdm=matchMode==1;
             string headText=end?(winner=="平局"?"平局   /   本局无胜者":tdm?winner+"   ("+teamScore[0]+" : "+teamScore[1]+")":"胜者   /   "+winner):
                 tdm?"战绩    /    团队竞技":"战绩    /    自由混战";
-            Txt(headText,left+34,top+21,panelW-66,64,34,Paper,0,1);
-            string subText=end?(campaignIndex>=0?(campaignLastStars>0?"通关评价  "+new string('★',campaignLastStars)+new string('☆',3-campaignLastStars):"未通关 · 可重玩本关"):Mathf.CeilToInt(remaining)+" 秒后开始下一局"):
-                Sectors[stage]+"     /     第 "+round+" 局";
-            Txt(subText,left+37,top+83,panelW-96,32,17,Acid,0,1);
-            string[] heads={"排名","玩家","击杀","阵亡"};
-            float killCol=panelW-241, deathCol=panelW-121;
-            float[] cols={36,131,killCol,deathCol};
-            for(int i=0;i<4;i++)Txt(heads[i],left+cols[i],top+127,120,37,16,Muted);
+            Txt(headText,left+34,top+21,end?panelW-66:285,64,34,Paper,0,1);
+            string subText;
+            if(end){
+                subText=campaignIndex>=0?(campaignLastStars>0?"通关评价  "+new string('★',campaignLastStars)+new string('☆',3-campaignLastStars):"未通关 · 可重玩本关"):Mathf.CeilToInt(remaining)+" 秒后开始下一局";
+            }else{
+                if(lastBoardStage!=stage || lastBoardRound!=round || string.IsNullOrEmpty(boardSubLabel)){
+                    boardSubLabel=Sectors[stage]+"     /     第 "+round+" 局";
+                    lastBoardStage=stage;lastBoardRound=round;
+                }
+                subText=boardSubLabel;
+                liveStatsX=left+panelW-25-StatColumn*StatLabels.Length;
+                liveStatsY=top+32;
+                for(int i=0;i<StatLabels.Length;i++){
+                    float x=liveStatsX+StatColumn*i;
+                    Box(x,liveStatsY+8,1,56,A(Paper,.16f));
+                    Txt(StatLabels[i],x,liveStatsY,StatColumn,30,15,Muted,1,1);
+                }
+            }
+            Txt(subText,left+37,top+83,end?panelW-96:280,32,17,Acid,0,1);
+            float killCol=panelW-294, deathCol=panelW-204, assistCol=panelW-114;
+            Txt("排名",left+36,top+127,80,37,16,Muted);
+            Txt("玩家",left+131,top+127,150,37,16,Muted);
+            Txt("击杀",left+killCol,top+127,80,37,16,Muted,1);
+            Txt("阵亡",left+deathCol,top+127,80,37,16,Muted,1);
+            Txt("助攻",left+assistCol,top+127,80,37,16,Muted,1);
             var ordered=Ranks();
             int mvpId=ordered.Count>0?ordered[0].id:-1;
             if(tdm){
@@ -476,7 +539,7 @@ namespace Skybreak
                         if(p.faction!=team)continue;
                         var c=p==me?Acid:Paper;
                         Box(left+25,rowY,rowW,rowH,A(Paper,p==me?.13f:.038f));
-                        Txt((++teamRank).ToString("00"),left+37,rowY,80,rowH,18,c,0,1);
+                        Txt(TwoDigits(++teamRank),left+37,rowY,80,rowH,18,c,0,1);
                         bool isMvp=end && p.id==mvpId;
                         string tag=p==me?"  /  你":p.bot?"  ·  AI":"";
                         Txt(p.name+tag,left+131,rowY,killCol-(isMvp?218:145),rowH,18,c,0,1);
@@ -486,8 +549,9 @@ namespace Skybreak
                             Box(mx,rowY+5,3,rowH-10,MvpGold);
                             Txt("[MVP]",mx,rowY+5,64,rowH-10,13,MvpGold,1,2,true);
                         }
-                        Txt(p.kills.ToString(),left+killCol+4,rowY,108,rowH,20,c,0,1);
-                        Txt(p.deaths.ToString(),left+deathCol+4,rowY,90,rowH,20,c,0,1);
+                        Txt(Number(p.kills),left+killCol,rowY,80,rowH,20,c,1,1);
+                        Txt(Number(p.deaths),left+deathCol,rowY,80,rowH,20,c,1,1);
+                        Txt(Number(p.assists),left+assistCol,rowY,80,rowH,20,c,1,1);
                         rowY+=rowStep;
                         if(rowY>maxRowY)break;
                     }
@@ -499,7 +563,7 @@ namespace Skybreak
                 foreach(var p in ordered){
                     float row=top+170+rank*rowStep;var c=p==me?Acid:Paper;
                     Box(left+25,row,rowW,rowH,A(Paper,p==me?.13f:.038f));
-                    Txt((++rank).ToString("00"),left+37,row,80,rowH,20,c,0,1);
+                    Txt(TwoDigits(++rank),left+37,row,80,rowH,20,c,0,1);
                     bool isMvp=end && p.id==mvpId;
                     string tag=p==me?"    /    你":p.bot?"    ·    AI":"";
                     Txt(p.name+tag,left+131,row,killCol-(isMvp?224:145),rowH,20,c,0,1);
@@ -509,7 +573,9 @@ namespace Skybreak
                         Box(mx,row+7,3,rowH-14,MvpGold);
                         Txt("[MVP]",mx,row+7,68,rowH-14,14,MvpGold,1,2,true);
                     }
-                    Txt(p.kills.ToString(),left+killCol+4,row,108,rowH,22,c,0,1);Txt(p.deaths.ToString(),left+deathCol+4,row,90,rowH,22,c,0,1);
+                    Txt(Number(p.kills),left+killCol,row,80,rowH,22,c,1,1);
+                    Txt(Number(p.deaths),left+deathCol,row,80,rowH,22,c,1,1);
+                    Txt(Number(p.assists),left+assistCol,row,80,rowH,22,c,1,1);
                 }
             }
             if(end){
@@ -538,7 +604,9 @@ namespace Skybreak
                     }
                 }
             }
-            else Txt("松开 TAB 或按 M / ESC 继续   ·   左侧实时显示队友与视线/开火暴露敌人",left+37,top+564,panelW-60,34,15,Muted);
+            else{
+                Txt(mapOpen?"按 M 或 ESC 关闭地图":"松开 TAB 继续   ·   按 M 固定地图",left+37,top+564,panelW-60,34,16,Muted);
+            }
         }
 
         struct MapSpan { public float minX, maxX, minZ, maxZ; public byte kind; }
@@ -547,6 +615,7 @@ namespace Skybreak
         int mapSpanCount;
         GameObject cachedMapTerrain;
         float mapHalfExtent = 28f;
+        Rect tacticalGrid;
 
         void EnsureTacticalMapCache()
         {
@@ -610,7 +679,7 @@ namespace Skybreak
         bool EnemyVisibleOnMap(Pilot enemy)
         {
             if(enemy==null || !enemy.Alive || me==null)return false;
-            if(Time.time<=enemy.mapRevealUntil)return true;
+            if(enemy.RevealedByShot)return true;
             if(me.Alive && InSightOf(me,enemy))return true;
             for(int i=0;i<roster.Count;i++){
                 var ally=roster[i];
@@ -649,6 +718,7 @@ namespace Skybreak
 
             float pad=24f, mapSize=w-pad*2f;
             float mx=rx+pad, my=ry+90f;
+            tacticalGrid=new Rect(mx,my,mapSize,mapSize);
             Box(mx,my,mapSize,mapSize,A(Ink,.96f));
             Box(mx,my,mapSize,1,A(Paper,.22f));
             Box(mx,my+mapSize-1,mapSize,1,A(Paper,.22f));
@@ -672,6 +742,21 @@ namespace Skybreak
                 Box(sx,sy,Mathf.Max(1.5f,ex-sx),Mathf.Max(1.5f,ey-sy),wc);
             }
 
+            float ly=my+mapSize+18f;
+            Box(mx,ly+5,9,9,Acid); Txt("你",mx+14,ly,36,20,13,Paper,0,1);
+            if(matchMode==1){
+                Box(mx+54,ly+5,9,9,TeamColor(me.faction)); Txt("队友",mx+68,ly,72,20,13,Paper,0,1);
+            }
+            float enemyX=mx+(matchMode==1?132:68);
+            Box(enemyX,ly+5,9,9,Rust); Txt("敌人(视线/开火1.5s)",enemyX+14,ly,180,20,13,Paper,0,1);
+            Box(mx+350,ly+5,9,9,Ice); Txt("手雷",mx+364,ly,60,20,13,Paper,0,1);
+            Txt("浅灰 = 墙体/建筑     ·     暗灰 = 掩体/矮台",mx,ly+26,mapSize,20,12,Muted,0,1);
+        }
+
+        void DrawTacticalMarkers()
+        {
+            float mx=tacticalGrid.x, my=tacticalGrid.y, mapSize=tacticalGrid.width;
+            float ext=mapHalfExtent, invSpan=1f/(2f*ext);
             for(int i=0;i<grenades.Count;i++){
                 var gp=grenades[i].pos;
                 float gx=mx+Mathf.Clamp01((gp.x+ext)*invSpan)*mapSize;
@@ -691,7 +776,7 @@ namespace Skybreak
                     if(mate){
                         DrawMapMarker(px,py,other.yaw,TeamColor(other.faction),7.5f,true);
                     }else{
-                        bool firing=Time.time<=other.mapRevealUntil;
+                        bool firing=other.RevealedByShot;
                         float ds=firing?9f:7.5f;
                         if(firing)Box(px-6.5f,py-6.5f,13f,13f,A(Rust,.32f));
                         DrawMapMarker(px,py,other.yaw,Rust,ds,false);
@@ -706,12 +791,6 @@ namespace Skybreak
                 }
             }
 
-            float ly=my+mapSize+18f;
-            Box(mx,ly+5,9,9,Acid); Txt("你",mx+14,ly,36,20,13,Paper,0,1);
-            Box(mx+54,ly+5,9,9,TeamColor(me!=null?me.faction:0)); Txt("队友(全图)",mx+68,ly,92,20,13,Paper,0,1);
-            Box(mx+166,ly+5,9,9,Rust); Txt("敌人(视线/开火1.5s)",mx+180,ly,165,20,13,Paper,0,1);
-            Box(mx+350,ly+5,9,9,Ice); Txt("手雷",mx+364,ly,44,20,13,Paper,0,1);
-            Txt("浅灰 = 墙体/建筑     ·     暗灰 = 掩体/矮台",mx,ly+26,mapSize,20,12,Muted,0,1);
         }
 
         void DrawTacticalRadar(float rx,float ry,float size)
@@ -750,10 +829,11 @@ namespace Skybreak
                 var other=roster[i];
                 if(other==me || !other.Alive)continue;
                 bool mate=IsTeammate(me,other);
-                if(!mate && !EnemyVisibleOnMap(other))continue;
-                float dx=other.Pos.x-myPos.x, dz=other.Pos.z-myPos.z;
-                float dist=Mathf.Sqrt(dx*dx+dz*dz);
-                if(!mate && dist>range)continue;
+                var pos=other.Pos;
+                float dx=pos.x-myPos.x, dz=pos.z-myPos.z;
+                float distSq=dx*dx+dz*dz;
+                if(!mate && (distSq>range*range || !EnemyVisibleOnMap(other)))continue;
+                float dist=Mathf.Sqrt(distSq);
                 float norm=Mathf.Min(1f,dist/range);
                 float inv=dist>0.001f?1f/dist:0f;
                 float px=cx+(dx*inv)*norm*rad;
@@ -761,7 +841,7 @@ namespace Skybreak
                 if(mate){
                     DrawMapMarker(px,py,other.yaw,TeamColor(other.faction),5.5f,true);
                 }else{
-                    bool firing=Time.time<=other.mapRevealUntil;
+                    bool firing=other.RevealedByShot;
                     if(firing)Box(px-5f,py-5f,10f,10f,A(Rust,.34f));
                     DrawMapMarker(px,py,other.yaw,Rust,firing?6.5f:5.5f,false);
                 }

@@ -23,11 +23,11 @@ namespace Skybreak
         Parts parts;
         Transform owner, visual, gun, flare, field;
         Transform[] joints;
-        SkinnedMeshRenderer body;
+        SkinnedMeshRenderer body, rimBody, rimMaskBody;
         MeshRenderer serialRenderer, factionRenderer, helmetFactionRenderer;
         MeshFilter weaponMesh, numberPlate, factionMarker, helmetFactionMarker;
         Mesh digits;
-        Material coating, factionCoating;
+        Material coating, factionCoating, rimCoating;
         WeaponModel equipped;
         bool alive, protectedSpawn, distant, muzzleLit, pending, fresh, crouching;
         int unit, faction, lastFrame, stretched;
@@ -78,6 +78,34 @@ namespace Skybreak
                 body.localBounds = SuitBounds;
                 body.sharedMaterial = coating = parts.paint;
 
+                if (parts.hasRim)
+                {
+                    Transform rimNode = Child(visual, "Rim");
+                    rimBody = rimNode.gameObject.AddComponent<SkinnedMeshRenderer>();
+                    rimBody.sharedMesh = parts.suit;
+                    rimBody.bones = joints;
+                    rimBody.rootBone = visual;
+                    rimBody.quality = SkinQuality.Bone1;
+                    rimBody.skinnedMotionVectors = false;
+                    rimBody.updateWhenOffscreen = false;
+                    rimBody.shadowCastingMode = ShadowCastingMode.Off;
+                    rimBody.receiveShadows = false;
+                    rimBody.localBounds = SuitBounds;
+                    rimBody.sharedMaterial = rimCoating = parts.RimMaterial(0, 0);
+                    Transform maskNode = Child(visual, "Art silhouette mask");
+                    rimMaskBody = maskNode.gameObject.AddComponent<SkinnedMeshRenderer>();
+                    rimMaskBody.sharedMesh = parts.suit;
+                    rimMaskBody.bones = joints;
+                    rimMaskBody.rootBone = visual;
+                    rimMaskBody.quality = SkinQuality.Bone1;
+                    rimMaskBody.skinnedMotionVectors = false;
+                    rimMaskBody.updateWhenOffscreen = false;
+                    rimMaskBody.shadowCastingMode = ShadowCastingMode.Off;
+                    rimMaskBody.receiveShadows = false;
+                    rimMaskBody.localBounds = SuitBounds;
+                    rimMaskBody.sharedMaterial = parts.rimMask;
+                }
+
                 Transform serial = Child(joints[(int)Joint.Chest], "Serial");
                 numberPlate = Attach(serial, null, parts.paint, out serialRenderer);
                 Transform marker = Child(joints[(int)Joint.Chest], "Faction marker");
@@ -119,6 +147,11 @@ namespace Skybreak
                 Material mat = parts.FactionMaterial(faction, 0);
                 if (factionRenderer != null) factionRenderer.sharedMaterial = mat;
                 if (helmetFactionRenderer != null) helmetFactionRenderer.sharedMaterial = mat;
+                if (rimBody != null && parts.hasRim)
+                {
+                    Material rMat = parts.RimMaterial(faction, 0);
+                    if (rimCoating != rMat) rimBody.sharedMaterial = rimCoating = rMat;
+                }
             }
         }
 
@@ -216,6 +249,12 @@ namespace Skybreak
                     distant = far;
                     body.sharedMesh = far ? parts.farSuit : parts.suit;
                     body.localBounds = SuitBounds;
+                    if (rimBody != null)
+                    {
+                        rimBody.sharedMesh = far ? parts.farSuit : parts.suit;
+                        rimBody.localBounds = SuitBounds;
+                        if (rimMaskBody != null) { rimMaskBody.sharedMesh = rimBody.sharedMesh; rimMaskBody.localBounds = SuitBounds; }
+                    }
                     serialRenderer.enabled = !far;
                     factionMarker.sharedMesh = far ? parts.farFactionMarker : parts.factionMarker;
                     helmetFactionMarker.sharedMesh = far ? parts.farHelmetFactionMarker : parts.helmetFactionMarker;
@@ -332,6 +371,11 @@ namespace Skybreak
             Material factionPaint = parts.FactionMaterial(faction, factionState);
             if (factionCoating != factionPaint)
                 factionRenderer.sharedMaterial = helmetFactionRenderer.sharedMaterial = factionCoating = factionPaint;
+            if (rimBody != null && parts.hasRim)
+            {
+                Material rimPaint = parts.RimMaterial(faction, factionState);
+                if (rimCoating != rimPaint) rimBody.sharedMaterial = rimCoating = rimPaint;
+            }
 
             // Always update the muzzle. Sleep only the articulated mesh when out
             // of view, and stagger hidden actors' catch-up poses across frames.
@@ -510,9 +554,13 @@ namespace Skybreak
             internal readonly Mesh suit, farSuit, factionMarker, farFactionMarker, helmetFactionMarker, farHelmetFactionMarker, flash, shield;
             internal readonly WeaponModel[] weapons;
             internal readonly Material paint, guard, lights, hit;
+            internal readonly bool hasRim;
+            internal readonly Material rimMask;
             readonly Material[] factionPaint;
+            readonly Material[] rimPaint;
             readonly Texture2D palette, contact, protection;
             int viewFrame = -1;
+            Camera cachedView;
             Vector3 eye;
             float lodScale;
 
@@ -522,7 +570,9 @@ namespace Skybreak
                 if (frame != viewFrame)
                 {
                     viewFrame = frame;
-                    Camera view = Camera.main;
+                    if (cachedView == null || !cachedView.isActiveAndEnabled)
+                        cachedView = Camera.main;
+                    Camera view = cachedView;
                     lodScale = 0f;
                     if (view != null)
                     {
@@ -567,6 +617,31 @@ namespace Skybreak
                     Accent(lit, "Neutral / Hit", new Color(1f, .56f, .08f, 1f), .55f),
                     Accent(lit, "Neutral / Guard", new Color(.22f, .96f, .84f, 1f), .55f)
                 };
+                Shader rimShader = RuntimeAssetCache.Optional<Shader>("OperatorRim", "operator rig");
+                if (rimShader == null) rimShader = RuntimeAssetCache.OptionalShader("Skybreak/OperatorRim");
+                Shader rimMaskShader = RuntimeAssetCache.Optional<Shader>("OperatorRimMask", "operator art silhouette");
+                if (rimShader != null && rimMaskShader != null)
+                {
+                    hasRim = true;
+                    rimMask = new Material(rimMaskShader) { name = "Operator / art silhouette mask" };
+                    rimPaint = new[]
+                    {
+                        // 非穿墙 Fresnel 边缘高亮（ZTest LEqual）：0=蓝队，1=橙队，2=大乱斗中立；状态 0=常规，1=受击，2=护盾
+                        Rim(rimShader, "Tide", new Color(.20f, .84f, .98f, .52f), 2.7f),
+                        Rim(rimShader, "Tide / Hit", new Color(1f, .62f, .18f, .78f), 2.1f),
+                        Rim(rimShader, "Tide / Guard", new Color(.28f, .96f, .86f, .66f), 2.3f),
+                        Rim(rimShader, "Ember", new Color(1f, .07f, .10f, .90f), 2.6f),
+                        Rim(rimShader, "Ember / Hit", new Color(1f, .62f, .18f, .78f), 2.1f),
+                        Rim(rimShader, "Ember / Guard", new Color(.28f, .96f, .86f, .66f), 2.3f),
+                        Rim(rimShader, "Neutral", new Color(.84f, .90f, .95f, .48f), 2.7f),
+                        Rim(rimShader, "Neutral / Hit", new Color(1f, .62f, .18f, .78f), 2.1f),
+                        Rim(rimShader, "Neutral / Guard", new Color(.28f, .96f, .86f, .66f), 2.3f)
+                    };
+                }
+                else
+                {
+                    rimPaint = new Material[0];
+                }
                 weapons = new[]
                 {
                     new WeaponModel(Pattern.Carbine, "Carbine", Ink.Ivory, RifleTip, .426f, .023f, .104f, .038f, .63f),
@@ -605,6 +680,14 @@ namespace Skybreak
                 return material;
             }
 
+            static Material Rim(Shader shader, string name, Color colour, float power)
+            {
+                var material = new Material(shader) { name = "Relay / Rim / " + name };
+                material.SetColor("_RimColor", colour);
+                material.SetFloat("_RimPower", power);
+                return material;
+            }
+
             internal void ApplyVisionPalette(int visionMode)
             {
                 Color blue = visionMode == 1 ? new Color(.34f, .71f, .91f, 1f) :
@@ -618,10 +701,20 @@ namespace Skybreak
                 factionPaint[0].SetColor("_EmissionColor", blue * glow);
                 factionPaint[3].SetColor("_BaseColor", orange);
                 factionPaint[3].SetColor("_EmissionColor", orange * glow);
+                if (hasRim)
+                {
+                    float rimAlpha = visionMode == 3 ? .72f : .52f;
+                    rimPaint[0].SetColor("_RimColor", new Color(blue.r, blue.g, blue.b, rimAlpha));
+                    rimPaint[3].SetColor("_RimColor", visionMode == 0 ? new Color(1f, .07f, .10f, .90f) : new Color(orange.r, orange.g, orange.b, rimAlpha + .04f));
+                    rimPaint[6].SetColor("_RimColor", new Color(.84f, .90f, .95f, visionMode == 3 ? .66f : .48f));
+                }
             }
 
             internal Material FactionMaterial(int faction, int state)
                 => factionPaint[Mathf.Clamp(faction, 0, 2) * 3 + Mathf.Clamp(state, 0, 2)];
+
+            internal Material RimMaterial(int faction, int state)
+                => rimPaint[Mathf.Clamp(faction, 0, 2) * 3 + Mathf.Clamp(state, 0, 2)];
 
             internal void Release()
             {
@@ -630,6 +723,8 @@ namespace Skybreak
                 Destroy(flash); Destroy(shield);
                 foreach (WeaponModel model in weapons) { Destroy(model.near); Destroy(model.far); }
                 foreach (Material material in factionPaint) Destroy(material);
+                foreach (Material material in rimPaint) Destroy(material);
+                Destroy(rimMask);
                 Destroy(paint); Destroy(hit); Destroy(guard); Destroy(lights);
             }
         }

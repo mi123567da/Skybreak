@@ -176,6 +176,33 @@ namespace Skybreak
         }
     }
 
+    // 按武器定位区分的弹道散布、连射热度与后坐力偏移参数（AX-30 / SG-7 / VX-45 / MR-12 / SR-9 / P-19）。
+    public readonly struct WeaponBallistics
+    {
+        public readonly float HipSpread, AdsSpread, MoveSpread, AirSpread, CrouchScale;
+        public readonly float HeatPerShot, HeatDecayPerSec, MaxHeatSpread;
+        public readonly float MaxRecoilPitch, MaxRecoilYaw, AdsRecoilScale;
+        public readonly int SteadyShots;
+
+        public WeaponBallistics(float hipSpread, float adsSpread, float moveSpread, float airSpread, float crouchScale,
+            float heatPerShot, float heatDecayPerSec, int steadyShots, float maxHeatSpread,
+            float maxRecoilPitch, float maxRecoilYaw, float adsRecoilScale)
+        {
+            HipSpread = hipSpread;
+            AdsSpread = adsSpread;
+            MoveSpread = moveSpread;
+            AirSpread = airSpread;
+            CrouchScale = crouchScale;
+            HeatPerShot = heatPerShot;
+            HeatDecayPerSec = heatDecayPerSec;
+            SteadyShots = steadyShots;
+            MaxHeatSpread = maxHeatSpread;
+            MaxRecoilPitch = maxRecoilPitch;
+            MaxRecoilYaw = maxRecoilYaw;
+            AdsRecoilScale = adsRecoilScale;
+        }
+    }
+
     // 1D 临界阻尼 Hookean 弹簧（x'' + 2w x' + w^2 x = 0）的解析步进求解器。
     // 任意帧率下精确一致、无数值发散、无回弹过冲，绝不产生 NaN。
     public struct CriticallyDampedSpring
@@ -272,6 +299,28 @@ namespace Skybreak
 
         // 确定性水平微侧偏方向序列，避免偏置单侧，且不消耗全局随机数。
         static readonly float[] YawPattern = { 1f, -0.85f, -1f, 0.9f, 0.7f, -0.95f };
+        // 连射水平 S 型弹道偏移方向序列（确定性左右交替，便于玩家压枪记忆）。
+        static readonly float[] RecoilYawPattern = { 0.4f, -0.75f, 1.0f, -0.9f, 0.85f, -0.5f, -1.0f, 0.95f };
+
+        static readonly WeaponBallistics[] Ballistics =
+        {
+            // 0: AX-30 自动步枪（全能控枪：前 2 发稳，持续连射温和上抬，横向可控）
+            new WeaponBallistics(.30f, .08f, .32f, 1.45f, .68f, .15f, 3.4f, 2, .85f, 1.15f, .35f, .55f),
+            // 1: SG-7  泵动霰弹（近战爆发，拉泵自然回正，下蹲收束轻微）
+            new WeaponBallistics(5.40f, 3.50f, .35f, .80f, .85f, .35f, 2.8f, 1, .40f, .30f, .15f, .70f),
+            // 2: VX-45 冲锋枪（高射速跑打泼水：前 3 发稳，移动惩罚最低，满热横摆最显著）
+            new WeaponBallistics(.72f, .26f, .22f, .65f, .74f, .11f, 3.8f, 3, 1.15f, .80f, .78f, .62f),
+            // 3: MR-12 精确射手步枪（开镜静止首发零散布，急速连点强上飘，控节奏回正清晰）
+            new WeaponBallistics(1.35f, 0f, .28f, 2.20f, .64f, .36f, 2.6f, 1, .95f, 1.45f, .25f, .58f),
+            // 4: SR-9  穿甲大狙（开镜静止首发零散布，盲狙/跑跳强惩罚，拉栓自然回正）
+            new WeaponBallistics(4.35f, 0f, 1.35f, 3.80f, .65f, .45f, 2.5f, 1, .40f, .25f, .10f, .50f),
+            // 5: P-19  战术手枪（轻快应急，回正极快，快点适度上扬）
+            new WeaponBallistics(.38f, .12f, .22f, .75f, .72f, .22f, 4.5f, 1, .68f, .92f, .28f, .60f),
+            // 6: BF-1  蝴蝶刀（无弹道）
+            new WeaponBallistics(0f, 0f, 0f, 0f, 1f, 0f, 10f, 99, 0f, 0f, 0f, 1f),
+            // 7: HE-1  破片手雷（无弹道）
+            new WeaponBallistics(0f, 0f, 0f, 0f, 1f, 0f, 10f, 99, 0f, 0f, 0f, 1f)
+        };
 
         CriticallyDampedSpring pitch;
         CriticallyDampedSpring yaw;
@@ -347,14 +396,59 @@ namespace Skybreak
             return Profiles[gun];
         }
 
-        // 开火时施加按武器区分的瞬时视角上跳与微侧偏冲量（下蹲时稳定减震 25%）。
-        public void PunchWeapon(int gun, float ad = 0f, float crouch = 0f)
+        public static WeaponBallistics GetBallistics(int gun)
+        {
+            if (gun < 0 || gun >= Ballistics.Length) return Ballistics[0];
+            return Ballistics[gun];
+        }
+
+        // 计算当发子弹的散布半径与连射后坐力偏移（首发 burstShot==0 时固定偏移恒为 0，确保指哪打哪）。
+        // 负 pitchOffsetDeg 表示弹道向上抬起。
+        public static void ComputeShotPattern(int gun, int burstShot, float heat, bool focus, bool crouch,
+            bool grounded, float pace, out float spreadDeg, out float pitchOffsetDeg, out float yawOffsetDeg)
+        {
+            WeaponBallistics b = GetBallistics(gun);
+            float h = Clamp01(heat);
+            float move = Clamp01(pace);
+
+            float baseSpread = focus ? b.AdsSpread : b.HipSpread;
+            float moveSpread = b.MoveSpread * move * (focus ? 0.65f : 1f);
+            float airSpread = grounded ? 0f : b.AirSpread * (focus ? 0.85f : 1f);
+
+            if (burstShot <= 0 || b.HeatPerShot <= 0f)
+            {
+                pitchOffsetDeg = 0f;
+                yawOffsetDeg = 0f;
+                spreadDeg = (baseSpread + moveSpread + airSpread) * (crouch ? b.CrouchScale : 1f);
+                return;
+            }
+
+            int over = burstShot - b.SteadyShots + 1;
+            float heatSpreadFactor = over > 0 ? h * Clamp01(over / 4f + 0.35f) : h * 0.15f;
+            float heatSpread = b.MaxHeatSpread * heatSpreadFactor * (focus ? 0.58f : 1f);
+            spreadDeg = (baseSpread + moveSpread + airSpread + heatSpread) * (crouch ? b.CrouchScale : 1f);
+
+            float recScale = (focus ? b.AdsRecoilScale : 1f) * (crouch ? b.CrouchScale : 1f);
+            float pitchMag = b.MaxRecoilPitch * h * (over > 0 ? 1f : 0.42f);
+            float yawDir = RecoilYawPattern[(burstShot - 1) % RecoilYawPattern.Length];
+            float yawMag = b.MaxRecoilYaw * h * (over > 0 ? 1f : 0.25f) * yawDir;
+
+            pitchOffsetDeg = -pitchMag * recScale;
+            yawOffsetDeg = yawMag * recScale;
+        }
+
+        // 开火时施加按武器区分的瞬时视角上跳与微侧偏冲量（下蹲/开镜各稳定减震 25%）。
+        // heat <= 0f 时行为与 Wave 5 单发基准完全一致；连射 heat > 0f 时按武器特性递增视觉反馈。
+        public void PunchWeapon(int gun, float ad = 0f, float crouch = 0f, float heat = 0f)
         {
             WeaponKickProfile profile = GetWeaponProfile(gun);
             float adsScale = Lerp(1f, 0.75f, Clamp01(ad)) * Lerp(1f, 0.75f, Clamp01(crouch));
+            float h = Clamp01(heat);
+            float pitchHeat = h <= 0f ? 1f : 1f + h * (gun == 0 ? 0.22f : gun == 2 ? 0.16f : gun == 3 ? 0.28f : gun == 5 ? 0.18f : 0.10f);
+            float yawHeat = h <= 0f ? 1f : 1f + h * (gun == 2 ? 0.48f : gun == 0 ? 0.22f : gun == 5 ? 0.24f : 0.12f);
             float side = YawPattern[shotSequence++ % YawPattern.Length];
-            pitch.AddImpulse(profile.PitchImpulse * adsScale, profile.PitchFrequency, 320f);
-            yaw.AddImpulse(profile.YawImpulse * side * adsScale, profile.YawFrequency, 140f);
+            pitch.AddImpulse(profile.PitchImpulse * adsScale * pitchHeat, profile.PitchFrequency, 320f);
+            yaw.AddImpulse(profile.YawImpulse * side * adsScale * yawHeat, profile.YawFrequency, 140f);
         }
 
         // 高台落地（向下撞击速度超过阈值）时施加柔和的着陆微沉冲量。

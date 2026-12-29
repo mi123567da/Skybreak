@@ -74,8 +74,7 @@ namespace Skybreak
         {
             var h = StressCreate("HOST", seed);
             h.botCount = bots;
-            h.goal = goal;
-            h.Begin(true);
+            h.Begin(true,goal);
             return h;
         }
 
@@ -284,7 +283,7 @@ namespace Skybreak
             if (c.me.Alive)
             {
                 c.Move(c.me, input, dt);
-                c.PredictEffects(c.me, input, dt);
+                input = c.PredictEffects(c.me, input, dt);
             }
             c.Submit(input);
             foreach (var p in c.roster)
@@ -1351,12 +1350,14 @@ namespace Skybreak
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(0f); w.Write(0f);
                 w.Write((byte)tapGunA); w.Write(false); w.Write(false); w.Write(false); w.Write(true); w.Write(false); w.Write(false); w.Write((byte)0);
+                w.Write(1);
             });
             var releaseSwapB = BuildRawPacket(w =>
             {
                 w.Write((byte)Msg.Input); w.Write(pChaos.life);
                 w.Write(0f); w.Write(0f); w.Write(15f); w.Write(0f);
                 w.Write((byte)tapGunB); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write(false); w.Write((byte)0);
+                w.Write(0);
             });
             h.wire.incoming.Enqueue((1, tapA));
             h.wire.incoming.Enqueue((1, releaseSwapB));
@@ -1381,6 +1382,7 @@ namespace Skybreak
                 w.Write(1); // stale life=1
                 w.Write(1f); w.Write(1f); w.Write(90f); w.Write(10f);
                 w.Write((byte)staleOtherGun); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(true); w.Write(false); w.Write((byte)0);
+                w.Write(2);
             });
 
             // Sync round 2 to clients
@@ -1455,6 +1457,7 @@ namespace Skybreak
                 Vec(w, -Vector3.forward);
                 w.Write(true);
                 w.Write(true);
+                w.Write(1); w.Write((byte)0); w.Write(1);
             });
             var staleDmgToClient = BuildRawPacket(w =>
             {

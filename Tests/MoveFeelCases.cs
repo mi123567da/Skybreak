@@ -600,6 +600,112 @@ namespace Skybreak
                 }
             });
 
+            FeelCase("crosshair geometry is strictly pixel-symmetric and style 3 is upright T", () =>
+            {
+                float[] scales = { 0.5f, 2f / 3f, 0.8889f, 1.0f, 1.3333f, 1.5f };
+                float[] sizes = { 0.65f, 1.0f, 1.35f, 1.8f };
+                foreach (float sc in scales)
+                {
+                    foreach (float sz in sizes)
+                    {
+                        for (int style = 0; style < 5; style++)
+                        {
+                            var g = HudSizing.ComputeCrosshairGeometry(720.3f, 450.7f, 6f * sz, sz, sc, style);
+                            if (g.HasLeft && g.HasRight)
+                            {
+                                float lCy = g.Left.Y + g.Left.H * 0.5f;
+                                float rCy = g.Right.Y + g.Right.H * 0.5f;
+                                Assert(Math.Abs(lCy - g.Cy) < 5e-4f && Math.Abs(rCy - g.Cy) < 5e-4f,
+                                    $"L/R vertical misalignment at sc={sc} sz={sz} style={style}: lCy={lCy} rCy={rCy} cy={g.Cy}");
+                                float lGap = g.Cx - (g.Left.X + g.Left.W);
+                                float rGap = g.Right.X - g.Cx;
+                                Assert(Math.Abs(lGap - rGap) < 5e-4f,
+                                    $"L/R gap asymmetry at sc={sc} sz={sz} style={style}: lGap={lGap} rGap={rGap}");
+                            }
+                            if (g.HasTop && g.HasBottom)
+                            {
+                                float tCx = g.Top.X + g.Top.W * 0.5f;
+                                float bCx = g.Bottom.X + g.Bottom.W * 0.5f;
+                                Assert(Math.Abs(tCx - g.Cx) < 5e-4f && Math.Abs(bCx - g.Cx) < 5e-4f,
+                                    $"T/B horizontal misalignment at sc={sc} sz={sz} style={style}: tCx={tCx} bCx={bCx} cx={g.Cx}");
+                                float tGap = g.Cy - (g.Top.Y + g.Top.H);
+                                float bGap = g.Bottom.Y - g.Cy;
+                                Assert(Math.Abs(tGap - bGap) < 5e-4f,
+                                    $"T/B gap asymmetry at sc={sc} sz={sz} style={style}: tGap={tGap} bGap={bGap}");
+                            }
+                            if (g.HasDot)
+                            {
+                                float dCx = g.Dot.X + g.Dot.W * 0.5f;
+                                float dCy = g.Dot.Y + g.Dot.H * 0.5f;
+                                Assert(Math.Abs(dCx - g.Cx) < 5e-4f && Math.Abs(dCy - g.Cy) < 5e-4f,
+                                    $"dot center misaligned at sc={sc} sz={sz} style={style}: ({dCx},{dCy}) vs ({g.Cx},{g.Cy})");
+                            }
+                            if (style == 3)
+                            {
+                                Assert(g.HasLeft && g.HasRight && !g.HasTop && g.HasBottom,
+                                    "style 3 must be upright T (left/right/bottom only, no top arm)");
+                                float bCx = g.Bottom.X + g.Bottom.W * 0.5f;
+                                Assert(Math.Abs(bCx - g.Cx) < 5e-4f && g.Bottom.Y > g.Cy,
+                                    "T crosshair stem must be centered below cy");
+                            }
+                            if (style == 1)
+                                Assert(!g.HasLeft && !g.HasRight && !g.HasTop && !g.HasBottom && !g.HasRing && g.HasDot,
+                                    "style 1 must be dot only");
+                            if (style == 2)
+                                Assert(g.HasLeft && g.HasRight && g.HasTop && g.HasBottom && !g.HasDot,
+                                    "style 2 must be hollow cross");
+                            if (style == 4)
+                                Assert(g.HasRing && g.HasDot && !g.HasLeft && !g.HasRight && !g.HasTop && !g.HasBottom,
+                                    "style 4 must be ring + dot");
+                        }
+                    }
+                }
+            });
+
+            FeelCase("per-weapon ballistics differentiate recoil, spread, air penalty and recovery", () =>
+            {
+                // 全部 6 把热兵器首发固定偏移恒为 0；MR-12 / SR-9 开镜静止首发零散布
+                for (int w = 0; w < 6; w++)
+                {
+                    FeelSpring.ComputeShotPattern(w, 0, 0f, true, false, true, 0f, out float sp, out float rp, out float ry);
+                    Assert(rp == 0f && ry == 0f, $"weapon {w} first shot had non-zero recoil offset ({rp},{ry})");
+                    if (w == 3 || w == 4)
+                        Assert(sp == 0f, $"precision weapon {w} ADS grounded first shot spread must be 0, got {sp}");
+                }
+
+                // 满热连射特性对比：AX-30 垂直爬升 > VX-45；VX-45 水平横摆 > AX-30；MR-12 垂直上飘 > AX-30
+                FeelSpring.ComputeShotPattern(0, 6, 1f, false, false, true, 0f, out float axSp, out float axP, out float axY);
+                FeelSpring.ComputeShotPattern(2, 6, 1f, false, false, true, 0f, out float vxSp, out float vxP, out float vxY);
+                FeelSpring.ComputeShotPattern(3, 4, 1f, false, false, true, 0f, out _, out float mrP, out _);
+                Assert(axP < vxP, $"AX-30 vertical climb ({axP}) must exceed VX-45 ({vxP})");
+                Assert(Math.Abs(vxY) > Math.Abs(axY), $"VX-45 horizontal sway ({vxY}) must exceed AX-30 ({axY})");
+                Assert(mrP < axP, $"MR-12 rapid fire climb ({mrP}) must exceed AX-30 ({axP})");
+                Assert(vxSp > axSp, $"VX-45 full-heat spread ({vxSp}) must exceed AX-30 ({axSp})");
+
+                // 移动与跳跃惩罚差异：VX-45 < AX-30 < SR-9
+                var bVx = FeelSpring.GetBallistics(2);
+                var bAx = FeelSpring.GetBallistics(0);
+                var bMr = FeelSpring.GetBallistics(3);
+                var bSr = FeelSpring.GetBallistics(4);
+                Assert(bVx.MoveSpread < bAx.MoveSpread && bAx.MoveSpread < bSr.MoveSpread, "move spread hierarchy broken");
+                Assert(bVx.AirSpread < bAx.AirSpread && bAx.AirSpread < bMr.AirSpread && bMr.AirSpread < bSr.AirSpread, "air spread hierarchy broken");
+
+                // 开镜与下蹲严格减后坐与减散布
+                FeelSpring.ComputeShotPattern(0, 5, 0.8f, true, false, true, 0f, out float adsSp, out float adsP, out float adsY);
+                FeelSpring.ComputeShotPattern(0, 5, 0.8f, false, false, true, 0f, out float hipSp, out float hipP, out float hipY);
+                FeelSpring.ComputeShotPattern(0, 5, 0.8f, false, true, true, 0f, out float crSp, out float crP, out float crY);
+                Assert(adsSp < hipSp && Math.Abs(adsP) < Math.Abs(hipP) && Math.Abs(adsY) < Math.Abs(hipY), "ADS must reduce spread and recoil");
+                Assert(crSp < hipSp && Math.Abs(crP) < Math.Abs(hipP) && Math.Abs(crY) < Math.Abs(hipY), "crouch must reduce spread and recoil");
+                Assert(bAx.HeatDecayPerSec > 0f && FeelSpring.GetBallistics(5).HeatDecayPerSec > bAx.HeatDecayPerSec,
+                    "pistol must recover faster than rifle");
+
+                // 连射视觉冲量严格随热度递增，且 heat=0 保持基准
+                var s0 = new FeelSpring(); s0.PunchWeapon(2, 0f, 0f, 0f);
+                var s1 = new FeelSpring(); s1.PunchWeapon(2, 0f, 0f, 1f);
+                s0.Step(0.02f); s1.Step(0.02f);
+                Assert(Math.Abs(s1.YawOffset(1f)) > Math.Abs(s0.YawOffset(1f)), "VX-45 visual yaw kick must intensify with heat");
+            });
+
             Console.WriteLine("MOVEFEEL CASES " + feelRan + " PASS " + (feelRan - feelFailed) + " FAIL " + feelFailed);
             return feelFailed == 0 ? 0 : 1;
         }

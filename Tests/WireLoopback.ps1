@@ -9,8 +9,8 @@ $source = (Resolve-Path -LiteralPath (Join-Path $Project 'Game\Assets\Skybreak\L
 $hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
 $text = [IO.File]::ReadAllText($source)
 
-# Fail closed if the binding code changes. Only the test copy binds Loopback instead of Any.
-$binding = 'listener.Bind(new IPEndPoint(IPAddress.Any, port));'
+# Fail closed if the binding code changes. Force loopback even for the default Host() call.
+$binding = 'listener.Bind(new IPEndPoint(loopbackOnly ? IPAddress.Loopback : IPAddress.Any, port));'
 if (!$text.Contains($binding) -or [regex]::Matches($text, '\.\s*Bind\s*\(').Count -ne 1) {
     throw 'Review the LanWire listener before running. Expected exactly one known bind site.'
 }

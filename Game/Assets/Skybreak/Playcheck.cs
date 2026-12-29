@@ -38,6 +38,10 @@ namespace Skybreak
             driver=scenario=="squad"||scenario=="solo"||scenario=="join"||scenario=="host"||scenario=="duel"||scenario=="full";
             if(testing) CursorMode(false);
             playerName=scenario=="join"?"LYNX":"ORBIT";
+            if(driver){
+                preferredMode=scenario=="squad" || scenario=="full"?1:0;
+                preferredPrimary=teamChoice=ffaPrimaryOnly=ffaFreeSwitch=0;
+            }
             switch(scenario){
                 case "room":panel=Panel.Room;break;
                 case "joinmenu":panel=Panel.Join;break;
@@ -45,10 +49,10 @@ namespace Skybreak
                 case "options":panel=Panel.Settings;SettingsPage();break;
                 case "maps":panel=Panel.Maps;break;
                 case "squad":case "duel":case "full":case "host":case "practice":case "solo":
-                    goal=scenario=="full"?1:scenario=="host"||scenario=="duel"?3:12;
-                    if(scenario=="solo" && Option("-skyGoal")=="1")goal=1;
+                    int target=scenario=="full" || (scenario=="solo" && Option("-skyGoal")=="1")?1:
+                        scenario=="host" || scenario=="duel"?3:scenario=="squad"?25:12;
                     botCount=scenario=="duel"?0:scenario=="full"||scenario=="squad"?7:3;
-                    Begin(scenario!="solo"&&scenario!="practice");break;
+                    Begin(scenario!="solo"&&scenario!="practice",target);break;
                 case "join":case "bad":address="127.0.0.1";Join();break;
             }
             Debug.Log("[Skybreak] PLAYCHECK "+scenario);
@@ -87,7 +91,7 @@ namespace Skybreak
             if(t>=nextSample || t>=exitAfter){
                 nextSample=t+1;
                 var rosterText=string.Join(" ",roster.Select(p=>$"{p.id}:{p.kills}/{p.deaths}/{p.hp}/{p.life}/{p.gun}/{p.clip[p.gun]}"));
-                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} stage={stage} gun={me?.gun} ownShots={ownShots} reason={notice}");
+                Debug.Log($"[CHECK] t={t:0.0} frames={frames} phase={phase} round={round} winner={winner} self={me?.id} snaps={snapshotCount} shots={shotsSeen} hits={contacts} kills={totalKills} moved={pathLength:0.0} roster={rosterText} stage={stage} gun={me?.gun} ownShots={ownShots} stats={me?.shotsFired}/{me?.shotsHit}/{me?.headKills}/{me?.bestStreak}/{me?.damageDealt} reason={notice}");
                 readouts++;
             }
             var times=CaptureTimes;
@@ -95,7 +99,8 @@ namespace Skybreak
                 ScreenCapture.CaptureScreenshot(Path.Combine(checkPath,$"shot-{++captures}.png"));
                 if(scenario=="practice" && captures==2)Pause(true);
             }
-            if(t>=exitAfter){testing=false;Application.Quit();}
+            // OnApplicationQuit must still see testing=true and skip PlayerPrefs.Save.
+            if(t>=exitAfter)Application.Quit();
         }
     }
 }

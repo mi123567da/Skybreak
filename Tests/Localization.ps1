@@ -48,6 +48,13 @@ foreach($entry in $required){
 if($ui.Contains('Button("快速开战","VS  AI"')){ throw 'Old English quick-play hint remains' }
 if($ui.Contains('Button("加入房间","JOIN"')){ throw 'Old English join hint remains' }
 
+# The match HUD only draws glyphs explicitly requested from its dynamic font.
+$alphabet = [regex]::Match($cockpit, '(?s)const string GlyphSet\s*=(.*?);').Groups[1].Value
+$summary = [regex]::Match($relay, '(?s)internal string GetPodiumSummaryText\(\).*?\n        }').Value
+$hudText = -join ([regex]::Matches($visor + $summary, '"([^"\r\n]*)"') | ForEach-Object { $_.Groups[1].Value })
+$missing = ($hudText.ToCharArray() | Where-Object { !$alphabet.Contains([string]$_) } | Sort-Object -Unique) -join ''
+if (!$alphabet -or !$summary -or $missing) { throw "Unregistered match HUD characters [$missing]" }
+
 # All coordinates below are the virtual 1440x900 canvas used by ConsoleUI.cs.
 # Recalculate the canvas for common small windows and ensure every interactive
 # rectangle remains visible after the same scale transform used by the game.
